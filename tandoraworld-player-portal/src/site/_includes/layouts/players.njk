@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="{{ meta.mainLanguage }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#111820">
+    <title>{{ title }} · {{ meta.siteName }}</title>
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/styles/players.css">
+  </head>
+  <body class="portal-body">
+    <a class="skip-link" href="#portal-main">Skip to player portal</a>
+    <div class="portal-shell">
+      <header class="portal-header">
+        <a class="portal-brand" href="/" aria-label="Return to the public Tandora Codex">
+          <span class="portal-brand__mark" aria-hidden="true">T</span>
+          <span>
+            <strong>Tandora Codex</strong>
+            <small>Private Player Portal</small>
+          </span>
+        </a>
+        <div class="portal-header__actions">
+          <span id="connection-state" class="connection-state" role="status">Secure sign-in</span>
+          <button id="sign-out-button" class="button button--quiet" type="button" hidden>Sign out</button>
+        </div>
+      </header>
+
+      <main id="portal-main" class="portal-main">
+        {{ content | safe }}
+      </main>
+
+      <footer class="portal-footer">
+        <span>Secrets of the Time Accord</span>
+        <a href="/">Return to the public Codex</a>
+      </footer>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script>window.__TANDORA_PORTAL_CONFIG__ = {{ portal.clientConfigJson | safe }};</script>
+    <script type="module" src="/scripts/players.js"></script>
+  </body>
+</html>

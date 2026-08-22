@@ -1,4 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm";
+import { deriveCharacterFeatures } from "./rules2014.js";
+import { calculateSpellSlotProgression } from "./spellSlots2014.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -32,6 +34,17 @@ const elements = {
   hpAmount: $("hp-amount"),
   conditions: $("conditions"),
   conditionChips: $("condition-chips"),
+  spellbookList: $("spellbook-list"),
+  spellbookEmpty: $("spellbook-empty"),
+  newSpellName: $("new-spell-name"),
+  newSpellLevel: $("new-spell-level"),
+  addSpellButton: $("add-spell-button"),
+  longRestButton: $("long-rest-button"),
+  autoSpellSlots: $("auto-spell-slots"),
+  slotRulesNote: $("slot-rules-note"),
+  automaticFeatures: $("automatic-features"),
+  automaticFeaturesEmpty: $("automatic-features-empty"),
+  featureNotices: $("feature-notices"),
   toast: $("toast"),
 };
 
@@ -48,6 +61,28 @@ let toastTimer;
 let realtimeChannel;
 let routeRevision = 0;
 
+const knownSpellLevels = {
+  "druidcraft": 0,
+  "mold earth": 0,
+  "shillelagh": 0,
+  "speak with animals": 1,
+  "animal friendship": 1,
+  "cure wounds": 1,
+  "entangle": 1,
+  "hold person": 2,
+  "flaming sphere": 2,
+  "spike growth": 2,
+  "spiderclimb": 2,
+  "spider climb": 2,
+  "wither and bloom": 2,
+  "lightning bolt": 3,
+  "meld into stone": 3,
+  "call lightning": 3,
+  "tidalwave": 3,
+  "tidal wave": 3,
+  "erupting earth": 3,
+};
+
 function defaultSheet(playerName = "") {
   return {
     identity: {
@@ -55,6 +90,8 @@ function defaultSheet(playerName = "") {
       player: playerName,
       campaign: "Secrets of the Time Accord",
       ancestry: "",
+      race: "",
+      subrace: "",
       className: "",
       subclass: "",
       level: 1,
@@ -79,10 +116,12 @@ function defaultSheet(playerName = "") {
     },
     deathSaves: { successes: 0, failures: 0 },
     conditions: [],
+    spells: [],
     spellSlots: Array.from({ length: 9 }, (_, index) => ({ level: index + 1, used: 0, max: 0 })),
     inventory: [],
     features: [],
     notes: "",
+    settings: { autoSpellSlots: true },
   };
 }
 
@@ -98,15 +137,38 @@ function mergeObject(base, incoming) {
 
 function normalizeSheet(data, playerName = "") {
   const normalized = mergeObject(defaultSheet(playerName), data || {});
+  if (!normalized.identity.race && normalized.identity.ancestry) {
+    const ancestryResolution = deriveCharacterFeatures({ race: normalized.identity.ancestry });
+    normalized.identity.race = ancestryResolution.resolved.race || normalized.identity.ancestry;
+    if (!normalized.identity.subrace) normalized.identity.subrace = ancestryResolution.resolved.subrace || "";
+  }
+  normalized.settings = normalized.settings && typeof normalized.settings === "object" ? normalized.settings : {};
+  normalized.settings.autoSpellSlots = normalized.settings.autoSpellSlots !== false;
   normalized.conditions = Array.isArray(normalized.conditions) ? normalized.conditions : [];
   normalized.inventory = Array.isArray(normalized.inventory) ? normalized.inventory : [];
   normalized.features = Array.isArray(normalized.features) ? normalized.features : [];
+  const legacySpellNames = normalized.features
+    .filter((feature) => /^spell:\s*/i.test(String(feature)))
+    .map((feature) => String(feature).replace(/^spell:\s*/i, "").trim())
+    .filter(Boolean);
+  const sourceSpells = Array.isArray(normalized.spells) && normalized.spells.length
+    ? normalized.spells
+    : legacySpellNames.map((name) => ({ name, level: knownSpellLevels[name.toLowerCase()] ?? 0 }));
+  normalized.spells = sourceSpells
+    .map((spell) => ({
+      name: String(spell?.name || "").trim(),
+      level: Math.min(9, Math.max(0, Number(spell?.level) || 0)),
+    }))
+    .filter((spell) => spell.name)
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  normalized.features = normalized.features.filter((feature) => !/^spell:\s*/i.test(String(feature)));
   const existingSlots = Array.isArray(normalized.spellSlots) ? normalized.spellSlots : [];
   normalized.spellSlots = Array.from({ length: 9 }, (_, index) => ({
     level: index + 1,
     used: Number(existingSlots[index]?.used) || 0,
     max: Number(existingSlots[index]?.max) || 0,
   }));
+  applyAutomaticSpellSlots(normalized);
   return normalized;
 }
 
@@ -173,7 +235,38 @@ function controlValue(control) {
   return control.value;
 }
 
+function applyAutomaticSpellSlots(target = sheetState) {
+  if (!target?.settings?.autoSpellSlots) return null;
+  const result = calculateSpellSlotProgression(
+    target.identity?.className,
+    target.identity?.subclass,
+    target.identity?.level,
+  );
+  if (!result) return null;
+  result.slots.forEach((maximum, index) => {
+    const slot = target.spellSlots[index];
+    slot.max = maximum;
+    slot.used = Math.min(maximum, Math.max(0, Number(slot.used) || 0));
+  });
+  return result;
+}
+
+function syncAutomaticSlotControls(result = null) {
+  const automatic = sheetState?.settings?.autoSpellSlots !== false;
+  const calculation = result || (automatic
+    ? calculateSpellSlotProgression(sheetState?.identity?.className, sheetState?.identity?.subclass, sheetState?.identity?.level)
+    : null);
+  elements.autoSpellSlots.checked = automatic;
+  for (const control of elements.sheetForm.querySelectorAll('[data-field^="spellSlots."][data-field$=".max"]')) {
+    control.disabled = automatic && Boolean(calculation);
+  }
+  if (!automatic) elements.slotRulesNote.textContent = "Manual maximums enabled";
+  else if (calculation) elements.slotRulesNote.textContent = `${calculation.label} · Used / Maximum`;
+  else elements.slotRulesNote.textContent = "No automatic progression for this class · Maximums remain editable";
+}
+
 function hydrateSheet() {
+  const automaticSlotResult = applyAutomaticSpellSlots();
   for (const control of elements.sheetForm.querySelectorAll("[data-field]")) {
     const value = getPath(sheetState, control.dataset.field);
     control.value = value ?? "";
@@ -184,6 +277,7 @@ function hydrateSheet() {
   for (const control of elements.sheetForm.querySelectorAll("[data-lines-field]")) {
     control.value = (getPath(sheetState, control.dataset.linesField) || []).join("\n");
   }
+  syncAutomaticSlotControls(automaticSlotResult);
   renderDerivedValues();
 }
 
@@ -212,6 +306,174 @@ function renderDerivedValues() {
   }
   renderDeathPips("successes");
   renderDeathPips("failures");
+  renderSpellbook();
+  renderAutomaticFeatures();
+}
+
+function cleanRulesText(value) {
+  return String(value ?? "")
+    .replace(/\*/g, "")
+    .replace(/`/g, "")
+    .trim();
+}
+
+function renderAutomaticFeatures() {
+  const identity = sheetState?.identity || {};
+  const result = deriveCharacterFeatures({
+    race: identity.race || identity.ancestry,
+    subrace: identity.subrace,
+    class: identity.className,
+    subclass: identity.subclass,
+    level: identity.level,
+    show_feature_sources: true,
+  });
+
+  elements.automaticFeatures.replaceChildren();
+  for (const section of result.sections) {
+    const group = document.createElement("section");
+    group.className = "feature-group";
+    const heading = document.createElement("h3");
+    heading.textContent = section.title;
+    const list = document.createElement("div");
+    list.className = "feature-list";
+
+    for (const feature of section.items) {
+      const item = document.createElement("article");
+      item.className = "feature-item";
+      const titleRow = document.createElement("div");
+      const name = document.createElement("h4");
+      name.textContent = feature.name;
+      const unlock = document.createElement("span");
+      unlock.textContent = `Level ${feature.level}`;
+      const summary = document.createElement("p");
+      summary.textContent = cleanRulesText(feature.summary);
+      titleRow.append(name, unlock);
+      item.append(titleRow, summary);
+      list.append(item);
+    }
+    group.append(heading, list);
+    elements.automaticFeatures.append(group);
+  }
+
+  elements.automaticFeaturesEmpty.hidden = result.sections.length > 0;
+  elements.featureNotices.replaceChildren();
+  for (const warning of result.warnings) {
+    const notice = document.createElement("p");
+    notice.textContent = `⚠ ${warning}`;
+    elements.featureNotices.append(notice);
+  }
+  elements.featureNotices.hidden = result.warnings.length === 0;
+}
+
+function spellLevelLabel(level) {
+  return level === 0 ? "Cantrip" : `Level ${level}`;
+}
+
+function castSpell(spell, slotLevel) {
+  if (spell.level === 0) {
+    notify(`${spell.name} cast — cantrips use no spell slot.`);
+    return;
+  }
+  const slot = sheetState.spellSlots[slotLevel - 1];
+  const used = Number(slot?.used) || 0;
+  const maximum = Number(slot?.max) || 0;
+  if (!slot || used >= maximum) {
+    notify(`No level ${slotLevel} spell slots remain.`);
+    return;
+  }
+  slot.used = used + 1;
+  hydrateSheet();
+  markDirty();
+  notify(`${spell.name} cast at level ${slotLevel}. ${maximum - slot.used} slot${maximum - slot.used === 1 ? "" : "s"} remaining.`);
+}
+
+function renderSpellbook() {
+  elements.spellbookList.replaceChildren();
+  const spells = sheetState?.spells || [];
+  elements.spellbookEmpty.hidden = spells.length > 0;
+
+  spells.forEach((spell, index) => {
+    const row = document.createElement("div");
+    row.className = "spellbook-row";
+
+    const identity = document.createElement("div");
+    identity.className = "spellbook-identity";
+    const name = document.createElement("strong");
+    name.textContent = spell.name;
+    const baseLevel = document.createElement("small");
+    baseLevel.textContent = spellLevelLabel(spell.level);
+    identity.append(name, baseLevel);
+
+    const slotSelect = document.createElement("select");
+    slotSelect.className = "spell-slot-select";
+    slotSelect.setAttribute("aria-label", `Cast level for ${spell.name}`);
+    const castButton = document.createElement("button");
+    castButton.type = "button";
+    castButton.className = "button button--cast";
+    castButton.textContent = "Cast";
+
+    if (spell.level === 0) {
+      const option = document.createElement("option");
+      option.value = "0";
+      option.textContent = "No slot";
+      slotSelect.append(option);
+      slotSelect.disabled = true;
+    } else {
+      for (let level = spell.level; level <= 9; level += 1) {
+        const slot = sheetState.spellSlots[level - 1];
+        const remaining = Math.max(0, (Number(slot?.max) || 0) - (Number(slot?.used) || 0));
+        if (remaining <= 0) continue;
+        const option = document.createElement("option");
+        option.value = String(level);
+        option.textContent = `Level ${level} · ${remaining} left`;
+        slotSelect.append(option);
+      }
+      if (!slotSelect.options.length) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "No slots";
+        slotSelect.append(option);
+        slotSelect.disabled = true;
+        castButton.disabled = true;
+      }
+    }
+
+    castButton.addEventListener("click", () => castSpell(spell, Number(slotSelect.value)));
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "spell-remove";
+    removeButton.textContent = "×";
+    removeButton.setAttribute("aria-label", `Remove ${spell.name}`);
+    removeButton.addEventListener("click", () => {
+      sheetState.spells.splice(index, 1);
+      renderSpellbook();
+      markDirty();
+      notify(`${spell.name} removed from the spellbook.`);
+    });
+
+    row.append(identity, slotSelect, castButton, removeButton);
+    elements.spellbookList.append(row);
+  });
+}
+
+function addSpell() {
+  const name = elements.newSpellName.value.trim();
+  if (!name) {
+    elements.newSpellName.focus();
+    notify("Enter a spell name first.");
+    return;
+  }
+  if (sheetState.spells.some((spell) => spell.name.toLowerCase() === name.toLowerCase())) {
+    notify(`${name} is already in this spellbook.`);
+    return;
+  }
+  sheetState.spells.push({ name, level: Number(elements.newSpellLevel.value) || 0 });
+  sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  elements.newSpellName.value = "";
+  renderSpellbook();
+  markDirty();
+  notify(`${name} added to the spellbook.`);
 }
 
 function renderDeathPips(kind) {
@@ -511,6 +773,33 @@ elements.signOut.addEventListener("click", async () => {
   await supabase.auth.signOut();
 });
 elements.saveButton.addEventListener("click", saveSheet);
+elements.addSpellButton.addEventListener("click", addSpell);
+elements.newSpellName.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addSpell();
+});
+elements.longRestButton.addEventListener("click", () => {
+  const expended = sheetState.spellSlots.some((slot) => (Number(slot.used) || 0) > 0);
+  for (const slot of sheetState.spellSlots) slot.used = 0;
+  hydrateSheet();
+  if (expended) {
+    markDirty();
+    notify("Long rest complete — all spell slots restored.");
+  } else {
+    notify("All spell slots are already available.");
+  }
+});
+
+elements.autoSpellSlots.addEventListener("change", () => {
+  sheetState.settings.autoSpellSlots = elements.autoSpellSlots.checked;
+  const calculation = applyAutomaticSpellSlots();
+  hydrateSheet();
+  markDirty();
+  if (elements.autoSpellSlots.checked && calculation) notify("Spell-slot maximums now follow class and level automatically.");
+  else if (elements.autoSpellSlots.checked) notify("This class has no automatic spell-slot progression, so maximums remain editable.");
+  else notify("Automatic spell-slot progression is off. Maximums can now be edited manually.");
+});
 
 elements.sheetForm.addEventListener("input", (event) => {
   const control = event.target;
@@ -520,6 +809,13 @@ elements.sheetForm.addEventListener("input", (event) => {
   } else if (control.dataset.linesField) {
     setPath(sheetState, control.dataset.linesField, control.value.split("\n").map((item) => item.trim()).filter(Boolean));
   } else return;
+  if (["identity.className", "identity.subclass", "identity.level"].includes(control.dataset.field)) {
+    const calculation = applyAutomaticSpellSlots();
+    for (const slotControl of elements.sheetForm.querySelectorAll('[data-field^="spellSlots."]')) {
+      slotControl.value = getPath(sheetState, slotControl.dataset.field) ?? "";
+    }
+    syncAutomaticSlotControls(calculation);
+  }
   renderDerivedValues();
   markDirty();
 });

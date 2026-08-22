@@ -6,7 +6,7 @@ update public.profiles as profile
 set display_name = 'Dungeon Master', role = 'dm'
 from auth.users as account
 where profile.id = account.id
-  and lower(account.email) = lower('DM_EMAIL_HERE');
+  and lower(account.email) = lower('cobymenard@proton.me');
 
 -- Give Creaigh's player a friendly roster name.
 update public.profiles as profile

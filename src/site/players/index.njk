@@ -98,7 +98,8 @@ eleventyExcludeFromCollections: true
         <label class="field-label" for="character-name">Character</label>
         <input id="character-name" class="title-input" data-field="identity.name" autocomplete="off" aria-label="Character name">
         <div class="identity-line">
-          <input data-field="identity.ancestry" placeholder="Ancestry" aria-label="Ancestry">
+          <input data-field="identity.race" placeholder="Race" aria-label="Race">
+          <input data-field="identity.subrace" placeholder="Subrace" aria-label="Subrace">
           <span aria-hidden="true">•</span>
           <input data-field="identity.className" placeholder="Class" aria-label="Class">
           <input data-field="identity.subclass" placeholder="Subclass" aria-label="Subclass">
@@ -155,7 +156,29 @@ eleventyExcludeFromCollections: true
         </section>
 
         <section class="glass-card section-card">
-          <div class="section-heading"><div><p class="eyebrow">Magic</p><h2>Spell slots</h2></div><small>Used / Maximum</small></div>
+          <div class="section-heading">
+            <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
+            <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
+          </div>
+
+          <div class="spellbook-add" aria-label="Add a spell">
+            <label>Spell name <input id="new-spell-name" autocomplete="off" placeholder="Cure Wounds"></label>
+            <label>Base level
+              <select id="new-spell-level">
+                <option value="0">Cantrip</option>
+                {% for level in [1,2,3,4,5,6,7,8,9] %}<option value="{{ level }}">Level {{ level }}</option>{% endfor %}
+              </select>
+            </label>
+            <button id="add-spell-button" class="button button--secondary" type="button">Add spell</button>
+          </div>
+
+          <div id="spellbook-list" class="spellbook-list"></div>
+          <p id="spellbook-empty" class="spellbook-empty">No spells added yet.</p>
+
+          <div class="slot-heading">
+            <div><h3>Spell slots</h3><small id="slot-rules-note">Used / Maximum</small></div>
+            <label class="auto-rules-toggle"><input id="auto-spell-slots" type="checkbox"> Auto-calculate from class and level</label>
+          </div>
           <div id="spell-slots" class="spell-grid">
             {% for level in [1,2,3,4,5,6,7,8,9] %}
             <div class="spell-level">
@@ -197,9 +220,15 @@ eleventyExcludeFromCollections: true
         </section>
 
         <section class="glass-card section-card">
-          <div class="section-heading"><div><p class="eyebrow">Known talents</p><h2>Features &amp; spells</h2></div></div>
-          <label class="field-label" for="features">One entry per line</label>
-          <textarea id="features" data-lines-field="features" rows="12" placeholder="Darkvision&#10;Wild Shape&#10;Cure Wounds"></textarea>
+          <div class="section-heading"><div><p class="eyebrow">Known talents</p><h2>Features</h2></div></div>
+          <div id="automatic-features" class="automatic-features"></div>
+          <p id="automatic-features-empty" class="feature-empty">Enter race, class, subclass, and level above to see automatic features.</p>
+          <div id="feature-notices" class="feature-notices" hidden></div>
+          <details class="custom-features">
+            <summary>Custom &amp; homebrew features</summary>
+            <label class="field-label" for="features">One entry per line</label>
+            <textarea id="features" data-lines-field="features" rows="9" placeholder="Campaign boons&#10;Custom proficiencies&#10;Homebrew features"></textarea>
+          </details>
         </section>
       </aside>
     </div>

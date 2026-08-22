@@ -12,6 +12,8 @@ with player_account as (
       'player', 'JP',
       'campaign', 'Secrets of the Time Accord',
       'ancestry', 'Mountain Dwarf',
+      'race', 'Dwarf',
+      'subrace', 'Mountain Dwarf',
       'className', 'Druid',
       'subclass', 'Circle of the Moon',
       'level', 6
@@ -48,14 +50,28 @@ with player_account as (
       jsonb_build_object('level', 9, 'used', 0, 'max', 0)
     ),
     'inventory', jsonb_build_array('Heavy Crossbow', 'Battle Axe'),
-    'features', jsonb_build_array(
-      'Druidcraft', 'Mold Earth', 'Shillelagh', 'Speak with Animals',
-      'Animal Friendship', 'Cure Wounds', 'Entangle', 'Hold Person',
-      'Flaming Sphere', 'Spike Growth', 'Spiderclimb', 'Wither and Bloom',
-      'Lightning Bolt', 'Meld into Stone', 'Call Lightning', 'Tidalwave',
-      'Erupting Earth'
+    'spells', jsonb_build_array(
+      jsonb_build_object('name', 'Druidcraft', 'level', 0),
+      jsonb_build_object('name', 'Mold Earth', 'level', 0),
+      jsonb_build_object('name', 'Shillelagh', 'level', 0),
+      jsonb_build_object('name', 'Speak with Animals', 'level', 1),
+      jsonb_build_object('name', 'Animal Friendship', 'level', 1),
+      jsonb_build_object('name', 'Cure Wounds', 'level', 1),
+      jsonb_build_object('name', 'Entangle', 'level', 1),
+      jsonb_build_object('name', 'Hold Person', 'level', 2),
+      jsonb_build_object('name', 'Flaming Sphere', 'level', 2),
+      jsonb_build_object('name', 'Spike Growth', 'level', 2),
+      jsonb_build_object('name', 'Spiderclimb', 'level', 2),
+      jsonb_build_object('name', 'Wither and Bloom', 'level', 2),
+      jsonb_build_object('name', 'Lightning Bolt', 'level', 3),
+      jsonb_build_object('name', 'Meld into Stone', 'level', 3),
+      jsonb_build_object('name', 'Call Lightning', 'level', 3),
+      jsonb_build_object('name', 'Tidalwave', 'level', 3),
+      jsonb_build_object('name', 'Erupting Earth', 'level', 3)
     ),
-    'notes', ''
+    'features', '[]'::jsonb,
+    'notes', '',
+    'settings', jsonb_build_object('autoSpellSlots', true)
   ) as data
 )
 insert into public.character_sheets (owner_id, player_name, character_name, data)

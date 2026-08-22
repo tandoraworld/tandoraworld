@@ -39,6 +39,16 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 
 Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
 
+The spellbook supports cantrips, leveled spells, upcasting, automatic slot expenditure, and a long-rest control that restores every spell slot. Imported legacy entries beginning with `Spell:` are converted into spellbook entries automatically.
+
+## Automatic 2014 character rules
+
+The portal reuses Tandora's D&D 5e 2014/legacy feature catalog. Enter a character's **Race**, **Subrace**, **Class**, **Subclass**, and **Level** at the top of the sheet. Matching racial, class, and subclass features appear automatically with short rules reminders and source labels. These derived features are not copied into Supabase, so changing level or identity updates them immediately without overwriting imported notes.
+
+Spell-slot maximums are calculated automatically for full casters, artificers, paladins, rangers, Eldritch Knights, Arcane Tricksters, and Warlock Pact Magic. Expended-slot counts remain live and editable. Turn off **Auto-calculate from class and level** to use manual maximums for homebrew or an unsupported class.
+
+Anything entered under **Custom & homebrew features** remains separately editable and is saved normally. The rules engine intentionally uses 2014/legacy progression and does not mix in the 2024 revised rules.
+
 ## Local verification
 
 Create a local `.env` from `.env.example`, add the two public Supabase values, then run the normal project commands:

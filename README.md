@@ -2,7 +2,7 @@
 
 ## Tandora private player portal
 
-This Tandora deployment includes a private Supabase-backed player area at `/players/`. It uses individual email/password accounts, persistent live character sheets, player-only row access, and a DM/admin campaign roster. The public Digital Garden continues to use its existing routes and layouts.
+This Tandora deployment includes a private Supabase-backed player area at `/players/`. It uses individual email/password accounts, persistent live character sheets, player-only row access, and a DM/admin campaign roster. Its 2014/legacy rules engine derives race, subrace, class, and subclass features from the character identity and automatically calculates spell-slot maximums from class and level. The public Digital Garden continues to use its existing routes and layouts.
 
 See [PLAYER-PORTAL-SETUP.md](PLAYER-PORTAL-SETUP.md) for the Supabase schema, account setup, Vercel environment variables, and deployment checklist.
 This is the template to be used together with the [Digital Garden Obsidian Plugin](https://github.com/oleeskild/Obsidian-Digital-Garden).

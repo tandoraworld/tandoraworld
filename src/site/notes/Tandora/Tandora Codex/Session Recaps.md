@@ -6,7 +6,7 @@
 **August 10, 2026**  
 PCs: **Aretus**, **Craeigh**, **Severus**, and **Zarak**.
 
-After slaying the Crag Goristro (snow demon), our intrepid heroes attempted to loot the beast when they were interrupted by **Destin Hale** and his charge, **Zarak** (Zuh-ROCK). Recognizing him (after some selay) as **Devron**'s brother, our heroes inform **Destin** that his father is dying and that his brother, has requested his presence in the Capital.
+After slaying the Crag Goristro (snow demon), our intrepid heroes attempted to loot the beast when they were interrupted by **Destin Hale** and his charge, **Zarak** (Zuh-ROCK). Recognizing him (after some delay) as **Devron**'s brother, our heroes inform **Destin** that his father is dying and that his brother, has requested his presence in the Capital.
 
 **Destin** informs them that he has not seen his family in five years, having been working on earning Golden Ranger title. The Golden Ranger title is bestowed upon any person in Tandora who finds the 100 most dangerous beasts in all of Tandora and either kills or tames them. The task must be completed within three years of commencement. He has 25 months remaining and is only missing four (now three) creatures. If he completes the task within the month, he will be the record holder for the fastest time. The last Golden Ranger title was bestowed 82 years ago.
 
@@ -22,7 +22,7 @@ The party returns to **Onumi** and visits **Horace's Enchantment Emporium** to g
 
 **Severus**: Chronobracelet. Once per LR, three charges of the same spell. Must expend all charges prior to changing spell.
 
-**Viktor**: Armor Leather, One shortsword (lightning), two dagger (acid) (return)
+**Viktor**: Armor Leather, one shortsword (lightning), two dagger (acid) (return)
 
 **Aretus**: Studded Leather enchant +1 piercing, slashing, and bludgeoning, ruby ring**
 
@@ -38,7 +38,7 @@ Upon arriving to the wastelands of outer **Onumi**, the party encounters a gorge
 
 The party landed significant initial blows without taking much damage. **Zarak** ran across the bridge, slipping through the slats midway through. Thankfully, he was wearing his clogs in sport mode and caught himself prior to falling to his untimely death.
 
-**Craeigh & Severus landed the final blows one one of the creatures**. The other then summoned two constructs one of which appeared across the gorge very close our band of heroes. **The creature was interrupted, however, by a flurry of blows from Zarak, losing his concentration and causing the constructs to disappear.**
+**Creaigh & Severus landed the final blows one one of the creatures**. The other then summoned two constructs one of which appeared across the gorge very close our band of heroes. **The creature was interrupted, however, by a flurry of blows from Zarak, losing his concentration and causing the constructs to disappear.**
 
 In gratitude to Zarak for preventing their most assured and painful death at the hands of the rock spawn, Severus launched a huge **fireball**, hitting the remaining creature and **Zarak, leaving him with 4 hit points**. Creaigh, inspired by Sev's act of gratitude, followed with his own display: **Call Lighting**. A booming torrent of electrical energy destroyed the creature, pulsing through and rendering **Zarak** unconscious.**
 

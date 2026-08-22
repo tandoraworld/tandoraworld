@@ -59,7 +59,7 @@ input:focus, textarea:focus, select:focus {
   background: rgba(0, 0, 0, 0.32);
   box-shadow: 0 0 0 3px rgba(228, 201, 140, 0.1);
 }
-input:disabled { cursor: not-allowed; color: var(--gold); opacity: 0.68; }
+input:disabled, textarea:disabled, select:disabled { cursor: not-allowed; color: var(--gold); opacity: 0.68; }
 label { display: grid; gap: 7px; color: var(--ink-muted); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.03em; }
 a { color: var(--gold); }
 h1, h2, h3, p { margin-top: 0; }
@@ -172,6 +172,9 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .dashboard { display: grid; min-width: 0; gap: 20px; }
 .dashboard-bar { display: flex; align-items: center; justify-content: space-between; padding: 15px 20px; }
 .dashboard-bar > div { display: flex; align-items: center; gap: 12px; }
+.permission-note { color: var(--ink-muted); font-size: 0.66rem; }
+.permission-note[data-access="player"]::before { margin-right: 5px; content: "🔒"; }
+.permission-note[data-access="dm"] { color: var(--heal); }
 .role-badge, .count-chip { padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--gold); background: rgba(228, 201, 140, 0.08); font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
 .save-cluster { color: var(--ink-muted); font-size: 0.72rem; }
 .save-state[data-state="error"] { color: #ffc2b8; }
@@ -209,12 +212,18 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .sheet-grid { display: grid; min-width: 0; grid-template-columns: minmax(0, 2fr) minmax(280px, 0.85fr); align-items: start; gap: 20px; }
 .sheet-column { display: grid; min-width: 0; gap: 20px; }
 .section-card { padding: clamp(20px, 2.5vw, 28px); }
-.vitals-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.vitals-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
 .stat-tile { padding: 13px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px; text-align: center; background: rgba(0, 0, 0, 0.16); }
 .stat-tile > span { min-height: 28px; color: var(--ink-muted); font-size: 0.61rem; letter-spacing: 0.09em; text-transform: uppercase; }
 .stat-tile input { padding: 0 4px; border: 0; font: 600 1.35rem "Cinzel", serif; text-align: center; background: transparent; }
 .input-suffix, .input-prefix { display: flex; align-items: center; }
 .input-suffix small, .input-prefix small { color: var(--ink-muted); }
+.inspiration-toggle { cursor: pointer; color: var(--ink-muted); }
+.inspiration-toggle > span { display: block; min-height: 28px; color: var(--ink-muted); font-size: 0.61rem; letter-spacing: 0.09em; text-transform: uppercase; }
+.inspiration-toggle strong { display: block; color: rgba(228, 201, 140, 0.35); font: 600 1.55rem/1 "Cinzel", serif; }
+.inspiration-toggle small { display: block; margin-top: 5px; color: var(--ink-muted); font-size: 0.52rem; }
+.inspiration-toggle.is-active { border-color: rgba(228, 201, 140, 0.62); background: rgba(228, 201, 140, 0.12); box-shadow: inset 0 0 24px rgba(228, 201, 140, 0.06); }
+.inspiration-toggle.is-active strong { color: var(--gold-bright); text-shadow: 0 0 14px rgba(228, 201, 140, 0.55); }
 
 .health-panel { margin-top: 22px; padding: 20px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; background: rgba(0, 0, 0, 0.16); }
 .health-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
@@ -234,6 +243,33 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .ability-card > span { color: var(--gold); font-size: 0.56rem; letter-spacing: 0.08em; text-transform: uppercase; }
 .ability-card strong { font: 600 1.5rem "Cinzel", serif; color: var(--gold-bright); }
 .ability-card input { width: 52px; min-height: 30px; padding: 0 3px; text-align: center; }
+
+.checks-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.checks-list--compact { grid-template-columns: 1fr; }
+.check-row { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 45px 62px; align-items: center; gap: 7px; padding: 10px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 9px; background: rgba(0, 0, 0, 0.15); }
+.check-row[data-mode="advantage"] { border-color: rgba(144, 202, 160, 0.34); }
+.check-row[data-mode="disadvantage"] { border-color: rgba(239, 140, 126, 0.34); }
+.check-identity { min-width: 0; }
+.check-identity strong, .check-identity small { display: block; }
+.check-identity strong { overflow: hidden; color: var(--gold-bright); font: 600 0.72rem "Cinzel", serif; text-overflow: ellipsis; white-space: nowrap; }
+.check-identity small { margin-top: 2px; color: var(--ink-muted); font-size: 0.55rem; }
+.check-modifier { color: var(--gold-bright); font: 600 1.05rem "Cinzel", serif; text-align: center; }
+.check-proficiency { grid-column: 1; min-height: 31px; padding: 0 7px; font-size: 0.63rem; }
+.check-mode { grid-column: 2 / 4; min-height: 31px; padding: 0 7px; font-size: 0.63rem; }
+.check-roll { grid-column: 3; grid-row: 1; min-height: 31px; padding: 0 8px; border-color: rgba(228, 201, 140, 0.3); background: rgba(228, 201, 140, 0.08); }
+
+.dm-lock-badge { padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--gold); font-size: 0.56rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.builder-background { margin-bottom: 16px; }
+.training-editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.training-group { min-width: 0; padding: 13px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(0, 0, 0, 0.14); }
+.training-group h3 { margin: 0 0 9px; color: var(--gold); font: 600 0.7rem "Cinzel", serif; }
+.training-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 7px; }
+.training-add select, .training-add input, .training-add .button { min-height: 34px; padding-right: 7px; padding-left: 7px; font-size: 0.63rem; }
+.training-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.training-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid rgba(228, 201, 140, 0.18); border-radius: 999px; color: #d9d0c3; background: rgba(228, 201, 140, 0.06); font-size: 0.62rem; }
+.training-chip button { width: 16px; height: 16px; padding: 0; border: 0; cursor: pointer; color: #ffc2b8; background: transparent; line-height: 1; }
+.sheet[data-access="player"] [data-dm-only] { cursor: not-allowed; }
+.sheet[data-access="player"] button[data-dm-only] { cursor: not-allowed; opacity: 0.5; }
 
 .attacks-list { display: grid; gap: 10px; }
 .attack-row { display: grid; gap: 10px; padding: 14px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 11px; background: rgba(0, 0, 0, 0.16); }
@@ -338,6 +374,9 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
   .health-controls > label:first-child { width: 100%; }
   .health-controls .button { flex: 1; }
   .abilities-grid { grid-template-columns: repeat(3, 1fr); }
+  .checks-list, .training-editors { grid-template-columns: 1fr; }
+  .training-add { grid-template-columns: 1fr; }
+  .training-add .button { width: 100%; }
   .attack-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .attack-field--name, .attack-field--notes { grid-column: 1 / -1; }
   .attack-actions { display: grid; grid-template-columns: 1fr 1fr auto; }

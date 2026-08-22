@@ -67,6 +67,7 @@ eleventyExcludeFromCollections: true
     <div>
       <span id="role-badge" class="role-badge">Player</span>
       <strong id="welcome-name">Welcome</strong>
+      <span id="sheet-permission-note" class="permission-note"></span>
     </div>
     <div class="save-cluster">
       <span id="save-state" class="save-state" role="status">All changes saved</span>
@@ -96,19 +97,19 @@ eleventyExcludeFromCollections: true
       <div id="character-monogram" class="character-monogram" aria-hidden="true">?</div>
       <div class="character-title">
         <label class="field-label" for="character-name">Character</label>
-        <input id="character-name" class="title-input" data-field="identity.name" autocomplete="off" aria-label="Character name">
+        <input id="character-name" class="title-input" data-field="identity.name" data-dm-only autocomplete="off" aria-label="Character name">
         <div class="identity-line">
-          <input data-field="identity.race" placeholder="Race" aria-label="Race">
-          <input data-field="identity.subrace" placeholder="Subrace" aria-label="Subrace">
+          <input data-field="identity.race" data-dm-only placeholder="Race" aria-label="Race">
+          <input data-field="identity.subrace" data-dm-only placeholder="Subrace" aria-label="Subrace">
           <span aria-hidden="true">•</span>
-          <input data-field="identity.className" placeholder="Class" aria-label="Class">
-          <input data-field="identity.subclass" placeholder="Subclass" aria-label="Subclass">
-          <label class="level-field">Level <input data-field="identity.level" type="number" min="1" max="20" inputmode="numeric"></label>
+          <input data-field="identity.className" data-dm-only placeholder="Class" aria-label="Class">
+          <input data-field="identity.subclass" data-dm-only placeholder="Subclass" aria-label="Subclass">
+          <label class="level-field">Level <input data-field="identity.level" data-dm-only type="number" min="1" max="20" inputmode="numeric"></label>
         </div>
       </div>
       <div class="campaign-meta">
-        <label>Player <input data-field="identity.player" autocomplete="off"></label>
-        <label>Campaign <input data-field="identity.campaign" autocomplete="off"></label>
+        <label>Player <input data-field="identity.player" data-dm-only autocomplete="off"></label>
+        <label>Campaign <input data-field="identity.campaign" data-dm-only autocomplete="off"></label>
       </div>
     </section>
 
@@ -119,11 +120,12 @@ eleventyExcludeFromCollections: true
             <div><p class="eyebrow">At a glance</p><h2>Vitals</h2></div>
           </div>
           <div class="vitals-grid">
-            <label class="stat-tile"><span>Armor class</span><input data-field="vitals.armorClass" type="number" inputmode="numeric"></label>
-            <label class="stat-tile"><span>Speed</span><div class="input-suffix"><input data-field="vitals.speed" type="number" inputmode="numeric"><small>ft</small></div></label>
-            <label class="stat-tile"><span>Initiative</span><input data-field="vitals.initiative" type="number" inputmode="numeric"></label>
-            <label class="stat-tile"><span>Passive perception</span><input data-field="vitals.passivePerception" type="number" inputmode="numeric"></label>
-            <label class="stat-tile"><span>Proficiency</span><div class="input-prefix"><small>+</small><input data-field="vitals.proficiencyBonus" type="number" inputmode="numeric"></div></label>
+            <label class="stat-tile"><span>Armor class</span><input data-field="vitals.armorClass" data-dm-only type="number" inputmode="numeric"></label>
+            <label class="stat-tile"><span>Speed</span><div class="input-suffix"><input data-field="vitals.speed" data-dm-only type="number" inputmode="numeric"><small>ft</small></div></label>
+            <label class="stat-tile"><span>Initiative</span><input data-field="vitals.initiative" data-dm-only type="number" inputmode="numeric"></label>
+            <label class="stat-tile"><span>Passive perception</span><input data-field="vitals.passivePerception" data-dm-only type="number" inputmode="numeric"></label>
+            <label class="stat-tile"><span>Proficiency</span><div class="input-prefix"><small>+</small><input data-field="vitals.proficiencyBonus" data-dm-only type="number" inputmode="numeric"></div></label>
+            <button id="inspiration-toggle" class="stat-tile inspiration-toggle" type="button" aria-pressed="false"><span>Inspiration</span><strong aria-hidden="true">✦</strong><small>Available</small></button>
           </div>
 
           <div class="health-panel">
@@ -137,7 +139,7 @@ eleventyExcludeFromCollections: true
               <button class="button button--danger" data-hp-action="damage" type="button">Damage</button>
               <button class="button button--heal" data-hp-action="heal" type="button">Heal</button>
               <label class="compact-field">Current <input data-field="vitals.currentHp" type="number" min="0" inputmode="numeric"></label>
-              <label class="compact-field">Maximum <input data-field="vitals.maxHp" type="number" min="1" inputmode="numeric"></label>
+              <label class="compact-field">Maximum <input data-field="vitals.maxHp" data-dm-only type="number" min="1" inputmode="numeric"></label>
             </div>
           </div>
         </section>
@@ -149,7 +151,7 @@ eleventyExcludeFromCollections: true
             <label class="ability-card">
               <span>{{ ability }}</span>
               <strong data-modifier="abilities.{{ ability }}">+0</strong>
-              <input data-field="abilities.{{ ability }}" type="number" min="1" max="30" inputmode="numeric">
+              <input data-field="abilities.{{ ability }}" data-dm-only type="number" min="1" max="30" inputmode="numeric">
             </label>
             {% endfor %}
           </div>
@@ -157,8 +159,28 @@ eleventyExcludeFromCollections: true
 
         <section class="glass-card section-card">
           <div class="section-heading">
+            <div><p class="eyebrow">Core traits</p><h2>Skills</h2></div>
+            <small>DM sets proficiency · Everyone can set advantage</small>
+          </div>
+          <div id="skills-list" class="checks-list"></div>
+        </section>
+
+        <section class="glass-card section-card">
+          <div class="section-heading">
+            <div><p class="eyebrow">Character creation</p><h2>Background &amp; Training</h2></div>
+            <span class="dm-lock-badge">DM controlled</span>
+          </div>
+          <label class="builder-background">Background
+            <input id="character-background" data-field="training.background" data-dm-only list="background-options" placeholder="Choose or enter a background" autocomplete="off">
+          </label>
+          <datalist id="background-options"></datalist>
+          <div id="training-editors" class="training-editors"></div>
+        </section>
+
+        <section class="glass-card section-card">
+          <div class="section-heading">
             <div><p class="eyebrow">Combat</p><h2>Attacks &amp; Weapons</h2></div>
-            <button id="add-attack-button" class="button button--secondary" type="button">Add attack</button>
+            <button id="add-attack-button" class="button button--secondary" data-dm-only type="button">Add attack</button>
           </div>
           <div id="attacks-list" class="attacks-list"></div>
           <p id="attacks-empty" class="attacks-empty">No attacks added yet.</p>
@@ -187,7 +209,7 @@ eleventyExcludeFromCollections: true
 
           <div class="slot-heading">
             <div><h3>Spell slots</h3><small id="slot-rules-note">Used / Maximum</small></div>
-            <label class="auto-rules-toggle"><input id="auto-spell-slots" type="checkbox"> Auto-calculate from class and level</label>
+            <label class="auto-rules-toggle"><input id="auto-spell-slots" data-dm-only type="checkbox"> Auto-calculate from class and level</label>
           </div>
           <div id="spell-slots" class="spell-grid">
             {% for level in [1,2,3,4,5,6,7,8,9] %}
@@ -214,6 +236,11 @@ eleventyExcludeFromCollections: true
           <label class="field-label" for="conditions">Comma separated</label>
           <input id="conditions" data-list-field="conditions" placeholder="Poisoned, Prone…">
           <div id="condition-chips" class="condition-chips"></div>
+        </section>
+
+        <section class="glass-card section-card">
+          <div class="section-heading"><div><p class="eyebrow">Defenses</p><h2>Saving Throws</h2></div></div>
+          <div id="saving-throws-list" class="checks-list checks-list--compact"></div>
         </section>
 
         <section class="glass-card section-card">
@@ -244,7 +271,7 @@ eleventyExcludeFromCollections: true
           <details class="custom-features">
             <summary>Custom &amp; homebrew features</summary>
             <label class="field-label" for="features">One entry per line</label>
-            <textarea id="features" data-lines-field="features" rows="9" placeholder="Campaign boons&#10;Custom proficiencies&#10;Homebrew features"></textarea>
+            <textarea id="features" data-lines-field="features" data-dm-only rows="9" placeholder="Campaign boons&#10;Custom proficiencies&#10;Homebrew features"></textarea>
           </details>
         </section>
       </aside>

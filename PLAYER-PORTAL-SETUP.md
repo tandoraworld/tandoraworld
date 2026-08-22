@@ -6,7 +6,10 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 
 1. Create a project at Supabase.
 2. Open **SQL Editor**, paste the contents of `supabase/player-portal.sql`, and run it once.
-3. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
+3. Paste the contents of `supabase/lock-character-build-fields.sql` into a new SQL query and run it once. This installs the server-side DM lock.
+4. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
+
+For an existing Tandora portal, run only `supabase/lock-character-build-fields.sql` for this upgrade. It is rerunnable and does not erase character data.
 
 ## 2. Create private accounts
 
@@ -38,6 +41,12 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 - **Signed-out visitor:** cannot read profiles or character data.
 
 Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
+
+Permanent character-building fields are DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attacks, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, automatic-slot settings, and spell-slot maximums. Players retain live control of current/temp HP, Inspiration, conditions, death saves, Normal/ADV/DIS settings, rolls, expended spell slots, spells, inventory, and notes.
+
+The Skills card includes all 18 standard skills. The DM may set None, Proficient, or Expertise; both DM and player may choose Normal, ADV, or DIS and roll from the sheet. Saving throws use the same controls with DM-set proficiency. Check modifiers use the saved ability score and proficiency bonus.
+
+The **Background & Training** builder provides standard 2014 background, feat, tool, language, armor, and weapon options while retaining a custom-entry field for setting-specific or homebrew choices.
 
 The spellbook supports cantrips, leveled spells, upcasting, automatic slot expenditure, and a long-rest control that restores every spell slot. Imported legacy entries beginning with `Spell:` are converted into spellbook entries automatically.
 

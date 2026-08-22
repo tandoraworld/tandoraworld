@@ -20,6 +20,7 @@ const elements = {
   recoveryError: $("recovery-error"),
   roleBadge: $("role-badge"),
   welcomeName: $("welcome-name"),
+  permissionNote: $("sheet-permission-note"),
   saveState: $("save-state"),
   saveButton: $("save-button"),
   dmPanel: $("dm-panel"),
@@ -34,6 +35,11 @@ const elements = {
   hpAmount: $("hp-amount"),
   conditions: $("conditions"),
   conditionChips: $("condition-chips"),
+  inspirationToggle: $("inspiration-toggle"),
+  skillsList: $("skills-list"),
+  savingThrowsList: $("saving-throws-list"),
+  backgroundOptions: $("background-options"),
+  trainingEditors: $("training-editors"),
   attacksList: $("attacks-list"),
   attacksEmpty: $("attacks-empty"),
   addAttackButton: $("add-attack-button"),
@@ -88,6 +94,92 @@ const knownSpellLevels = {
   "erupting earth": 3,
 };
 
+const ABILITY_LABELS = {
+  strength: "STR", dexterity: "DEX", constitution: "CON",
+  intelligence: "INT", wisdom: "WIS", charisma: "CHA",
+};
+
+const SKILL_DEFINITIONS = [
+  ["acrobatics", "Acrobatics", "dexterity"],
+  ["animalHandling", "Animal Handling", "wisdom"],
+  ["arcana", "Arcana", "intelligence"],
+  ["athletics", "Athletics", "strength"],
+  ["deception", "Deception", "charisma"],
+  ["history", "History", "intelligence"],
+  ["insight", "Insight", "wisdom"],
+  ["intimidation", "Intimidation", "charisma"],
+  ["investigation", "Investigation", "intelligence"],
+  ["medicine", "Medicine", "wisdom"],
+  ["nature", "Nature", "intelligence"],
+  ["perception", "Perception", "wisdom"],
+  ["performance", "Performance", "charisma"],
+  ["persuasion", "Persuasion", "charisma"],
+  ["religion", "Religion", "intelligence"],
+  ["sleightOfHand", "Sleight of Hand", "dexterity"],
+  ["stealth", "Stealth", "dexterity"],
+  ["survival", "Survival", "wisdom"],
+].map(([key, label, ability]) => ({ key, label, ability }));
+
+const SAVE_DEFINITIONS = Object.entries(ABILITY_LABELS).map(([key, label]) => ({ key, label: `${label} Save`, ability: key }));
+const CHECK_MODES = new Set(["normal", "advantage", "disadvantage"]);
+
+const BACKGROUND_OPTIONS = [
+  "Acolyte", "Anthropologist", "Archaeologist", "Charlatan", "City Watch", "Clan Crafter",
+  "Cloistered Scholar", "Courtier", "Criminal", "Entertainer", "Faction Agent", "Far Traveler",
+  "Folk Hero", "Gladiator", "Guild Artisan", "Guild Merchant", "Haunted One", "Hermit",
+  "Inheritor", "Investigator", "Knight", "Knight of the Order", "Marine", "Mercenary Veteran",
+  "Noble", "Outlander", "Pirate", "Sage", "Sailor", "Shipwright", "Smuggler", "Soldier",
+  "Spy", "Urban Bounty Hunter", "Urchin", "Uthgardt Tribe Member", "Waterdhavian Noble",
+];
+
+const FEAT_OPTIONS = [
+  "Actor", "Alert", "Artificer Initiate", "Athlete", "Bountiful Luck", "Charger", "Chef",
+  "Crossbow Expert", "Crusher", "Defensive Duelist", "Dragon Fear", "Dragon Hide", "Drow High Magic",
+  "Dual Wielder", "Dungeon Delver", "Durable", "Dwarven Fortitude", "Eldritch Adept", "Elemental Adept",
+  "Elven Accuracy", "Fey Touched", "Fighting Initiate", "Flames of Phlegethos", "Grappler",
+  "Great Weapon Master", "Gunner", "Healer", "Heavily Armored", "Heavy Armor Master", "Infernal Constitution",
+  "Inspiring Leader", "Keen Mind", "Lightly Armored", "Linguist", "Lucky", "Mage Slayer", "Magic Initiate",
+  "Martial Adept", "Medium Armor Master", "Metamagic Adept", "Mobile", "Moderately Armored",
+  "Mounted Combatant", "Observant", "Orcish Fury", "Piercer", "Poisoner", "Polearm Master", "Prodigy",
+  "Resilient", "Ritual Caster", "Savage Attacker", "Second Chance", "Sentinel", "Shadow Touched",
+  "Sharpshooter", "Shield Master", "Skill Expert", "Skilled", "Skulker", "Slasher", "Spell Sniper",
+  "Squat Nimbleness", "Tavern Brawler", "Telekinetic", "Telepathic", "Tough", "War Caster", "Weapon Master",
+  "Wood Elf Magic",
+];
+
+const TOOL_OPTIONS = [
+  "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools",
+  "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools",
+  "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools",
+  "Tinker's tools", "Weaver's tools", "Woodcarver's tools", "Disguise kit", "Forgery kit", "Herbalism kit",
+  "Navigator's tools", "Poisoner's kit", "Thieves' tools", "Vehicles (land)", "Vehicles (water)",
+  "Dice set", "Dragonchess set", "Playing card set", "Three-Dragon Ante set", "Bagpipes", "Drum", "Dulcimer",
+  "Flute", "Horn", "Lute", "Lyre", "Pan flute", "Shawm", "Viol",
+];
+
+const LANGUAGE_OPTIONS = [
+  "Common", "Dwarvish", "Elvish", "Giant", "Gnomish", "Goblin", "Halfling", "Orc",
+  "Abyssal", "Celestial", "Draconic", "Deep Speech", "Infernal", "Primordial", "Aquan", "Auran",
+  "Ignan", "Terran", "Sylvan", "Undercommon", "Druidic", "Thieves' Cant",
+];
+
+const WEAPON_OPTIONS = [
+  "Simple weapons", "Martial weapons", "Club", "Dagger", "Greatclub", "Handaxe", "Javelin", "Light hammer",
+  "Mace", "Quarterstaff", "Sickle", "Spear", "Light crossbow", "Dart", "Shortbow", "Sling", "Battleaxe",
+  "Flail", "Glaive", "Greataxe", "Greatsword", "Halberd", "Lance", "Longsword", "Maul", "Morningstar",
+  "Pike", "Rapier", "Scimitar", "Shortsword", "Trident", "War pick", "Warhammer", "Whip", "Blowgun",
+  "Hand crossbow", "Heavy crossbow", "Longbow", "Net",
+];
+
+const TRAINING_DEFINITIONS = [
+  { key: "feats", label: "Feats", options: FEAT_OPTIONS, placeholder: "Custom or setting feat" },
+  { key: "tools", label: "Tool proficiencies", options: TOOL_OPTIONS, placeholder: "Custom tool" },
+  { key: "languages", label: "Languages", options: LANGUAGE_OPTIONS, placeholder: "Custom language" },
+  { key: "armor", label: "Armor training", options: ["Light armor", "Medium armor", "Heavy armor", "Shields"], placeholder: "Custom armor training" },
+  { key: "weapons", label: "Weapon training", options: WEAPON_OPTIONS, placeholder: "Custom weapon training" },
+  { key: "other", label: "Other proficiencies", options: [], placeholder: "Skill, vehicle, game, or campaign training" },
+];
+
 function defaultSheet(playerName = "") {
   return {
     identity: {
@@ -121,12 +213,24 @@ function defaultSheet(playerName = "") {
     },
     deathSaves: { successes: 0, failures: 0 },
     conditions: [],
+    inspiration: false,
+    skills: Object.fromEntries(SKILL_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
+    savingThrows: Object.fromEntries(SAVE_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
     attacks: [],
     spells: [],
     spellSlots: Array.from({ length: 9 }, (_, index) => ({ level: index + 1, used: 0, max: 0 })),
     inventory: [],
     features: [],
     choices: {},
+    training: {
+      background: "",
+      feats: [],
+      tools: [],
+      languages: [],
+      armor: [],
+      weapons: [],
+      other: [],
+    },
     notes: "",
     settings: { autoSpellSlots: true },
   };
@@ -157,6 +261,35 @@ function normalizeSheet(data, playerName = "") {
   normalized.choices = normalized.choices && typeof normalized.choices === "object" && !Array.isArray(normalized.choices)
     ? normalized.choices
     : {};
+  normalized.inspiration = normalized.inspiration === true;
+  normalized.skills = Object.fromEntries(SKILL_DEFINITIONS.map(({ key }) => {
+    const existing = normalized.skills?.[key] || {};
+    return [key, {
+      proficiency: Math.min(2, Math.max(0, Number(existing.proficiency) || 0)),
+      rollMode: CHECK_MODES.has(existing.rollMode) ? existing.rollMode : "normal",
+    }];
+  }));
+  normalized.savingThrows = Object.fromEntries(SAVE_DEFINITIONS.map(({ key }) => {
+    const existing = normalized.savingThrows?.[key] || {};
+    return [key, {
+      proficiency: Math.min(1, Math.max(0, Number(existing.proficiency) || 0)),
+      rollMode: CHECK_MODES.has(existing.rollMode) ? existing.rollMode : "normal",
+    }];
+  }));
+  normalized.training = normalized.training && typeof normalized.training === "object" && !Array.isArray(normalized.training)
+    ? normalized.training
+    : {};
+  normalized.training.background = String(normalized.training.background || normalized.identity.background || "").trim();
+  for (const { key } of TRAINING_DEFINITIONS) {
+    normalized.training[key] = Array.isArray(normalized.training[key])
+      ? normalized.training[key].map((item) => String(item).trim()).filter(Boolean)
+      : [];
+  }
+  if (!normalized.training.feats.length && normalized.choices.feat) {
+    normalized.training.feats = (Array.isArray(normalized.choices.feat) ? normalized.choices.feat : String(normalized.choices.feat).split(","))
+      .map((item) => String(item).trim())
+      .filter(Boolean);
+  }
   const sourceAttacks = Array.isArray(normalized.attacks) ? normalized.attacks : [];
   normalized.attacks = sourceAttacks.map((attack) => {
     if (typeof attack === "string") return { name: attack, attackBonus: 0, damage: "", damageType: "", notes: "" };
@@ -256,6 +389,19 @@ function controlValue(control) {
   return control.value;
 }
 
+function isDm() {
+  return currentProfile?.role === "dm";
+}
+
+function applyRolePermissions() {
+  const dm = isDm();
+  elements.sheetForm.dataset.access = dm ? "dm" : "player";
+  for (const control of elements.sheetForm.querySelectorAll("[data-dm-only]")) control.disabled = !dm;
+  elements.permissionNote.textContent = dm ? "Character builder unlocked" : "Build fields locked by the DM";
+  elements.permissionNote.dataset.access = dm ? "dm" : "player";
+  syncAutomaticSlotControls();
+}
+
 function applyAutomaticSpellSlots(target = sheetState) {
   if (!target?.settings?.autoSpellSlots) return null;
   const result = calculateSpellSlotProgression(
@@ -278,8 +424,9 @@ function syncAutomaticSlotControls(result = null) {
     ? calculateSpellSlotProgression(sheetState?.identity?.className, sheetState?.identity?.subclass, sheetState?.identity?.level)
     : null);
   elements.autoSpellSlots.checked = automatic;
+  elements.autoSpellSlots.disabled = !isDm();
   for (const control of elements.sheetForm.querySelectorAll('[data-field^="spellSlots."][data-field$=".max"]')) {
-    control.disabled = automatic && Boolean(calculation);
+    control.disabled = !isDm() || (automatic && Boolean(calculation));
   }
   if (!automatic) elements.slotRulesNote.textContent = "Manual maximums enabled";
   else if (calculation) elements.slotRulesNote.textContent = `${calculation.label} · Used / Maximum`;
@@ -300,6 +447,7 @@ function hydrateSheet() {
   }
   syncAutomaticSlotControls(automaticSlotResult);
   renderDerivedValues();
+  applyRolePermissions();
 }
 
 function renderDerivedValues() {
@@ -327,11 +475,16 @@ function renderDerivedValues() {
   }
   renderDeathPips("successes");
   renderDeathPips("failures");
+  renderInspiration();
+  renderChecks(elements.skillsList, SKILL_DEFINITIONS, sheetState.skills, true);
+  renderChecks(elements.savingThrowsList, SAVE_DEFINITIONS, sheetState.savingThrows, false);
+  renderTraining();
   renderAttacks();
   renderSpellbook();
   const featureResult = deriveCurrentCharacterFeatures();
   renderCharacterChoices(featureResult);
   renderAutomaticFeatures(featureResult);
+  applyRolePermissions();
 }
 
 function cleanRulesText(value) {
@@ -345,6 +498,7 @@ function deriveCurrentCharacterFeatures() {
   const identity = sheetState?.identity || {};
   return deriveCharacterFeatures({
     ...(sheetState?.choices || {}),
+    feat: sheetState?.choices?.feat || sheetState?.training?.feats,
     race: identity.race || identity.ancestry,
     subrace: identity.subrace,
     class: identity.className,
@@ -360,6 +514,7 @@ function renderCharacterChoices(result) {
     for (const feature of section.items) {
       if (!feature.choiceKeys?.length) continue;
       const storageKey = feature.choiceKeys[0];
+      if (storageKey === "feat") continue;
       if (!choices.has(storageKey)) choices.set(storageKey, { key: storageKey, aliases: feature.choiceKeys, label: feature.choiceLabel || feature.name });
     }
   }
@@ -375,7 +530,10 @@ function renderCharacterChoices(result) {
     input.placeholder = `Enter ${choice.label.toLowerCase()}`;
     input.autocomplete = "off";
     input.dataset.choiceKey = choice.key;
+    input.dataset.dmOnly = "";
+    input.disabled = !isDm();
     input.addEventListener("input", () => {
+      if (!isDm()) return;
       sheetState.choices[choice.key] = input.value;
       renderAutomaticFeatures();
       markDirty();
@@ -425,6 +583,196 @@ function renderAutomaticFeatures(result = deriveCurrentCharacterFeatures()) {
   elements.featureNotices.hidden = result.warnings.length === 0;
 }
 
+function abilityModifier(ability) {
+  const score = Number(sheetState?.abilities?.[ability]) || 10;
+  return Math.floor((score - 10) / 2);
+}
+
+function checkModifier(definition, state) {
+  const proficiency = Math.max(0, Number(state?.proficiency) || 0);
+  return abilityModifier(definition.ability) + (Number(sheetState?.vitals?.proficiencyBonus) || 0) * proficiency;
+}
+
+function signedNumber(value) {
+  return value >= 0 ? `+${value}` : String(value);
+}
+
+function rollCheck(label, modifier, mode) {
+  const first = 1 + Math.floor(Math.random() * 20);
+  const second = mode === "normal" ? null : 1 + Math.floor(Math.random() * 20);
+  const die = mode === "advantage" ? Math.max(first, second) : mode === "disadvantage" ? Math.min(first, second) : first;
+  const total = die + modifier;
+  const diceText = second == null ? String(first) : `[${first}, ${second}] → ${die}`;
+  const modeText = mode === "advantage" ? " with advantage" : mode === "disadvantage" ? " with disadvantage" : "";
+  notify(`${label}${modeText}: ${diceText} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total}.`);
+}
+
+function renderChecks(container, definitions, stateMap, allowExpertise) {
+  container.replaceChildren();
+  for (const definition of definitions) {
+    const state = stateMap[definition.key];
+    const modifier = checkModifier(definition, state);
+    const row = document.createElement("div");
+    row.className = "check-row";
+    row.dataset.mode = state.rollMode;
+
+    const identity = document.createElement("div");
+    identity.className = "check-identity";
+    const name = document.createElement("strong");
+    name.textContent = definition.label;
+    const ability = document.createElement("small");
+    ability.textContent = ABILITY_LABELS[definition.ability];
+    identity.append(name, ability);
+
+    const output = document.createElement("output");
+    output.className = "check-modifier";
+    output.textContent = signedNumber(modifier);
+    output.setAttribute("aria-label", `${definition.label} modifier ${signedNumber(modifier)}`);
+
+    const proficiency = document.createElement("select");
+    proficiency.className = "check-proficiency";
+    proficiency.setAttribute("aria-label", `${definition.label} proficiency`);
+    proficiency.dataset.dmOnly = "";
+    const proficiencyOptions = allowExpertise
+      ? [[0, "None"], [1, "Proficient"], [2, "Expertise"]]
+      : [[0, "None"], [1, "Proficient"]];
+    for (const [value, label] of proficiencyOptions) {
+      const option = document.createElement("option");
+      option.value = String(value);
+      option.textContent = label;
+      proficiency.append(option);
+    }
+    proficiency.value = String(state.proficiency);
+    proficiency.disabled = !isDm();
+    proficiency.addEventListener("change", () => {
+      if (!isDm()) return;
+      state.proficiency = Number(proficiency.value) || 0;
+      renderDerivedValues();
+      applyRolePermissions();
+      markDirty();
+    });
+
+    const mode = document.createElement("select");
+    mode.className = "check-mode";
+    mode.setAttribute("aria-label", `${definition.label} roll mode`);
+    for (const [value, label] of [["normal", "Normal"], ["advantage", "ADV"], ["disadvantage", "DIS"]]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      mode.append(option);
+    }
+    mode.value = state.rollMode;
+    mode.addEventListener("change", () => {
+      state.rollMode = mode.value;
+      row.dataset.mode = state.rollMode;
+      markDirty();
+    });
+
+    const roll = document.createElement("button");
+    roll.type = "button";
+    roll.className = "button check-roll";
+    roll.textContent = "Roll";
+    roll.addEventListener("click", () => rollCheck(definition.label, checkModifier(definition, state), state.rollMode));
+
+    row.append(identity, output, proficiency, mode, roll);
+    container.append(row);
+  }
+}
+
+function renderInspiration() {
+  const active = sheetState?.inspiration === true;
+  elements.inspirationToggle.classList.toggle("is-active", active);
+  elements.inspirationToggle.setAttribute("aria-pressed", String(active));
+  elements.inspirationToggle.querySelector("small").textContent = active ? "Ready to spend" : "Not held";
+}
+
+function renderTraining() {
+  if (!elements.backgroundOptions.childElementCount) {
+    for (const background of BACKGROUND_OPTIONS) {
+      const option = document.createElement("option");
+      option.value = background;
+      elements.backgroundOptions.append(option);
+    }
+  }
+
+  elements.trainingEditors.replaceChildren();
+  for (const definition of TRAINING_DEFINITIONS) {
+    const selected = sheetState.training[definition.key];
+    const group = document.createElement("section");
+    group.className = "training-group";
+    const heading = document.createElement("h3");
+    heading.textContent = definition.label;
+    const editor = document.createElement("div");
+    editor.className = "training-add";
+    const select = document.createElement("select");
+    select.dataset.dmOnly = "";
+    select.setAttribute("aria-label", `Choose ${definition.label.toLowerCase()}`);
+    const empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = definition.options.length ? "Choose an option…" : "Custom entry…";
+    select.append(empty);
+    for (const value of definition.options) {
+      if (selected.some((item) => item.toLowerCase() === value.toLowerCase())) continue;
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      select.append(option);
+    }
+    const custom = document.createElement("input");
+    custom.dataset.dmOnly = "";
+    custom.placeholder = definition.placeholder;
+    custom.setAttribute("aria-label", `Custom ${definition.label.toLowerCase()}`);
+    const add = document.createElement("button");
+    add.type = "button";
+    add.dataset.dmOnly = "";
+    add.className = "button button--secondary";
+    add.textContent = "Add";
+    const addValue = () => {
+      if (!isDm()) return;
+      const value = custom.value.trim() || select.value;
+      if (!value || selected.some((item) => item.toLowerCase() === value.toLowerCase())) return;
+      selected.push(value);
+      renderTraining();
+      if (definition.key === "feats") renderAutomaticFeatures();
+      applyRolePermissions();
+      markDirty();
+    };
+    add.addEventListener("click", addValue);
+    custom.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      addValue();
+    });
+    editor.append(select, custom, add);
+
+    const chips = document.createElement("div");
+    chips.className = "training-chips";
+    for (const value of selected) {
+      const chip = document.createElement("span");
+      chip.className = "training-chip";
+      chip.append(document.createTextNode(value));
+      if (isDm()) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.dataset.dmOnly = "";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", `Remove ${value}`);
+        remove.addEventListener("click", () => {
+          sheetState.training[definition.key] = selected.filter((item) => item !== value);
+          renderTraining();
+          if (definition.key === "feats") renderAutomaticFeatures();
+          applyRolePermissions();
+          markDirty();
+        });
+        chip.append(remove);
+      }
+      chips.append(chip);
+    }
+    group.append(heading, editor, chips);
+    elements.trainingEditors.append(group);
+  }
+}
+
 function createAttackField(labelText, value, placeholder, index, key, type = "text") {
   const label = document.createElement("label");
   label.className = `attack-field attack-field--${key}`;
@@ -437,8 +785,11 @@ function createAttackField(labelText, value, placeholder, index, key, type = "te
   input.autocomplete = "off";
   input.dataset.attackIndex = String(index);
   input.dataset.attackKey = key;
+  input.dataset.dmOnly = "";
+  input.disabled = !isDm();
   if (type === "number") input.inputMode = "numeric";
   input.addEventListener("input", () => {
+    if (!isDm()) return;
     sheetState.attacks[index][key] = type === "number" ? Number(input.value) || 0 : input.value;
     markDirty();
   });
@@ -508,7 +859,10 @@ function renderAttacks() {
     removeButton.className = "attack-remove";
     removeButton.textContent = "×";
     removeButton.setAttribute("aria-label", `Remove ${attack.name || "attack"}`);
+    removeButton.dataset.dmOnly = "";
+    removeButton.hidden = !isDm();
     removeButton.addEventListener("click", () => {
+      if (!isDm()) return;
       const removedName = attack.name || "Attack";
       sheetState.attacks.splice(index, 1);
       renderAttacks();
@@ -523,6 +877,7 @@ function renderAttacks() {
 }
 
 function addAttack() {
+  if (!isDm()) return;
   sheetState.attacks.push({ name: "", attackBonus: 0, damage: "", damageType: "", notes: "" });
   renderAttacks();
   markDirty();
@@ -827,6 +1182,7 @@ async function fetchPortalData() {
   elements.roleBadge.textContent = profile.role === "dm" ? "DM / Admin" : "Player";
   elements.dmPanel.hidden = profile.role !== "dm";
   elements.signOut.hidden = false;
+  applyRolePermissions();
   setConnection("Connected securely");
   showView("portal-view");
 
@@ -956,7 +1312,18 @@ elements.longRestButton.addEventListener("click", () => {
   }
 });
 
+elements.inspirationToggle.addEventListener("click", () => {
+  sheetState.inspiration = !sheetState.inspiration;
+  renderInspiration();
+  markDirty();
+  notify(sheetState.inspiration ? "Inspiration gained." : "Inspiration spent.");
+});
+
 elements.autoSpellSlots.addEventListener("change", () => {
+  if (!isDm()) {
+    elements.autoSpellSlots.checked = sheetState.settings.autoSpellSlots !== false;
+    return;
+  }
   sheetState.settings.autoSpellSlots = elements.autoSpellSlots.checked;
   const calculation = applyAutomaticSpellSlots();
   hydrateSheet();
@@ -968,6 +1335,11 @@ elements.autoSpellSlots.addEventListener("change", () => {
 
 elements.sheetForm.addEventListener("input", (event) => {
   const control = event.target;
+  if (control.matches("[data-dm-only]") && !isDm()) {
+    hydrateSheet();
+    notify("That character-building field can only be changed by the DM.");
+    return;
+  }
   if (control.dataset.field) setPath(sheetState, control.dataset.field, controlValue(control));
   else if (control.dataset.listField) {
     setPath(sheetState, control.dataset.listField, control.value.split(",").map((item) => item.trim()).filter(Boolean));

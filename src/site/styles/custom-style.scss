@@ -63,3 +63,19 @@ header {
 header a {
   color: #f3e4c3 !important;
 }
+
+/* ===== Adjusting text horizontal orientation ===== */
+.content,
+main {
+  background: rgba(10, 13, 18, 0.30);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+
+  padding: 28px 36px;
+  border-radius: 12px;
+
+  box-shadow:
+    0 8px 30px rgba(0, 0, 0, 0.20);
+}
+
+

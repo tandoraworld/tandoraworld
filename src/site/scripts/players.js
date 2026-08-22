@@ -48,6 +48,8 @@ const elements = {
   automaticFeatures: $("automatic-features"),
   automaticFeaturesEmpty: $("automatic-features-empty"),
   featureNotices: $("feature-notices"),
+  characterChoices: $("character-choices"),
+  characterChoicesList: $("character-choices-list"),
   toast: $("toast"),
 };
 
@@ -124,6 +126,7 @@ function defaultSheet(playerName = "") {
     spellSlots: Array.from({ length: 9 }, (_, index) => ({ level: index + 1, used: 0, max: 0 })),
     inventory: [],
     features: [],
+    choices: {},
     notes: "",
     settings: { autoSpellSlots: true },
   };
@@ -151,6 +154,9 @@ function normalizeSheet(data, playerName = "") {
   normalized.conditions = Array.isArray(normalized.conditions) ? normalized.conditions : [];
   normalized.inventory = Array.isArray(normalized.inventory) ? normalized.inventory : [];
   normalized.features = Array.isArray(normalized.features) ? normalized.features : [];
+  normalized.choices = normalized.choices && typeof normalized.choices === "object" && !Array.isArray(normalized.choices)
+    ? normalized.choices
+    : {};
   const sourceAttacks = Array.isArray(normalized.attacks) ? normalized.attacks : [];
   normalized.attacks = sourceAttacks.map((attack) => {
     if (typeof attack === "string") return { name: attack, attackBonus: 0, damage: "", damageType: "", notes: "" };
@@ -323,7 +329,9 @@ function renderDerivedValues() {
   renderDeathPips("failures");
   renderAttacks();
   renderSpellbook();
-  renderAutomaticFeatures();
+  const featureResult = deriveCurrentCharacterFeatures();
+  renderCharacterChoices(featureResult);
+  renderAutomaticFeatures(featureResult);
 }
 
 function cleanRulesText(value) {
@@ -333,9 +341,10 @@ function cleanRulesText(value) {
     .trim();
 }
 
-function renderAutomaticFeatures() {
+function deriveCurrentCharacterFeatures() {
   const identity = sheetState?.identity || {};
-  const result = deriveCharacterFeatures({
+  return deriveCharacterFeatures({
+    ...(sheetState?.choices || {}),
     race: identity.race || identity.ancestry,
     subrace: identity.subrace,
     class: identity.className,
@@ -343,6 +352,41 @@ function renderAutomaticFeatures() {
     level: identity.level,
     show_feature_sources: true,
   });
+}
+
+function renderCharacterChoices(result) {
+  const choices = new Map();
+  for (const section of result.sections) {
+    for (const feature of section.items) {
+      if (!feature.choiceKeys?.length) continue;
+      const storageKey = feature.choiceKeys[0];
+      if (!choices.has(storageKey)) choices.set(storageKey, { key: storageKey, aliases: feature.choiceKeys, label: feature.choiceLabel || feature.name });
+    }
+  }
+
+  elements.characterChoicesList.replaceChildren();
+  for (const choice of choices.values()) {
+    const label = document.createElement("label");
+    label.className = "character-choice-field";
+    const caption = document.createElement("span");
+    caption.textContent = choice.label;
+    const input = document.createElement("input");
+    input.value = choice.aliases.map((key) => sheetState.choices[key]).find((value) => String(value ?? "").trim()) ?? "";
+    input.placeholder = `Enter ${choice.label.toLowerCase()}`;
+    input.autocomplete = "off";
+    input.dataset.choiceKey = choice.key;
+    input.addEventListener("input", () => {
+      sheetState.choices[choice.key] = input.value;
+      renderAutomaticFeatures();
+      markDirty();
+    });
+    label.append(caption, input);
+    elements.characterChoicesList.append(label);
+  }
+  elements.characterChoices.hidden = choices.size === 0;
+}
+
+function renderAutomaticFeatures(result = deriveCurrentCharacterFeatures()) {
 
   elements.automaticFeatures.replaceChildren();
   for (const section of result.sections) {

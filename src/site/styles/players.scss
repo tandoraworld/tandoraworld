@@ -279,6 +279,14 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .death-row + .death-row .death-pip.is-filled { border-color: var(--danger); background: radial-gradient(circle, var(--danger) 40%, rgba(239, 140, 126, 0.2) 43%); }
 .death-row + .text-button { margin-top: 14px; }
 
+.character-choices { margin-bottom: 20px; padding: 14px; border: 1px solid rgba(228, 201, 140, 0.2); border-radius: 10px; background: rgba(228, 201, 140, 0.055); }
+.choice-heading { margin-bottom: 12px; }
+.choice-heading h3 { margin: 0; color: var(--gold-bright); font: 600 0.82rem "Cinzel", serif; }
+.choice-heading p { margin: 5px 0 0; color: var(--ink-muted); font-size: 0.63rem; line-height: 1.45; text-shadow: none; }
+.character-choices-list { display: grid; gap: 10px; }
+.character-choice-field { gap: 5px; }
+.character-choice-field > span { color: var(--gold); font-size: 0.58rem; letter-spacing: 0.07em; text-transform: uppercase; }
+.character-choice-field input { min-height: 36px; padding: 0 9px; }
 .automatic-features { display: grid; gap: 18px; }
 .feature-group { display: grid; gap: 9px; }
 .feature-group > h3 { margin: 0; color: var(--gold); font: 600 0.73rem "Cinzel", serif; letter-spacing: 0.04em; }

@@ -1955,7 +1955,9 @@ function collectFeatureSection(title, items, level) {
       name: item.displayName,
       level: item.displayLevel,
       summary: item.displaySummary,
-      source: item.source ?? ""
+      source: item.source ?? "",
+      choiceKeys: arr(item.choice).map(String),
+      choiceLabel: item.choiceLabel ?? item.name
     }))
   });
 }

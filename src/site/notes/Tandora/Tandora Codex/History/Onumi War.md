@@ -2,8 +2,9 @@
 {"dg-publish":true,"permalink":"/tandora/tandora-codex/history/onumi-war/","dg-note-properties":{}}
 ---
 
+The Onumi War begain in 812 A.T. and lasted for 100 years. Historical scholars still debate to this day what caused the war.
 
-The Onumi War ended after Lord Protector Etrial Dommelvan and King Adwind Aureus agreed to the Accord of Epi after each lost someone dear to them.
+The war ended after Lord Protector Etrial Dommelvan and King Adwind Aureus agreed to peace after each lost someone dear to them.
 
 The Accord of Epi was signed in the year 0 I.O (912 Ano Tempani).
 

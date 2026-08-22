@@ -18,3 +18,41 @@ body {
   background-repeat: no-repeat;
   background-attachment: fixed;
 }
+
+/* ===== Tandora text palette ===== */
+
+body {
+  color: #f2eadb;
+}
+
+/* Main headings */
+h1, h2, h3, h4, h5, h6 {
+  color: #fff4df !important;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.85);
+}
+
+/* Normal paragraph text */
+p,
+li {
+  color: #f1eadf;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* Links */
+a,
+.internal-link {
+  color: #e4c98c !important;
+  text-decoration-color: rgba(228, 201, 140, 0.45);
+}
+
+/* Hovered links */
+a:hover,
+.internal-link:hover {
+  color: #fff1c7 !important;
+  text-decoration-color: #fff1c7;
+}
+
+/* Visited links */
+a:visited {
+  color: #d6b978;
+}

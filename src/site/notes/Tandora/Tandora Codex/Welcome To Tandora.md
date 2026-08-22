@@ -12,4 +12,4 @@ Welcome to the player codex for the world of Tandora.
 - [[Religions\|Religions]]
 - [[History\|History]]
 - [[Maps\|Maps]]
-- [[Session Recaps\|Session Recaps]]
+- [[Tandora/Tandora Codex/Session Recaps\|Session Recaps]]

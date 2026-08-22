@@ -7,7 +7,7 @@
 Welcome to the player codex for the world of Tandora.
 
 ## Explore
-- [[Nations\|Nations]]
+- [[Tandora/Tandora Codex/Nations/Nations\|Nations]]
 - [[People\|People]]
 - [[Religions\|Religions]]
 - [[Tandora/Tandora Codex/History/History\|History]]

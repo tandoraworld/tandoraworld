@@ -157,6 +157,16 @@ eleventyExcludeFromCollections: true
 
         <section class="glass-card section-card">
           <div class="section-heading">
+            <div><p class="eyebrow">Combat</p><h2>Attacks &amp; Weapons</h2></div>
+            <button id="add-attack-button" class="button button--secondary" type="button">Add attack</button>
+          </div>
+          <div id="attacks-list" class="attacks-list"></div>
+          <p id="attacks-empty" class="attacks-empty">No attacks added yet.</p>
+          <p class="attack-help">Damage accepts entries such as <code>1d8 + 3</code>. Rolls are private to this screen.</p>
+        </section>
+
+        <section class="glass-card section-card">
+          <div class="section-heading">
             <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
             <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
           </div>

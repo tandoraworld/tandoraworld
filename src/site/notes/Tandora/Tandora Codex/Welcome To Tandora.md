@@ -10,9 +10,6 @@ Welcome to the player codex for the world of Tandora.
 - [[Nations\|Nations]]
 - [[People\|People]]
 - [[Religions\|Religions]]
-- [[Tandora/Tandora Codex/History/History\|History]]
+- [[History\|History]]
 - [[Maps\|Maps]]
-- [[Tandora/Tandora Codex/Session Recaps/Session Recaps\|Session Recaps]]
-
-
-[Player Portal](https://tandoraworld.vercel.app/players/)
+- [[Tandora/Tandora Codex/Session Recaps\|Session Recaps]]

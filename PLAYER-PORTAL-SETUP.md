@@ -41,6 +41,8 @@ Updates save automatically, can be saved manually, and are broadcast live to ano
 
 The spellbook supports cantrips, leveled spells, upcasting, automatic slot expenditure, and a long-rest control that restores every spell slot. Imported legacy entries beginning with `Spell:` are converted into spellbook entries automatically.
 
+The **Attacks & Weapons** card stores weapon name, attack bonus, damage dice, damage type, and range or notes. Its Attack and Damage controls roll locally on the current screen; the editable weapon information remains saved with the rest of the character sheet.
+
 ## Automatic 2014 character rules
 
 The portal reuses Tandora's D&D 5e 2014/legacy feature catalog. Enter a character's **Race**, **Subrace**, **Class**, **Subclass**, and **Level** at the top of the sheet. Matching racial, class, and subclass features appear automatically with short rules reminders and source labels. These derived features are not copied into Supabase, so changing level or identity updates them immediately without overwriting imported notes.

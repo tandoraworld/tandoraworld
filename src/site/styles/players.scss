@@ -235,6 +235,21 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .ability-card strong { font: 600 1.5rem "Cinzel", serif; color: var(--gold-bright); }
 .ability-card input { width: 52px; min-height: 30px; padding: 0 3px; text-align: center; }
 
+.attacks-list { display: grid; gap: 10px; }
+.attack-row { display: grid; gap: 10px; padding: 14px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 11px; background: rgba(0, 0, 0, 0.16); }
+.attack-fields { display: grid; grid-template-columns: minmax(140px, 1.15fr) 92px 125px 105px minmax(145px, 1fr); gap: 9px; }
+.attack-field { min-width: 0; gap: 5px; }
+.attack-field > span { color: var(--ink-muted); font-size: 0.57rem; letter-spacing: 0.07em; text-transform: uppercase; }
+.attack-field input { min-height: 36px; padding: 0 9px; }
+.attack-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.attack-actions .button { min-height: 34px; }
+.button--attack-roll { color: #1a1710; background: linear-gradient(135deg, #f4ddb0, #caaa6d); }
+.button--damage-roll { border-color: rgba(239, 140, 126, 0.3); color: #ffd4ce; background: rgba(139, 52, 42, 0.32); }
+.attack-remove { display: grid; width: 34px; height: 34px; padding: 0; place-items: center; border: 1px solid rgba(239, 140, 126, 0.25); border-radius: 8px; cursor: pointer; color: #ffc2b8; background: rgba(139, 52, 42, 0.18); font-size: 1.15rem; }
+.attacks-empty { margin: 0; padding: 18px; border: 1px dashed rgba(255, 255, 255, 0.11); border-radius: 10px; color: var(--ink-muted); text-align: center; text-shadow: none; }
+.attack-help { margin: 12px 0 0; color: var(--ink-muted); font-size: 0.65rem; line-height: 1.5; text-shadow: none; }
+.attack-help code { color: var(--gold); }
+
 .spellbook-add { display: grid; grid-template-columns: minmax(180px, 1fr) 140px auto; align-items: end; gap: 10px; margin-bottom: 16px; padding: 14px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(0, 0, 0, 0.14); }
 .spellbook-add .button { min-height: 42px; }
 .spellbook-list { display: grid; gap: 8px; }
@@ -315,6 +330,9 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
   .health-controls > label:first-child { width: 100%; }
   .health-controls .button { flex: 1; }
   .abilities-grid { grid-template-columns: repeat(3, 1fr); }
+  .attack-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .attack-field--name, .attack-field--notes { grid-column: 1 / -1; }
+  .attack-actions { display: grid; grid-template-columns: 1fr 1fr auto; }
   .spellbook-add { grid-template-columns: 1fr 120px; }
   .spellbook-add .button { grid-column: 1 / -1; }
   .spellbook-row { grid-template-columns: minmax(0, 1fr) 76px 34px; }

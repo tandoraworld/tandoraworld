@@ -34,6 +34,9 @@ const elements = {
   hpAmount: $("hp-amount"),
   conditions: $("conditions"),
   conditionChips: $("condition-chips"),
+  attacksList: $("attacks-list"),
+  attacksEmpty: $("attacks-empty"),
+  addAttackButton: $("add-attack-button"),
   spellbookList: $("spellbook-list"),
   spellbookEmpty: $("spellbook-empty"),
   newSpellName: $("new-spell-name"),
@@ -116,6 +119,7 @@ function defaultSheet(playerName = "") {
     },
     deathSaves: { successes: 0, failures: 0 },
     conditions: [],
+    attacks: [],
     spells: [],
     spellSlots: Array.from({ length: 9 }, (_, index) => ({ level: index + 1, used: 0, max: 0 })),
     inventory: [],
@@ -147,6 +151,17 @@ function normalizeSheet(data, playerName = "") {
   normalized.conditions = Array.isArray(normalized.conditions) ? normalized.conditions : [];
   normalized.inventory = Array.isArray(normalized.inventory) ? normalized.inventory : [];
   normalized.features = Array.isArray(normalized.features) ? normalized.features : [];
+  const sourceAttacks = Array.isArray(normalized.attacks) ? normalized.attacks : [];
+  normalized.attacks = sourceAttacks.map((attack) => {
+    if (typeof attack === "string") return { name: attack, attackBonus: 0, damage: "", damageType: "", notes: "" };
+    return {
+      name: String(attack?.name || "").trim(),
+      attackBonus: Number(attack?.attackBonus) || 0,
+      damage: String(attack?.damage || "").trim(),
+      damageType: String(attack?.damageType || attack?.type || "").trim(),
+      notes: String(attack?.notes || attack?.range || "").trim(),
+    };
+  });
   const legacySpellNames = normalized.features
     .filter((feature) => /^spell:\s*/i.test(String(feature)))
     .map((feature) => String(feature).replace(/^spell:\s*/i, "").trim())
@@ -306,6 +321,7 @@ function renderDerivedValues() {
   }
   renderDeathPips("successes");
   renderDeathPips("failures");
+  renderAttacks();
   renderSpellbook();
   renderAutomaticFeatures();
 }
@@ -363,6 +379,110 @@ function renderAutomaticFeatures() {
     elements.featureNotices.append(notice);
   }
   elements.featureNotices.hidden = result.warnings.length === 0;
+}
+
+function createAttackField(labelText, value, placeholder, index, key, type = "text") {
+  const label = document.createElement("label");
+  label.className = `attack-field attack-field--${key}`;
+  const caption = document.createElement("span");
+  caption.textContent = labelText;
+  const input = document.createElement("input");
+  input.type = type;
+  input.value = value ?? "";
+  input.placeholder = placeholder;
+  input.autocomplete = "off";
+  input.dataset.attackIndex = String(index);
+  input.dataset.attackKey = key;
+  if (type === "number") input.inputMode = "numeric";
+  input.addEventListener("input", () => {
+    sheetState.attacks[index][key] = type === "number" ? Number(input.value) || 0 : input.value;
+    markDirty();
+  });
+  label.append(caption, input);
+  return label;
+}
+
+function rollDamage(expression) {
+  const match = String(expression ?? "").match(/^\s*(\d*)d(\d+)(?:\s*([+-])\s*(\d+))?\s*$/i);
+  if (!match) return null;
+  const count = Math.min(20, Math.max(1, Number(match[1]) || 1));
+  const sides = Math.min(1000, Math.max(2, Number(match[2]) || 0));
+  const modifier = (match[3] === "-" ? -1 : 1) * (Number(match[4]) || 0);
+  const dice = Array.from({ length: count }, () => 1 + Math.floor(Math.random() * sides));
+  return { dice, modifier, total: Math.max(0, dice.reduce((sum, roll) => sum + roll, 0) + modifier) };
+}
+
+function renderAttacks() {
+  elements.attacksList.replaceChildren();
+  const attacks = sheetState?.attacks || [];
+  elements.attacksEmpty.hidden = attacks.length > 0;
+
+  attacks.forEach((attack, index) => {
+    const row = document.createElement("article");
+    row.className = "attack-row";
+    const fields = document.createElement("div");
+    fields.className = "attack-fields";
+    fields.append(
+      createAttackField("Weapon / attack", attack.name, "Battleaxe", index, "name"),
+      createAttackField("Attack bonus", attack.attackBonus, "+5", index, "attackBonus", "number"),
+      createAttackField("Damage", attack.damage, "1d8 + 3", index, "damage"),
+      createAttackField("Type", attack.damageType, "Slashing", index, "damageType"),
+      createAttackField("Range / notes", attack.notes, "5 ft · versatile", index, "notes"),
+    );
+
+    const actions = document.createElement("div");
+    actions.className = "attack-actions";
+    const attackButton = document.createElement("button");
+    attackButton.type = "button";
+    attackButton.className = "button button--attack-roll";
+    attackButton.textContent = "Attack";
+    attackButton.addEventListener("click", () => {
+      const natural = 1 + Math.floor(Math.random() * 20);
+      const bonus = Number(attack.attackBonus) || 0;
+      const total = natural + bonus;
+      const result = natural === 20 ? " · natural 20!" : natural === 1 ? " · natural 1" : "";
+      notify(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total}${result}`);
+    });
+
+    const damageButton = document.createElement("button");
+    damageButton.type = "button";
+    damageButton.className = "button button--damage-roll";
+    damageButton.textContent = "Damage";
+    damageButton.addEventListener("click", () => {
+      const result = rollDamage(attack.damage);
+      if (!result) {
+        notify("Enter damage in dice format, such as 1d8 + 3.");
+        return;
+      }
+      const modifier = result.modifier ? ` ${result.modifier > 0 ? "+" : "−"} ${Math.abs(result.modifier)}` : "";
+      const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
+      notify(`${attack.name || "Attack"} damage: [${result.dice.join(", ")}]${modifier} = ${result.total}${type}.`);
+    });
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "attack-remove";
+    removeButton.textContent = "×";
+    removeButton.setAttribute("aria-label", `Remove ${attack.name || "attack"}`);
+    removeButton.addEventListener("click", () => {
+      const removedName = attack.name || "Attack";
+      sheetState.attacks.splice(index, 1);
+      renderAttacks();
+      markDirty();
+      notify(`${removedName} removed.`);
+    });
+
+    actions.append(attackButton, damageButton, removeButton);
+    row.append(fields, actions);
+    elements.attacksList.append(row);
+  });
+}
+
+function addAttack() {
+  sheetState.attacks.push({ name: "", attackBonus: 0, damage: "", damageType: "", notes: "" });
+  renderAttacks();
+  markDirty();
+  elements.attacksList.querySelector(`[data-attack-index="${sheetState.attacks.length - 1}"][data-attack-key="name"]`)?.focus();
 }
 
 function spellLevelLabel(level) {
@@ -773,6 +893,7 @@ elements.signOut.addEventListener("click", async () => {
   await supabase.auth.signOut();
 });
 elements.saveButton.addEventListener("click", saveSheet);
+elements.addAttackButton.addEventListener("click", addAttack);
 elements.addSpellButton.addEventListener("click", addSpell);
 elements.newSpellName.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;

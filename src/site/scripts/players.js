@@ -30,6 +30,7 @@ const elements = {
   rollHistoryClose: $("roll-history-close"),
   rollHistoryClear: $("roll-history-clear"),
   rollHistoryList: $("roll-history-list"),
+  rollHistoryScope: $("roll-history-scope"),
   messageHistoryToggle: $("message-history-toggle"),
   messageHistoryCount: $("message-history-count"),
   messageHistoryPanel: $("message-history-panel"),
@@ -161,9 +162,11 @@ let saving = false;
 let editRevision = 0;
 let saveTimer;
 let realtimeChannel;
+let rollFeedChannel;
 let routeRevision = 0;
 let physicalDice = false;
 let rollHistory = [];
+let sharedRollsEnabled = false;
 let messageHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
@@ -1074,6 +1077,119 @@ function loadRollHistory() {
   renderRollHistory();
 }
 
+function setRollHistoryScope(isShared) {
+  sharedRollsEnabled = isShared;
+  elements.rollHistoryScope.textContent = isShared
+    ? "Live campaign feed · newest 100 digital results"
+    : "This browser only · shared feed unavailable";
+  elements.rollHistoryScope.dataset.live = String(isShared);
+  elements.rollHistoryClear.textContent = isShared ? "Clear shared history" : "Clear history";
+  elements.rollHistoryClear.hidden = isShared && !isDm();
+}
+
+function sharedRollEntry(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    sheetId: row.sheet_id || null,
+    message: String(row.message || ""),
+    character: String(row.character_name || "Character"),
+    timestamp: row.created_at || new Date().toISOString(),
+    mode: "digital",
+    critical: row.critical === "critical-success" || row.critical === "critical-failure" ? row.critical : "",
+  };
+}
+
+function mergeSharedRoll(row, { announce = true } = {}) {
+  const entry = sharedRollEntry(row);
+  if (!entry.id || !entry.message) return;
+  const existingIndex = rollHistory.findIndex((item) => item.id === entry.id);
+  if (existingIndex >= 0) {
+    rollHistory[existingIndex] = entry;
+  } else {
+    rollHistory.unshift(entry);
+    if (announce) {
+      notify(`${entry.character} · ${entry.message}`, {
+        duration: 10000,
+        roll: true,
+        record: false,
+        rollKind: entry.critical,
+      });
+    }
+  }
+  rollHistory.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  rollHistory = rollHistory.slice(0, 100);
+  saveRollHistory();
+  renderRollHistory();
+}
+
+async function loadSharedRollHistory() {
+  const { data, error } = await supabase
+    .from("dice_rolls")
+    .select("id, user_id, sheet_id, character_name, message, mode, critical, created_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    setRollHistoryScope(false);
+    return false;
+  }
+  rollHistory = (data || []).map(sharedRollEntry);
+  saveRollHistory();
+  renderRollHistory();
+  setRollHistoryScope(true);
+  return true;
+}
+
+async function publishSharedRoll(entry) {
+  const { error } = await supabase.from("dice_rolls").insert({
+    id: entry.id,
+    user_id: currentUser.id,
+    sheet_id: entry.sheetId,
+    character_name: entry.character,
+    message: entry.message,
+    mode: "digital",
+    critical: entry.critical,
+  });
+  if (!error) return;
+  setRollHistoryScope(false);
+  notify("The roll appeared here, but the live campaign broadcast failed. It remains saved in this browser.", { record: false });
+}
+
+function unsubscribeRollFeed() {
+  if (rollFeedChannel && supabase) supabase.removeChannel(rollFeedChannel);
+  rollFeedChannel = null;
+}
+
+function subscribeToRollFeed() {
+  unsubscribeRollFeed();
+  if (!sharedRollsEnabled) return;
+  rollFeedChannel = supabase
+    .channel("campaign-dice-rolls")
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "dice_rolls",
+    }, ({ new: inserted }) => mergeSharedRoll(inserted))
+    .on("postgres_changes", {
+      event: "DELETE",
+      schema: "public",
+      table: "dice_rolls",
+    }, ({ old: deleted }) => {
+      if (!deleted?.id) return;
+      rollHistory = rollHistory.filter((entry) => entry.id !== deleted.id);
+      saveRollHistory();
+      renderRollHistory();
+    })
+    .subscribe((status) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        elements.rollHistoryScope.textContent = "Shared history loaded · live connection retrying";
+        elements.rollHistoryScope.dataset.live = "false";
+      } else if (status === "SUBSCRIBED") {
+        setRollHistoryScope(true);
+      }
+    });
+}
+
 function messageHistoryKey() {
   return `tandora-message-history:${currentUser?.id || "signed-out"}`;
 }
@@ -1358,17 +1474,22 @@ async function restoreFullSnapshot(snapshot) {
 
 function notifyRoll(message, { critical = "" } = {}) {
   const character = String(sheetState?.identity?.name || activeRecord?.character_name || currentProfile?.display_name || "Character");
-  rollHistory.unshift({
+  const entry = {
+    id: crypto.randomUUID(),
+    userId: currentUser?.id || null,
+    sheetId: activeRecord?.id || null,
     message,
     character,
     timestamp: new Date().toISOString(),
     mode: physicalDice ? "physical" : "digital",
     critical,
-  });
+  };
+  rollHistory.unshift(entry);
   rollHistory = rollHistory.slice(0, 100);
   saveRollHistory();
   renderRollHistory();
   notify(`${character} · ${message}`, { duration: 10000, roll: true, rollKind: critical });
+  if (!physicalDice && sharedRollsEnabled && currentUser) void publishSharedRoll(entry);
 }
 
 function dicePreferenceKey() {
@@ -4405,6 +4526,8 @@ async function fetchPortalData() {
   currentProfile = profile;
   loadDicePreference();
   loadRollHistory();
+  await loadSharedRollHistory();
+  subscribeToRollFeed();
   loadMessageHistory();
   elements.welcomeName.textContent = profile.display_name;
   elements.roleBadge.textContent = profile.role === "dm" ? "DM / Admin" : "Player";
@@ -4463,6 +4586,8 @@ async function handleSession(session, event = "") {
     rosterProfiles = [];
     rosterSheets = [];
     unsubscribeRealtime();
+    unsubscribeRollFeed();
+    sharedRollsEnabled = false;
     elements.signOut.hidden = true;
     setConnection("Secure sign-in");
     showView("login-view");
@@ -4549,12 +4674,31 @@ elements.rollHistoryToggle.addEventListener("click", () => {
 elements.rollHistoryClose.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = true;
 });
-elements.rollHistoryClear.addEventListener("click", () => {
+elements.rollHistoryClear.addEventListener("click", async () => {
+  if (sharedRollsEnabled) {
+    if (!isDm()) return;
+    if (rollHistory.length && !window.confirm("Clear the shared campaign dice history for everyone?")) return;
+    elements.rollHistoryClear.disabled = true;
+    const { error } = await supabase
+      .from("dice_rolls")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+    elements.rollHistoryClear.disabled = false;
+    if (error) {
+      notify("The shared roll history could not be cleared. Please try again.", { record: false });
+      return;
+    }
+    rollHistory = [];
+    saveRollHistory();
+    renderRollHistory();
+    notify("Shared campaign dice history cleared.", { record: false });
+    return;
+  }
   if (rollHistory.length && !window.confirm("Clear this browser's dice roll history?")) return;
   rollHistory = [];
   saveRollHistory();
   renderRollHistory();
-  notify("Dice roll history cleared.");
+  notify("Dice roll history cleared.", { record: false });
 });
 elements.messageHistoryToggle.addEventListener("click", () => {
   if (!isDm()) return;

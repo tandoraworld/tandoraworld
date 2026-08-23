@@ -677,6 +677,8 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .roll-history-empty { margin: 20px 0; color: var(--ink-muted); font-size: 0.72rem; text-align: center; text-shadow: none; }
 .roll-history-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .roll-history-footer small { color: var(--ink-muted); font-size: 0.56rem; }
+.roll-history-footer small[data-live="true"] { color: #bfe9cc; }
+.roll-history-footer small[data-live="true"]::before { content: "●"; margin-right: 6px; color: #70c98a; font-size: 0.48rem; }
 .message-history-panel { position: fixed; top: 18px; right: 18px; bottom: 18px; z-index: 45; display: grid; width: min(470px, calc(100vw - 36px)); grid-template-rows: auto minmax(0, 1fr) auto; padding: 18px; background: rgba(14, 20, 27, 0.98); }
 .message-history-panel[hidden] { display: none; }
 .message-history-panel > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }

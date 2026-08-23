@@ -8,9 +8,10 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 2. Open **SQL Editor**, paste the contents of `supabase/player-portal.sql`, and run it once.
 3. Paste the contents of `supabase/lock-character-build-fields.sql` into a new SQL query and run it once. This installs the server-side DM lock.
 4. Paste `supabase/character-sheet-snapshots.sql` into another query and run it once. This adds persistent named saves and version history.
-5. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
+5. Paste `supabase/shared-dice-feed.sql` into another query and run it once. This adds the private live campaign dice feed.
+6. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
 
-For an existing Tandora portal, run `supabase/lock-character-build-fields.sql` and `supabase/character-sheet-snapshots.sql` for this upgrade. Both are rerunnable and do not erase character data.
+For an existing Tandora portal, run any upgrade script not already installed. `supabase/shared-dice-feed.sql` is the only database script required specifically for the live-roll update. The upgrade scripts are rerunnable and do not erase character data.
 
 To recover Creaigh's original spellbook, run `supabase/restore-creaigh-original-spellbook.sql` after the snapshot schema. It creates a protected **Original Obsidian spellbook** baseline, saves the current full sheet first, and adds only missing original spells. It does not remove newer spells or alter HP, weapons, notes, features, or any other field.
 
@@ -97,7 +98,7 @@ The optional **Bag of Holding** panel follows the standard 2014 limits: 500 lb o
 
 Every signed-in person has an independent **Digital / Physical dice** preference in the dashboard bar. Digital mode generates results on screen. Physical mode changes roll buttons into dice instructions while resource-changing actions still expend spell slots or weapon charges correctly. The preference is saved in that person's browser and does not alter the character sheet.
 
-Dice results and physical-dice instructions stack on screen for at least ten seconds. Natural 20 and natural 1 attacks, skill checks, saving throws, and ability checks receive distinct gold/red notices and matching entries in **Roll history**. Attack rolls apply their automatic hit/miss rules; checks keep their calculated total and leave the narrative outcome to the DM. **Roll history** opens a personal dice ledger containing the most recent 100 results for that user in that browser. It is intentionally not part of the shared character sheet and can be cleared at any time.
+Digital dice results stack on screen for at least ten seconds and broadcast live to every signed-in player and DM. Each notice and **Roll history** entry identifies the character who rolled. Natural 20 and natural 1 attacks, skill checks, saving throws, and ability checks receive distinct gold/red styling. Attack rolls apply their automatic hit/miss rules; checks keep their calculated total and leave the narrative outcome to the DM. The shared ledger retains the campaign's newest 100 digital results, and only the DM can clear it. Physical-dice instructions remain private to the roller because they are prompts rather than verified results. If the shared-feed database upgrade is unavailable, the portal falls back to browser-only history instead of breaking dice rolls.
 
 ## Automatic 2014 character rules
 

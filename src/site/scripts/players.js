@@ -163,10 +163,14 @@ let editRevision = 0;
 let saveTimer;
 let realtimeChannel;
 let rollFeedChannel;
+let rollFeedPollTimer;
 let routeRevision = 0;
 let physicalDice = false;
 let rollHistory = [];
 let sharedRollsEnabled = false;
+let rollFeedRealtimeReady = false;
+let rollFeedSyncInFlight = false;
+let latestSharedRollTimestamp = "";
 let messageHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
@@ -1080,7 +1084,7 @@ function loadRollHistory() {
 function setRollHistoryScope(isShared) {
   sharedRollsEnabled = isShared;
   elements.rollHistoryScope.textContent = isShared
-    ? "Live campaign feed · newest 100 digital results"
+    ? "Live campaign feed · automatic mobile sync"
     : "This browser only · shared feed unavailable";
   elements.rollHistoryScope.dataset.live = String(isShared);
   elements.rollHistoryClear.textContent = isShared ? "Clear shared history" : "Clear history";
@@ -1103,6 +1107,9 @@ function sharedRollEntry(row) {
 function mergeSharedRoll(row, { announce = true } = {}) {
   const entry = sharedRollEntry(row);
   if (!entry.id || !entry.message) return;
+  if (!latestSharedRollTimestamp || new Date(entry.timestamp).getTime() > new Date(latestSharedRollTimestamp).getTime()) {
+    latestSharedRollTimestamp = entry.timestamp;
+  }
   const existingIndex = rollHistory.findIndex((item) => item.id === entry.id);
   if (existingIndex >= 0) {
     rollHistory[existingIndex] = entry;
@@ -1134,6 +1141,7 @@ async function loadSharedRollHistory() {
     return false;
   }
   rollHistory = (data || []).map(sharedRollEntry);
+  latestSharedRollTimestamp = data?.[0]?.created_at || "";
   saveRollHistory();
   renderRollHistory();
   setRollHistoryScope(true);
@@ -1151,13 +1159,56 @@ async function publishSharedRoll(entry) {
     critical: entry.critical,
   });
   if (!error) return;
-  setRollHistoryScope(false);
   notify("The roll appeared here, but the live campaign broadcast failed. It remains saved in this browser.", { record: false });
+}
+
+async function syncMissedSharedRolls() {
+  if (!sharedRollsEnabled || !currentUser || rollFeedSyncInFlight) return;
+  rollFeedSyncInFlight = true;
+  const syncingUserId = currentUser.id;
+  try {
+    let query = supabase
+      .from("dice_rolls")
+      .select("id, user_id, sheet_id, character_name, message, mode, critical, created_at")
+      .order("created_at", { ascending: true })
+      .limit(100);
+    if (latestSharedRollTimestamp) query = query.gte("created_at", latestSharedRollTimestamp);
+    const { data, error } = await query;
+    if (currentUser?.id !== syncingUserId) return;
+    if (error) throw error;
+    for (const row of data || []) mergeSharedRoll(row);
+    if (!rollFeedRealtimeReady) {
+      elements.rollHistoryScope.textContent = "Campaign feed · automatic mobile sync active";
+      elements.rollHistoryScope.dataset.live = "true";
+    }
+  } catch {
+    if (currentUser?.id === syncingUserId && !rollFeedRealtimeReady) {
+      elements.rollHistoryScope.textContent = "Campaign sync retrying automatically";
+      elements.rollHistoryScope.dataset.live = "false";
+    }
+  } finally {
+    rollFeedSyncInFlight = false;
+  }
+}
+
+function stopRollFeedSafetySync() {
+  clearInterval(rollFeedPollTimer);
+  rollFeedPollTimer = null;
+}
+
+function startRollFeedSafetySync() {
+  stopRollFeedSafetySync();
+  rollFeedPollTimer = window.setInterval(() => {
+    if (!document.hidden) void syncMissedSharedRolls();
+  }, 3000);
+  void syncMissedSharedRolls();
 }
 
 function unsubscribeRollFeed() {
   if (rollFeedChannel && supabase) supabase.removeChannel(rollFeedChannel);
   rollFeedChannel = null;
+  rollFeedRealtimeReady = false;
+  stopRollFeedSafetySync();
 }
 
 function subscribeToRollFeed() {
@@ -1181,13 +1232,16 @@ function subscribeToRollFeed() {
       renderRollHistory();
     })
     .subscribe((status) => {
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-        elements.rollHistoryScope.textContent = "Shared history loaded · live connection retrying";
-        elements.rollHistoryScope.dataset.live = "false";
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        rollFeedRealtimeReady = false;
+        elements.rollHistoryScope.textContent = "Campaign feed · automatic mobile sync active";
+        elements.rollHistoryScope.dataset.live = "true";
       } else if (status === "SUBSCRIBED") {
+        rollFeedRealtimeReady = true;
         setRollHistoryScope(true);
       }
     });
+  startRollFeedSafetySync();
 }
 
 function messageHistoryKey() {
@@ -4588,6 +4642,7 @@ async function handleSession(session, event = "") {
     unsubscribeRealtime();
     unsubscribeRollFeed();
     sharedRollsEnabled = false;
+    latestSharedRollTimestamp = "";
     elements.signOut.hidden = true;
     setConnection("Secure sign-in");
     showView("login-view");
@@ -5025,6 +5080,16 @@ window.addEventListener("beforeunload", (event) => {
   if (!dirty) return;
   event.preventDefault();
   event.returnValue = "";
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !sharedRollsEnabled) return;
+  if (rollFeedRealtimeReady) void syncMissedSharedRolls();
+  else subscribeToRollFeed();
+});
+
+window.addEventListener("online", () => {
+  if (sharedRollsEnabled) subscribeToRollFeed();
 });
 
 async function boot() {

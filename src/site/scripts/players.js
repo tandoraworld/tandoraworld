@@ -48,8 +48,13 @@ const elements = {
   hpMax: $("hp-max-display"),
   healthFill: $("health-fill"),
   hpAmount: $("hp-amount"),
-  conditions: $("conditions"),
   conditionChips: $("condition-chips"),
+  conditionsEmpty: $("conditions-empty"),
+  conditionOptions: $("condition-options"),
+  customCondition: $("custom-condition"),
+  addCustomCondition: $("add-custom-condition"),
+  exhaustionLevel: $("exhaustion-level"),
+  exhaustionDescription: $("exhaustion-description"),
   inspirationToggle: $("inspiration-toggle"),
   skillsList: $("skills-list"),
   savingThrowsList: $("saving-throws-list"),
@@ -61,6 +66,18 @@ const elements = {
   attacksList: $("attacks-list"),
   attacksEmpty: $("attacks-empty"),
   addAttackButton: $("add-attack-button"),
+  companionsList: $("companions-list"),
+  companionsEmpty: $("companions-empty"),
+  companionPreset: $("companion-preset"),
+  addCompanionButton: $("add-companion-button"),
+  inventorySummary: $("inventory-summary"),
+  inventoryList: $("inventory-list"),
+  inventoryEmpty: $("inventory-empty"),
+  inventoryPreset: $("inventory-preset"),
+  addInventoryItem: $("add-inventory-item"),
+  bagOfHoldingPanel: $("bag-of-holding-panel"),
+  bagOfHoldingToggle: $("bag-of-holding-toggle"),
+  bagOfHoldingStatus: $("bag-of-holding-status"),
   spellbookList: $("spellbook-list"),
   spellbookEmpty: $("spellbook-empty"),
   newSpellName: $("new-spell-name"),
@@ -174,6 +191,38 @@ const SKILL_DEFINITIONS = [
 
 const SAVE_DEFINITIONS = Object.entries(ABILITY_LABELS).map(([key, label]) => ({ key, label: `${label} Save`, ability: key }));
 const CHECK_MODES = new Set(["normal", "advantage", "disadvantage"]);
+
+const CONDITION_DEFINITIONS = [
+  ["Blinded", "Cannot see; automatically fails sight checks. Attacks against you have advantage, and your attacks have disadvantage."],
+  ["Charmed", "Cannot attack or harm the charmer. The charmer has advantage on social checks against you."],
+  ["Deafened", "Cannot hear and automatically fails checks that require hearing."],
+  ["Frightened", "Disadvantage on checks and attacks while the source is visible; cannot willingly move closer to it."],
+  ["Grappled", "Speed becomes 0. The condition ends if the grappler is incapacitated or you are moved out of reach."],
+  ["Incapacitated", "Cannot take actions or reactions."],
+  ["Invisible", "Cannot be seen without special senses. Your attacks have advantage, and attacks against you have disadvantage."],
+  ["Paralyzed", "Incapacitated; cannot move or speak; automatically fails STR and DEX saves. Nearby hits are critical hits."],
+  ["Petrified", "Transformed into solid material; incapacitated, unaware, resistant to all damage, and immune to poison and disease."],
+  ["Poisoned", "Disadvantage on attack rolls and ability checks."],
+  ["Prone", "Crawl or spend half your movement to stand. Your attacks have disadvantage; nearby attacks against you have advantage."],
+  ["Restrained", "Speed becomes 0. Attacks against you have advantage; your attacks and DEX saves have disadvantage."],
+  ["Stunned", "Incapacitated; cannot move and can barely speak. Automatically fails STR and DEX saves; attacks against you have advantage."],
+  ["Unconscious", "Incapacitated, unaware, prone, and drops held items. Automatically fails STR and DEX saves; nearby hits are critical hits."],
+].map(([name, description]) => ({ name, description }));
+
+const EXHAUSTION_DESCRIPTIONS = [
+  "No exhaustion.",
+  "Disadvantage on ability checks.",
+  "Speed is halved (plus all lower-level effects).",
+  "Disadvantage on attack rolls and saving throws (plus all lower-level effects).",
+  "Hit point maximum is halved (plus all lower-level effects).",
+  "Speed becomes 0 (plus all lower-level effects).",
+  "Death.",
+];
+
+const INVENTORY_SPEND_MODES = new Set(["none", "quantity", "charge"]);
+const INVENTORY_LOCATIONS = new Set(["carried", "bag"]);
+const INVENTORY_EFFECT_DICE = [4, 6, 8, 10, 12, 20, 100];
+const COMPANION_ROLES = new Set(["Familiar", "Animal Companion", "Mount", "Summon", "Other"]);
 
 const BACKGROUND_OPTIONS = [
   "Acolyte", "Anthropologist", "Archaeologist", "Charlatan", "City Watch", "Clan Crafter",
@@ -309,6 +358,126 @@ function normalizeSpellRecord(spell) {
   };
 }
 
+function legacyInventoryParts(value) {
+  const text = String(value || "").trim();
+  const match = text.match(/^(\d+)\s+(.+)$/);
+  return match ? { quantity: Math.max(0, Number(match[1]) || 0), name: match[2].trim() } : { quantity: 1, name: text };
+}
+
+function suggestedInventoryWeight(name) {
+  const normalized = String(name || "").toLowerCase();
+  if (/\b(cp|sp|ep|gp|pp|coin|coins|gold|silver|copper|electrum|platinum)\b/.test(normalized)) return 0.02;
+  if (/potion/.test(normalized)) return 0.5;
+  return 0;
+}
+
+function normalizeInventoryItem(item) {
+  const legacy = typeof item === "string" ? legacyInventoryParts(item) : null;
+  const source = legacy ? { ...legacy } : (item || {});
+  const maxCharges = Math.max(0, Math.floor(Number(source.maxCharges) || 0));
+  const effectRows = Array.isArray(source.effectRows) ? source.effectRows.map((row, index) => ({
+    id: String(row?.id || `effect-${index + 1}-${makeEntryId()}`),
+    min: Math.max(1, Math.floor(Number(row?.min) || index + 1)),
+    max: Math.max(1, Math.floor(Number(row?.max) || Number(row?.min) || index + 1)),
+    name: String(row?.name || `Effect ${index + 1}`).trim(),
+    description: String(row?.description || "").trim(),
+  })) : [];
+  const name = String(source.name || "Unnamed item").trim();
+  return {
+    id: String(source.id || makeEntryId()),
+    name,
+    quantity: Math.max(0, Number(source.quantity) || 0),
+    unitWeight: source.unitWeight == null || source.unitWeight === "" ? suggestedInventoryWeight(name) : Math.max(0, Number(source.unitWeight) || 0),
+    unitVolume: Math.max(0, Number(source.unitVolume) || 0),
+    location: INVENTORY_LOCATIONS.has(source.location) ? source.location : "carried",
+    notes: String(source.notes || "").trim(),
+    effectEnabled: source.effectEnabled === true,
+    effectDie: INVENTORY_EFFECT_DICE.includes(Math.floor(Number(source.effectDie))) ? Math.floor(Number(source.effectDie)) : 4,
+    effectRows,
+    effectSpend: INVENTORY_SPEND_MODES.has(source.effectSpend) ? source.effectSpend : "none",
+    maxCharges,
+    currentCharges: Math.min(maxCharges, Math.max(0, Math.floor(Number(source.currentCharges) || 0))),
+    recharge: source.recharge === "longRest" ? "longRest" : "manual",
+  };
+}
+
+function tankardLastCallItem() {
+  return normalizeInventoryItem({
+    name: "Tankard of the Last Call",
+    quantity: 1,
+    notes: "Once per long rest, roll a d4 and resolve the result.",
+    effectEnabled: true,
+    effectDie: 4,
+    effectSpend: "charge",
+    maxCharges: 1,
+    currentCharges: 1,
+    recharge: "longRest",
+    effectRows: [
+      { min: 1, max: 1, name: "Liquid Courage", description: "Gain advantage on your next attack roll." },
+      { min: 2, max: 2, name: "Drunken Fortitude", description: "Gain 1d8 + CON modifier temporary hit points." },
+      { min: 3, max: 3, name: "Slurred Time", description: "Attacks against you have disadvantage until your next turn." },
+      { min: 4, max: 4, name: "Drunken Reflexes", description: "Take the Dodge action as a bonus action." },
+    ],
+  });
+}
+
+function blankCompanion() {
+  return {
+    id: makeEntryId(), name: "New Companion", role: "Other", form: "", creatureType: "", size: "",
+    armorClass: 10, maxHp: 1, currentHp: 1, tempHp: 0, speed: "30 ft",
+    abilities: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
+    senses: "", skills: "", attacks: "", features: "", description: "", conditions: [], notes: "", active: true,
+  };
+}
+
+function catCompanion() {
+  return {
+    ...blankCompanion(),
+    name: "Donus",
+    role: "Familiar",
+    form: "Cat",
+    creatureType: "Beast (or celestial, fey, or fiend when summoned by Find Familiar)",
+    size: "Tiny",
+    armorClass: 12,
+    maxHp: 2,
+    currentHp: 2,
+    speed: "40 ft · climb 30 ft",
+    abilities: { strength: 3, dexterity: 15, constitution: 10, intelligence: 3, wisdom: 12, charisma: 7 },
+    senses: "Passive Perception 13",
+    skills: "Perception +3 · Stealth +4",
+    attacks: "Claws · Melee Weapon Attack: +0 to hit, reach 5 ft, one target · 1 slashing damage",
+    features: "Keen Smell · Advantage on Wisdom (Perception) checks that rely on smell.",
+    description: "A cat familiar. The DM can rename this preset or adjust it for Severus and Donus.",
+  };
+}
+
+function normalizeCompanion(companion) {
+  const base = mergeObject(blankCompanion(), companion || {});
+  const maximum = Math.max(1, Math.floor(Number(base.maxHp) || 1));
+  return {
+    id: String(base.id || makeEntryId()),
+    name: String(base.name || "Companion").trim(),
+    role: COMPANION_ROLES.has(base.role) ? base.role : "Other",
+    form: String(base.form || "").trim(),
+    creatureType: String(base.creatureType || "").trim(),
+    size: String(base.size || "").trim(),
+    armorClass: Math.max(0, Math.floor(Number(base.armorClass) || 0)),
+    maxHp: maximum,
+    currentHp: Math.min(maximum, Math.max(0, Math.floor(Number(base.currentHp) || 0))),
+    tempHp: Math.max(0, Math.floor(Number(base.tempHp) || 0)),
+    speed: String(base.speed || "").trim(),
+    abilities: Object.fromEntries(Object.keys(ABILITY_LABELS).map((ability) => [ability, Math.max(1, Math.floor(Number(base.abilities?.[ability]) || 10))])),
+    senses: String(base.senses || "").trim(),
+    skills: String(base.skills || "").trim(),
+    attacks: String(base.attacks || "").trim(),
+    features: String(base.features || "").trim(),
+    description: String(base.description || "").trim(),
+    conditions: Array.isArray(base.conditions) ? base.conditions.map((condition) => String(condition).trim()).filter(Boolean) : [],
+    notes: String(base.notes || "").trim(),
+    active: base.active !== false,
+  };
+}
+
 function defaultSheet(playerName = "") {
   return {
     identity: {
@@ -342,6 +511,7 @@ function defaultSheet(playerName = "") {
     },
     deathSaves: { successes: 0, failures: 0 },
     conditions: [],
+    exhaustion: 0,
     inspiration: false,
     skills: Object.fromEntries(SKILL_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
     savingThrows: Object.fromEntries(SAVE_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
@@ -349,6 +519,8 @@ function defaultSheet(playerName = "") {
     spells: [],
     spellSlots: Array.from({ length: 9 }, (_, index) => ({ level: index + 1, used: 0, max: 0 })),
     inventory: [],
+    bagOfHolding: { enabled: false, name: "Bag of Holding", maxWeight: 500, maxVolume: 64, exteriorWeight: 15 },
+    companions: [],
     features: [],
     customFeatures: [],
     choices: {},
@@ -386,8 +558,29 @@ function normalizeSheet(data, playerName = "") {
   }
   normalized.settings = normalized.settings && typeof normalized.settings === "object" ? normalized.settings : {};
   normalized.settings.autoSpellSlots = normalized.settings.autoSpellSlots !== false;
-  normalized.conditions = Array.isArray(normalized.conditions) ? normalized.conditions : [];
-  normalized.inventory = Array.isArray(normalized.inventory) ? normalized.inventory : [];
+  normalized.conditions = Array.isArray(normalized.conditions)
+    ? [...new Set(normalized.conditions.map((condition) => String(condition).trim()).filter(Boolean))]
+    : [];
+  normalized.exhaustion = Math.min(6, Math.max(0, Math.floor(Number(normalized.exhaustion) || 0)));
+  const sourceInventory = Array.isArray(normalized.inventory) ? normalized.inventory : [];
+  const hadLegacyBag = sourceInventory.some((item) => typeof item === "string" && /^bag of holding$/i.test(item.trim()));
+  normalized.inventory = sourceInventory
+    .filter((item) => !(typeof item === "string" && /^bag of holding$/i.test(item.trim())))
+    .map(normalizeInventoryItem);
+  normalized.bagOfHolding = normalized.bagOfHolding && typeof normalized.bagOfHolding === "object"
+    ? normalized.bagOfHolding
+    : {};
+  normalized.bagOfHolding = {
+    enabled: normalized.bagOfHolding.enabled === true || hadLegacyBag,
+    name: String(normalized.bagOfHolding.name || "Bag of Holding").trim(),
+    maxWeight: Math.max(1, Number(normalized.bagOfHolding.maxWeight) || 500),
+    maxVolume: Math.max(1, Number(normalized.bagOfHolding.maxVolume) || 64),
+    exteriorWeight: Math.max(0, Number(normalized.bagOfHolding.exteriorWeight) || 15),
+  };
+  if (!normalized.bagOfHolding.enabled) {
+    for (const item of normalized.inventory) item.location = "carried";
+  }
+  normalized.companions = Array.isArray(normalized.companions) ? normalized.companions.map(normalizeCompanion) : [];
   normalized.features = Array.isArray(normalized.features) ? normalized.features : [];
   normalized.choices = normalized.choices && typeof normalized.choices === "object" && !Array.isArray(normalized.choices)
     ? normalized.choices
@@ -436,15 +629,32 @@ function normalizeSheet(data, playerName = "") {
     if (typeof attack === "string") attack = { name: attack };
     const standardWeapon = standardWeaponFor(attack?.name);
     const maxCharges = Math.max(0, Math.floor(Number(attack?.maxCharges) || 0));
-    const chargeActions = Array.isArray(attack?.chargeActions) ? attack.chargeActions.map((action) => ({
-      name: String(action?.name || "").trim(),
-      cost: Math.max(1, Math.floor(Number(action?.cost) || 1)),
-      damage: String(action?.damage || "").trim(),
-      damageType: String(action?.damageType || attack?.damageType || "").trim(),
-      arcCount: Math.min(20, Math.max(0, Math.floor(Number(action?.arcCount) || 0))),
-      arcDamage: String(action?.arcDamage || "").trim(),
-      notes: String(action?.notes || "").trim(),
-    })) : [];
+    const chargeActions = Array.isArray(attack?.chargeActions) ? attack.chargeActions.map((action) => {
+      const legacyArcCount = Math.min(20, Math.max(0, Math.floor(Number(action?.arcCount) || 0)));
+      const backlashSaveAbility = Object.hasOwn(ABILITY_LABELS, action?.backlashSaveAbility) ? action.backlashSaveAbility : "";
+      return {
+        name: String(action?.name || "").trim(),
+        cost: Math.max(1, Math.floor(Number(action?.cost) || 1)),
+        damage: String(action?.damage || "").trim(),
+        damageType: String(action?.damageType || attack?.damageType || "").trim(),
+        secondaryEnabled: action?.secondaryEnabled === true || legacyArcCount > 0,
+        secondaryLabel: String(action?.secondaryLabel || (legacyArcCount ? "Arc" : "Secondary target")).trim(),
+        secondaryCount: Math.min(20, Math.max(0, Math.floor(Number(action?.secondaryCount ?? legacyArcCount) || 0))),
+        secondaryDamage: String(action?.secondaryDamage || action?.arcDamage || "").trim(),
+        secondaryDamageType: String(action?.secondaryDamageType || action?.damageType || attack?.damageType || "").trim(),
+        backlashEnabled: action?.backlashEnabled === true,
+        backlashName: String(action?.backlashName || "Backlash").trim(),
+        backlashTrigger: String(action?.backlashTrigger || "When this release is used").trim(),
+        backlashSaveAbility,
+        backlashSaveDc: Math.max(1, Math.floor(Number(action?.backlashSaveDc) || 10)),
+        backlashDamage: String(action?.backlashDamage || "").trim(),
+        backlashDamageType: String(action?.backlashDamageType || "").trim(),
+        backlashSuccessDamage: ["none", "half", "full"].includes(action?.backlashSuccessDamage) ? action.backlashSuccessDamage : "none",
+        backlashFailureEffect: String(action?.backlashFailureEffect || "").trim(),
+        backlashSuccessEffect: String(action?.backlashSuccessEffect || "").trim(),
+        notes: String(action?.notes || "").trim(),
+      };
+    }) : [];
     const hitEffects = Array.isArray(attack?.hitEffects) ? attack.hitEffects.map((effect) => {
       const saveAbility = Object.hasOwn(ABILITY_LABELS, effect?.saveAbility) ? effect.saveAbility : "";
       const successDamage = ["none", "half", "full"].includes(effect?.successDamage) ? effect.successDamage : "none";
@@ -995,13 +1205,7 @@ function renderDerivedValues() {
     output.textContent = modifier >= 0 ? `+${modifier}` : String(modifier);
   }
 
-  elements.conditionChips.replaceChildren();
-  for (const condition of sheetState.conditions || []) {
-    const chip = document.createElement("span");
-    chip.className = "condition-chip";
-    chip.textContent = condition;
-    elements.conditionChips.append(chip);
-  }
+  renderConditions();
   renderDeathPips("successes");
   renderDeathPips("failures");
   renderInspiration();
@@ -1010,11 +1214,499 @@ function renderDerivedValues() {
   renderTraining();
   renderLifeLegend();
   renderAttacks();
+  renderCompanions();
+  renderInventory();
   renderSpellbook();
   const featureResult = deriveCurrentCharacterFeatures();
   renderCharacterChoices(featureResult);
   renderAutomaticFeatures(featureResult);
   renderCustomFeatures();
+  applyRolePermissions();
+}
+
+function conditionDescription(name) {
+  return CONDITION_DEFINITIONS.find((condition) => condition.name.toLowerCase() === String(name).toLowerCase())?.description || "Custom campaign status.";
+}
+
+function renderConditions() {
+  const active = sheetState.conditions || [];
+  elements.conditionChips.replaceChildren();
+  for (const condition of active) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "condition-chip";
+    chip.title = `${conditionDescription(condition)} Click to remove.`;
+    const chipLabel = document.createElement("span");
+    chipLabel.textContent = condition;
+    const chipRemove = document.createElement("strong");
+    chipRemove.setAttribute("aria-hidden", "true");
+    chipRemove.textContent = "×";
+    chip.append(chipLabel, chipRemove);
+    chip.setAttribute("aria-label", `Remove ${condition}`);
+    chip.addEventListener("click", () => {
+      sheetState.conditions = sheetState.conditions.filter((item) => item !== condition);
+      renderConditions();
+      markDirty();
+    });
+    elements.conditionChips.append(chip);
+  }
+  elements.conditionsEmpty.hidden = active.length > 0;
+
+  elements.conditionOptions.replaceChildren();
+  for (const definition of CONDITION_DEFINITIONS) {
+    const label = document.createElement("label");
+    label.className = "condition-option";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = active.some((condition) => condition.toLowerCase() === definition.name.toLowerCase());
+    const copy = document.createElement("span");
+    const name = document.createElement("strong");
+    name.textContent = definition.name;
+    const description = document.createElement("small");
+    description.textContent = definition.description;
+    copy.append(name, description);
+    input.addEventListener("change", () => {
+      if (input.checked && !sheetState.conditions.some((condition) => condition.toLowerCase() === definition.name.toLowerCase())) {
+        sheetState.conditions.push(definition.name);
+      } else if (!input.checked) {
+        sheetState.conditions = sheetState.conditions.filter((condition) => condition.toLowerCase() !== definition.name.toLowerCase());
+      }
+      renderConditions();
+      markDirty();
+    });
+    label.append(input, copy);
+    elements.conditionOptions.append(label);
+  }
+
+  elements.exhaustionLevel.value = String(sheetState.exhaustion || 0);
+  elements.exhaustionDescription.textContent = EXHAUSTION_DESCRIPTIONS[sheetState.exhaustion || 0];
+  elements.exhaustionDescription.dataset.level = String(sheetState.exhaustion || 0);
+}
+
+function inventoryTotals() {
+  const totals = { carriedWeight: 0, bagWeight: 0, bagVolume: 0 };
+  for (const item of sheetState.inventory) {
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    const weight = quantity * Math.max(0, Number(item.unitWeight) || 0);
+    const volume = quantity * Math.max(0, Number(item.unitVolume) || 0);
+    if (item.location === "bag" && sheetState.bagOfHolding.enabled) {
+      totals.bagWeight += weight;
+      totals.bagVolume += volume;
+    } else {
+      totals.carriedWeight += weight;
+    }
+  }
+  if (sheetState.bagOfHolding.enabled) totals.carriedWeight += sheetState.bagOfHolding.exteriorWeight;
+  return totals;
+}
+
+function compactNumber(value) {
+  return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+function addDefaultEffectRows(item) {
+  if (item.effectRows.length) return;
+  if (item.effectDie === 100) {
+    item.effectRows = Array.from({ length: 10 }, (_, index) => ({
+      id: makeEntryId(), min: index * 10 + 1, max: (index + 1) * 10, name: `Effect ${index + 1}`, description: "",
+    }));
+  } else {
+    item.effectRows = Array.from({ length: item.effectDie }, (_, index) => ({
+      id: makeEntryId(), min: index + 1, max: index + 1, name: `Effect ${index + 1}`, description: "",
+    }));
+  }
+}
+
+function effectRowLabel(row) {
+  const range = row.min === row.max ? String(row.min) : `${row.min}–${row.max}`;
+  return `${range} · ${row.name || "Unnamed effect"}`;
+}
+
+function spendInventoryEffectResource(item) {
+  if (item.effectSpend === "quantity") {
+    if (item.quantity <= 0) return false;
+    item.quantity = Math.max(0, item.quantity - 1);
+  } else if (item.effectSpend === "charge") {
+    if (item.currentCharges <= 0) return false;
+    item.currentCharges = Math.max(0, item.currentCharges - 1);
+  }
+  return true;
+}
+
+function useInventoryEffect(item) {
+  if (!item.effectEnabled) return;
+  if (item.effectSpend === "quantity" && item.quantity <= 0) {
+    notify(`${item.name} has no uses remaining.`);
+    return;
+  }
+  if (item.effectSpend === "charge" && item.currentCharges <= 0) {
+    notify(`${item.name} has no charges remaining.`);
+    return;
+  }
+  if (physicalDice) {
+    const table = item.effectRows.map((row) => `${effectRowLabel(row)}: ${row.description || "No description entered"}`).join("; ");
+    spendInventoryEffectResource(item);
+    renderInventory();
+    markDirty();
+    notifyRoll(`${item.name}: roll d${item.effectDie}. ${table}`);
+    return;
+  }
+  const result = 1 + Math.floor(Math.random() * item.effectDie);
+  const row = item.effectRows.find((effect) => result >= effect.min && result <= effect.max);
+  spendInventoryEffectResource(item);
+  renderInventory();
+  markDirty();
+  notifyRoll(`${item.name}: d${item.effectDie} → ${result}. ${row ? `${row.name}: ${row.description || "No description entered."}` : "No effect is configured for this result."}`);
+}
+
+function makeInventoryField(labelText, value, onInput, { type = "text", minimum = null, dmOnly = false, textarea = false, rerenderOnChange = false } = {}) {
+  const label = document.createElement("label");
+  label.className = "inventory-field";
+  const caption = document.createElement("span");
+  caption.textContent = labelText;
+  const input = document.createElement(textarea ? "textarea" : "input");
+  if (!textarea) input.type = type;
+  if (minimum != null) input.min = String(minimum);
+  input.value = value ?? "";
+  if (dmOnly) input.dataset.dmOnly = "";
+  input.addEventListener("input", () => onInput(type === "number" ? Math.max(Number(minimum) || 0, Number(input.value) || 0) : input.value));
+  if (rerenderOnChange) input.addEventListener("change", renderInventory);
+  label.append(caption, input);
+  return label;
+}
+
+function renderInventoryEffectEditor(item, index) {
+  const editor = document.createElement("section");
+  editor.className = "inventory-effect-editor";
+
+  const controls = document.createElement("div");
+  controls.className = "inventory-effect-controls";
+  const dieLabel = document.createElement("label");
+  dieLabel.textContent = "Effect die";
+  const die = document.createElement("select");
+  die.dataset.dmOnly = "";
+  for (const sides of INVENTORY_EFFECT_DICE) {
+    const option = document.createElement("option");
+    option.value = String(sides);
+    option.textContent = `d${sides}`;
+    die.append(option);
+  }
+  die.value = String(item.effectDie);
+  die.addEventListener("change", () => {
+    item.effectDie = Number(die.value);
+    if (!item.effectRows.length || window.confirm(`Replace the current effect table with blank result ranges for d${item.effectDie}?`)) {
+      item.effectRows = [];
+      addDefaultEffectRows(item);
+    }
+    renderInventory();
+    markDirty();
+  });
+  dieLabel.append(die);
+
+  const spendLabel = document.createElement("label");
+  spendLabel.textContent = "Each use spends";
+  const spend = document.createElement("select");
+  spend.dataset.dmOnly = "";
+  [["none", "Nothing"], ["quantity", "1 item"], ["charge", "1 charge"]].forEach(([value, text]) => {
+    const option = document.createElement("option"); option.value = value; option.textContent = text; spend.append(option);
+  });
+  spend.value = item.effectSpend;
+  spend.addEventListener("change", () => {
+    item.effectSpend = spend.value;
+    if (item.effectSpend === "charge" && item.maxCharges < 1) item.maxCharges = item.currentCharges = 1;
+    renderInventory();
+    markDirty();
+  });
+  spendLabel.append(spend);
+  controls.append(dieLabel, spendLabel);
+
+  if (item.effectSpend === "charge") {
+    controls.append(
+      makeInventoryField("Maximum charges", item.maxCharges, (value) => {
+        item.maxCharges = Math.floor(value); item.currentCharges = Math.min(item.maxCharges, item.currentCharges); markDirty();
+      }, { type: "number", minimum: 0, dmOnly: true }),
+    );
+    const rechargeLabel = document.createElement("label");
+    rechargeLabel.textContent = "Recharge";
+    const recharge = document.createElement("select");
+    recharge.dataset.dmOnly = "";
+    recharge.innerHTML = '<option value="manual">Manual</option><option value="longRest">Long rest</option>';
+    recharge.value = item.recharge;
+    recharge.addEventListener("change", () => { item.recharge = recharge.value; markDirty(); });
+    rechargeLabel.append(recharge);
+    controls.append(rechargeLabel);
+  }
+
+  const heading = document.createElement("div");
+  heading.className = "inventory-effect-table-heading";
+  heading.innerHTML = "<strong>Random effect table</strong><small>Ranges may cover one or several die results.</small>";
+  const addRow = document.createElement("button");
+  addRow.type = "button";
+  addRow.className = "button button--secondary";
+  addRow.dataset.dmOnly = "";
+  addRow.textContent = "Add result";
+  addRow.addEventListener("click", () => {
+    const next = Math.min(item.effectDie, Math.max(0, ...item.effectRows.map((row) => row.max)) + 1);
+    item.effectRows.push({ id: makeEntryId(), min: next, max: next, name: "New effect", description: "" });
+    renderInventory(); markDirty();
+  });
+  heading.append(addRow);
+
+  const rows = document.createElement("div");
+  rows.className = "inventory-effect-rows";
+  item.effectRows.forEach((row, rowIndex) => {
+    const rowEditor = document.createElement("div");
+    rowEditor.className = "inventory-effect-row-editor";
+    rowEditor.append(
+      makeInventoryField("From", row.min, (value) => { row.min = Math.max(1, Math.floor(value)); markDirty(); }, { type: "number", minimum: 1, dmOnly: true }),
+      makeInventoryField("To", row.max, (value) => { row.max = Math.max(1, Math.floor(value)); markDirty(); }, { type: "number", minimum: 1, dmOnly: true }),
+      makeInventoryField("Effect name", row.name, (value) => { row.name = value; markDirty(); }, { dmOnly: true }),
+      makeInventoryField("Full effect", row.description, (value) => { row.description = value; markDirty(); }, { dmOnly: true, textarea: true }),
+    );
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.className = "inventory-effect-row-remove"; remove.dataset.dmOnly = ""; remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove effect row ${rowIndex + 1}`);
+    remove.addEventListener("click", () => { item.effectRows.splice(rowIndex, 1); renderInventory(); markDirty(); });
+    rowEditor.append(remove);
+    rows.append(rowEditor);
+  });
+  editor.append(controls, heading, rows);
+  return editor;
+}
+
+function renderInventory() {
+  elements.inventoryList.replaceChildren();
+  elements.inventoryEmpty.hidden = sheetState.inventory.length > 0;
+  const totals = inventoryTotals();
+  elements.inventorySummary.innerHTML = `<span><strong>${sheetState.inventory.reduce((sum, item) => sum + Math.max(0, Number(item.quantity) || 0), 0)}</strong> total units</span><span><strong>${compactNumber(totals.carriedWeight)} lb</strong> carried</span>`;
+
+  sheetState.inventory.forEach((item, index) => {
+    const card = document.createElement("article");
+    card.className = `inventory-item${item.effectEnabled ? " inventory-item--enchanted" : ""}`;
+    const top = document.createElement("div");
+    top.className = "inventory-item-top";
+    const name = makeInventoryField("Item", item.name, (value) => { item.name = value; markDirty(); });
+    name.classList.add("inventory-field--name");
+    const quantity = makeInventoryField("Quantity", item.quantity, (value) => { item.quantity = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: true });
+    quantity.classList.add("inventory-field--quantity");
+    const locationLabel = document.createElement("label");
+    locationLabel.className = "inventory-field inventory-field--location";
+    locationLabel.textContent = "Location";
+    const location = document.createElement("select");
+    location.innerHTML = '<option value="carried">Carried</option><option value="bag">Bag of Holding</option>';
+    location.value = item.location;
+    location.querySelector('[value="bag"]').disabled = !sheetState.bagOfHolding.enabled;
+    location.addEventListener("change", () => { item.location = location.value; renderInventory(); markDirty(); });
+    locationLabel.append(location);
+    const quantityButtons = document.createElement("div");
+    quantityButtons.className = "inventory-quantity-actions";
+    const minus = document.createElement("button");
+    minus.type = "button"; minus.textContent = "−"; minus.title = "Use or remove one"; minus.disabled = item.quantity <= 0;
+    minus.addEventListener("click", () => { item.quantity = Math.max(0, item.quantity - 1); renderInventory(); markDirty(); });
+    const plus = document.createElement("button");
+    plus.type = "button"; plus.textContent = "+"; plus.title = "Add one";
+    plus.addEventListener("click", () => { item.quantity += 1; renderInventory(); markDirty(); });
+    quantityButtons.append(minus, plus);
+    top.append(name, quantity, quantityButtons, locationLabel);
+
+    const liveActions = document.createElement("div");
+    liveActions.className = "inventory-live-actions";
+    if (item.effectEnabled) {
+      const use = document.createElement("button");
+      use.type = "button"; use.className = "button inventory-effect-use"; use.textContent = `Roll d${item.effectDie} effect`;
+      use.disabled = (item.effectSpend === "quantity" && item.quantity <= 0) || (item.effectSpend === "charge" && item.currentCharges <= 0);
+      use.addEventListener("click", () => useInventoryEffect(item));
+      liveActions.append(use);
+      if (item.effectSpend === "charge") {
+        const charges = document.createElement("span");
+        charges.className = "inventory-charge-count";
+        charges.textContent = `${item.currentCharges} / ${item.maxCharges} charges`;
+        const restore = document.createElement("button");
+        restore.type = "button"; restore.className = "text-button"; restore.textContent = "+ charge"; restore.disabled = item.currentCharges >= item.maxCharges;
+        restore.addEventListener("click", () => { item.currentCharges = Math.min(item.maxCharges, item.currentCharges + 1); renderInventory(); markDirty(); });
+        liveActions.append(charges, restore);
+      }
+    }
+    if (liveActions.childElementCount) card.append(top, liveActions); else card.append(top);
+
+    const details = document.createElement("details");
+    details.className = "inventory-item-details";
+    const summary = document.createElement("summary");
+    summary.textContent = item.effectEnabled ? "Item details & magical effects" : "Item details";
+    const detailFields = document.createElement("div");
+    detailFields.className = "inventory-detail-fields";
+    detailFields.append(
+      makeInventoryField("Weight each (lb)", item.unitWeight, (value) => { item.unitWeight = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: true }),
+      makeInventoryField("Volume each (ft³)", item.unitVolume, (value) => { item.unitVolume = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: true }),
+      makeInventoryField("Wrapped notes", item.notes, (value) => { item.notes = value; markDirty(); }, { textarea: true }),
+    );
+    detailFields.lastElementChild.classList.add("inventory-field--notes");
+
+    const effectToggle = document.createElement("label");
+    effectToggle.className = "inventory-effect-toggle";
+    effectToggle.dataset.dmOnly = "";
+    const effectCheckbox = document.createElement("input");
+    effectCheckbox.type = "checkbox"; effectCheckbox.checked = item.effectEnabled; effectCheckbox.dataset.dmOnly = "";
+    effectCheckbox.addEventListener("change", () => {
+      item.effectEnabled = effectCheckbox.checked;
+      if (item.effectEnabled) addDefaultEffectRows(item);
+      renderInventory(); applyRolePermissions(); markDirty();
+    });
+    effectToggle.append(effectCheckbox, document.createTextNode(" This item has a rollable or charge-based effect"));
+    detailFields.append(effectToggle);
+    details.append(summary, detailFields);
+
+    if (item.effectEnabled) {
+      const table = document.createElement("div");
+      table.className = "inventory-effect-table";
+      item.effectRows.forEach((row) => {
+        const entry = document.createElement("div");
+        const label = document.createElement("strong");
+        label.textContent = effectRowLabel(row);
+        const description = document.createElement("p");
+        description.textContent = row.description || "No description entered.";
+        entry.append(label, description);
+        table.append(entry);
+      });
+      details.append(table);
+      if (isDm()) details.append(renderInventoryEffectEditor(item, index));
+    }
+
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.className = "inventory-remove"; remove.textContent = "Remove item";
+    if (item.effectEnabled) remove.dataset.dmOnly = "";
+    remove.addEventListener("click", () => {
+      if (item.effectEnabled && !isDm()) return;
+      sheetState.inventory.splice(index, 1); renderInventory(); markDirty();
+    });
+    details.append(remove);
+    card.append(details);
+    elements.inventoryList.append(card);
+  });
+
+  elements.bagOfHoldingToggle.checked = sheetState.bagOfHolding.enabled;
+  elements.bagOfHoldingPanel.classList.toggle("is-enabled", sheetState.bagOfHolding.enabled);
+  elements.bagOfHoldingStatus.replaceChildren();
+  if (sheetState.bagOfHolding.enabled) {
+    const weightPercent = Math.min(100, (totals.bagWeight / sheetState.bagOfHolding.maxWeight) * 100);
+    const volumePercent = Math.min(100, (totals.bagVolume / sheetState.bagOfHolding.maxVolume) * 100);
+    [["Weight", totals.bagWeight, sheetState.bagOfHolding.maxWeight, "lb", weightPercent], ["Volume", totals.bagVolume, sheetState.bagOfHolding.maxVolume, "ft³", volumePercent]].forEach(([label, used, max, unit, percent]) => {
+      const meter = document.createElement("div");
+      meter.className = `bag-meter${used > max ? " is-over" : ""}`;
+      meter.innerHTML = `<div><span>${label}</span><strong>${compactNumber(used)} / ${compactNumber(max)} ${unit}</strong></div><div class="bag-meter-track"><span style="width:${percent}%"></span></div>`;
+      elements.bagOfHoldingStatus.append(meter);
+    });
+  } else {
+    elements.bagOfHoldingStatus.innerHTML = "<p>Enable this when the character receives a Bag of Holding. Bag location controls will then appear on every item.</p>";
+  }
+  applyRolePermissions();
+}
+
+function makeCompanionField(labelText, value, onInput, { type = "text", dmOnly = false, textarea = false, rerenderOnChange = false } = {}) {
+  const label = document.createElement("label");
+  label.className = "companion-field";
+  label.append(document.createTextNode(labelText));
+  const input = document.createElement(textarea ? "textarea" : "input");
+  if (!textarea) input.type = type;
+  input.value = value ?? "";
+  if (type === "number") input.min = "0";
+  if (dmOnly) input.dataset.dmOnly = "";
+  input.addEventListener("input", () => onInput(type === "number" ? Math.max(0, Number(input.value) || 0) : input.value));
+  if (rerenderOnChange) input.addEventListener("change", renderCompanions);
+  label.append(input);
+  return label;
+}
+
+function renderCompanions() {
+  elements.companionsList.replaceChildren();
+  elements.companionsEmpty.hidden = sheetState.companions.length > 0;
+  sheetState.companions.forEach((companion, index) => {
+    const card = document.createElement("article");
+    card.className = `companion-card${companion.active ? "" : " is-away"}`;
+    const header = document.createElement("div");
+    header.className = "companion-card-header";
+    const identity = document.createElement("div");
+    identity.className = "companion-identity";
+    const name = document.createElement("input");
+    name.value = companion.name; name.dataset.dmOnly = ""; name.setAttribute("aria-label", "Companion name");
+    name.addEventListener("input", () => { companion.name = name.value; markDirty(); });
+    const subtitle = document.createElement("span");
+    subtitle.textContent = [companion.role, companion.form].filter(Boolean).join(" · ");
+    identity.append(name, subtitle);
+    const activeLabel = document.createElement("label");
+    activeLabel.className = "companion-active";
+    const active = document.createElement("input"); active.type = "checkbox"; active.checked = companion.active;
+    active.addEventListener("change", () => { companion.active = active.checked; renderCompanions(); markDirty(); });
+    activeLabel.append(active, document.createTextNode(" With the party"));
+    header.append(identity, activeLabel);
+
+    const live = document.createElement("div");
+    live.className = "companion-live-stats";
+    live.append(
+      makeCompanionField("AC", companion.armorClass, (value) => { companion.armorClass = value; markDirty(); }, { type: "number", dmOnly: true }),
+      makeCompanionField("Current HP", companion.currentHp, (value) => { companion.currentHp = Math.min(companion.maxHp, value); markDirty(); }, { type: "number", rerenderOnChange: true }),
+      makeCompanionField("Maximum HP", companion.maxHp, (value) => { companion.maxHp = Math.max(1, value); companion.currentHp = Math.min(companion.currentHp, companion.maxHp); markDirty(); }, { type: "number", dmOnly: true, rerenderOnChange: true }),
+      makeCompanionField("Temporary HP", companion.tempHp, (value) => { companion.tempHp = value; markDirty(); }, { type: "number" }),
+    );
+    const health = document.createElement("div");
+    health.className = "companion-health";
+    health.innerHTML = `<span style="width:${Math.min(100, (companion.currentHp / Math.max(1, companion.maxHp)) * 100)}%"></span>`;
+
+    const details = document.createElement("details");
+    details.className = "companion-details";
+    details.innerHTML = "<summary>Stat block, abilities & field notes</summary>";
+    const definition = document.createElement("div");
+    definition.className = "companion-definition-grid";
+    const roleLabel = document.createElement("label");
+    roleLabel.className = "companion-field"; roleLabel.textContent = "Role";
+    const role = document.createElement("select"); role.dataset.dmOnly = "";
+    for (const value of COMPANION_ROLES) { const option = document.createElement("option"); option.value = value; option.textContent = value; role.append(option); }
+    role.value = companion.role;
+    role.addEventListener("change", () => { companion.role = role.value; renderCompanions(); markDirty(); });
+    roleLabel.append(role);
+    definition.append(
+      roleLabel,
+      makeCompanionField("Form / species", companion.form, (value) => { companion.form = value; markDirty(); }, { dmOnly: true }),
+      makeCompanionField("Creature type", companion.creatureType, (value) => { companion.creatureType = value; markDirty(); }, { dmOnly: true }),
+      makeCompanionField("Size", companion.size, (value) => { companion.size = value; markDirty(); }, { dmOnly: true }),
+      makeCompanionField("Speed", companion.speed, (value) => { companion.speed = value; markDirty(); }, { dmOnly: true }),
+      makeCompanionField("Senses", companion.senses, (value) => { companion.senses = value; markDirty(); }, { dmOnly: true }),
+      makeCompanionField("Skills", companion.skills, (value) => { companion.skills = value; markDirty(); }, { dmOnly: true }),
+    );
+    const abilities = document.createElement("div");
+    abilities.className = "companion-abilities";
+    Object.entries(ABILITY_LABELS).forEach(([key, label]) => abilities.append(makeCompanionField(label, companion.abilities[key], (value) => { companion.abilities[key] = value; markDirty(); }, { type: "number", dmOnly: true })));
+
+    const conditionLabel = document.createElement("label");
+    conditionLabel.className = "companion-field companion-field--wide";
+    conditionLabel.textContent = "Conditions (Ctrl/Cmd-click for several)";
+    const conditionSelect = document.createElement("select");
+    conditionSelect.multiple = true; conditionSelect.size = 5;
+    const availableConditions = [...new Set([...CONDITION_DEFINITIONS.map(({ name: conditionName }) => conditionName), ...companion.conditions])];
+    availableConditions.forEach((conditionName) => {
+      const option = document.createElement("option"); option.value = conditionName; option.textContent = conditionName; option.selected = companion.conditions.includes(conditionName); conditionSelect.append(option);
+    });
+    conditionSelect.addEventListener("change", () => { companion.conditions = [...conditionSelect.selectedOptions].map((option) => option.value); markDirty(); });
+    conditionLabel.append(conditionSelect);
+
+    const textFields = document.createElement("div");
+    textFields.className = "companion-text-fields";
+    textFields.append(
+      makeCompanionField("Attacks", companion.attacks, (value) => { companion.attacks = value; markDirty(); }, { dmOnly: true, textarea: true }),
+      makeCompanionField("Traits & features", companion.features, (value) => { companion.features = value; markDirty(); }, { dmOnly: true, textarea: true }),
+      makeCompanionField("Description", companion.description, (value) => { companion.description = value; markDirty(); }, { dmOnly: true, textarea: true }),
+      conditionLabel,
+      makeCompanionField("Shared field notes", companion.notes, (value) => { companion.notes = value; markDirty(); }, { textarea: true }),
+    );
+    textFields.lastElementChild.classList.add("companion-field--wide");
+
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.className = "companion-remove"; remove.dataset.dmOnly = ""; remove.textContent = "Remove companion";
+    remove.addEventListener("click", () => { if (!isDm()) return; sheetState.companions.splice(index, 1); renderCompanions(); markDirty(); });
+    details.append(definition, abilities, textFields, remove);
+    card.append(header, live, health, details);
+    elements.companionsList.append(card);
+  });
   applyRolePermissions();
 }
 
@@ -1626,27 +2318,83 @@ function formatDamageRoll(result) {
   return `[${result.dice.join(", ")}]${modifier} = ${result.total}`;
 }
 
+function resolveChargeBacklash(action) {
+  if (!action.backlashEnabled) return "";
+  const name = action.backlashName || "Backlash";
+  const trigger = action.backlashTrigger ? ` (${action.backlashTrigger})` : "";
+  const hasSave = Boolean(action.backlashSaveAbility);
+  const damageValid = !action.backlashDamage || parseDamageExpression(action.backlashDamage);
+  if (!damageValid) return `${name}${trigger}: the DM must correct the backlash damage formula.`;
+
+  if (physicalDice) {
+    const instructions = [];
+    if (hasSave) instructions.push(`make a DC ${action.backlashSaveDc} ${ABILITY_LABELS[action.backlashSaveAbility]} save`);
+    if (action.backlashDamage) {
+      const type = action.backlashDamageType ? ` ${action.backlashDamageType.toLowerCase()}` : "";
+      const success = hasSave && action.backlashSuccessDamage === "half" ? "; halve it on a successful save" : hasSave && action.backlashSuccessDamage === "none" ? "; no damage on a successful save" : "";
+      instructions.push(`roll ${action.backlashDamage}${type} self-damage${success}`);
+    }
+    if (action.backlashFailureEffect) instructions.push(`on failure: ${action.backlashFailureEffect}`);
+    if (action.backlashSuccessEffect) instructions.push(`on success: ${action.backlashSuccessEffect}`);
+    return `${name}${trigger}: ${instructions.join("; ") || "resolve the configured consequence"}`;
+  }
+
+  let succeeded = false;
+  let saveText = "";
+  if (hasSave) {
+    const state = sheetState.savingThrows?.[action.backlashSaveAbility] || { proficiency: 0, rollMode: "normal" };
+    const definition = { ability: action.backlashSaveAbility };
+    const modifier = checkModifier(definition, state);
+    const first = 1 + Math.floor(Math.random() * 20);
+    const second = state.rollMode === "normal" ? null : 1 + Math.floor(Math.random() * 20);
+    const die = state.rollMode === "advantage" ? Math.max(first, second) : state.rollMode === "disadvantage" ? Math.min(first, second) : first;
+    const total = die + modifier;
+    succeeded = total >= action.backlashSaveDc;
+    const dice = second == null ? String(first) : `[${first}, ${second}] → ${die}`;
+    saveText = `${ABILITY_LABELS[action.backlashSaveAbility]} save ${dice} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total} (${succeeded ? "success" : "failure"})`;
+  }
+  const parts = saveText ? [saveText] : [];
+  const damageMode = succeeded ? action.backlashSuccessDamage : "full";
+  if (action.backlashDamage && damageMode !== "none") {
+    const damage = rollDamage(action.backlashDamage);
+    const total = damageMode === "half" ? Math.floor(damage.total / 2) : damage.total;
+    const type = action.backlashDamageType ? ` ${action.backlashDamageType.toLowerCase()}` : "";
+    parts.push(`${formatDamageRoll(damage)}${damageMode === "half" ? ` → half = ${total}` : ""}${type} self-damage`);
+  }
+  const consequence = succeeded ? action.backlashSuccessEffect : action.backlashFailureEffect;
+  if (consequence) parts.push(consequence);
+  return `${name}${trigger}: ${parts.join("; ") || "effect resolved"}`;
+}
+
 function releaseChargeAction(attack, action) {
   const cost = Math.max(1, Number(action.cost) || 1);
   if (attack.currentCharges < cost) {
     notify(`${action.name || "Charge release"} needs ${cost} charge${cost === 1 ? "" : "s"}.`);
     return;
   }
-  if (!parseDamageExpression(action.damage)) {
-    notify("The DM needs to enter primary damage in dice format, such as 2d6.");
+  if (action.damage && !parseDamageExpression(action.damage)) {
+    notify("The DM needs to enter primary damage in dice format, such as 2d6, or leave it blank for a non-damaging release.");
     return;
   }
-  const arcCount = Math.max(0, Number(action.arcCount) || 0);
-  if (arcCount > 0 && !parseDamageExpression(action.arcDamage)) {
-    notify("The DM needs to enter arc damage in dice format, such as 1d6.");
+  const secondaryCount = action.secondaryEnabled ? Math.max(0, Number(action.secondaryCount) || 0) : 0;
+  if (secondaryCount > 0 && !parseDamageExpression(action.secondaryDamage)) {
+    notify("The DM needs to enter secondary damage in dice format, such as 1d6.");
     return;
   }
 
   if (physicalDice) {
     attack.currentCharges -= cost;
     const damageType = action.damageType ? ` ${action.damageType.toLowerCase()}` : "";
-    const instructions = [`roll ${action.damage}${damageType} for the main target`];
-    if (arcCount > 0) instructions.push(`roll ${action.arcDamage}${damageType} separately for each of ${arcCount} arc${arcCount === 1 ? "" : "s"}`);
+    const instructions = action.damage ? [`roll ${action.damage}${damageType} for the main target`] : [];
+    if (secondaryCount > 0) {
+      const label = action.secondaryLabel || "Secondary target";
+      const secondaryType = action.secondaryDamageType ? ` ${action.secondaryDamageType.toLowerCase()}` : "";
+      instructions.push(`roll ${action.secondaryDamage}${secondaryType} separately for each of ${secondaryCount} ${label.toLowerCase()}${secondaryCount === 1 ? "" : "s"}`);
+    }
+    const backlash = resolveChargeBacklash(action);
+    if (backlash) instructions.push(backlash);
+    if (action.notes) instructions.push(action.notes);
+    if (!instructions.length) instructions.push("resolve the configured release effect");
     const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
     renderAttacks();
     markDirty();
@@ -1654,17 +2402,21 @@ function releaseChargeAction(attack, action) {
     return;
   }
 
-  const primary = rollDamage(action.damage);
-  const arcs = [];
-  for (let index = 0; index < arcCount; index += 1) {
-    const arc = rollDamage(action.arcDamage);
-    arcs.push(arc);
+  const primary = action.damage ? rollDamage(action.damage) : null;
+  const secondaryRolls = [];
+  for (let index = 0; index < secondaryCount; index += 1) {
+    secondaryRolls.push(rollDamage(action.secondaryDamage));
   }
 
   attack.currentCharges -= cost;
   const damageType = action.damageType ? ` ${action.damageType.toLowerCase()}` : "";
-  const results = [`Main ${formatDamageRoll(primary)}${damageType}`];
-  arcs.forEach((arc, index) => results.push(`Arc ${index + 1} ${formatDamageRoll(arc)}${damageType}`));
+  const results = primary ? [`Main ${formatDamageRoll(primary)}${damageType}`] : [];
+  const secondaryType = action.secondaryDamageType ? ` ${action.secondaryDamageType.toLowerCase()}` : "";
+  secondaryRolls.forEach((secondary, index) => results.push(`${action.secondaryLabel || "Secondary"} ${index + 1} ${formatDamageRoll(secondary)}${secondaryType}`));
+  const backlash = resolveChargeBacklash(action);
+  if (backlash) results.push(backlash);
+  if (action.notes) results.push(action.notes);
+  if (!results.length) results.push("Release resolved");
   const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
   renderAttacks();
   markDirty();
@@ -1854,9 +2606,11 @@ function renderAttacks() {
         const ruleLabel = document.createElement("label");
         ruleLabel.className = "attack-charge-rule";
         ruleLabel.append(document.createTextNode("Recharge rule / special effect"));
-        const rule = document.createElement("input");
+        const rule = document.createElement("textarea");
         rule.value = attack.rechargeNotes;
-        rule.placeholder = "Regains 1d3 charges at dawn";
+        rule.placeholder = "Regains 1d3 charges at dawn. Add longer charge rules or reminders here.";
+        rule.rows = 3;
+        rule.wrap = "soft";
         rule.dataset.dmOnly = "";
         rule.addEventListener("input", () => {
           attack.rechargeNotes = rule.value;
@@ -1896,7 +2650,11 @@ function renderAttacks() {
         addAction.addEventListener("click", () => {
           attack.chargeActions.push({
             name: "Charge Release", cost: 1, damage: "1d6", damageType: attack.damageType || "",
-            arcCount: 0, arcDamage: "1d6", notes: "",
+            secondaryEnabled: false, secondaryLabel: "Secondary target", secondaryCount: 0,
+            secondaryDamage: "", secondaryDamageType: attack.damageType || "",
+            backlashEnabled: false, backlashName: "Backlash", backlashTrigger: "When this release is used",
+            backlashSaveAbility: "", backlashSaveDc: 10, backlashDamage: "", backlashDamageType: "",
+            backlashSuccessDamage: "none", backlashFailureEffect: "", backlashSuccessEffect: "", notes: "",
           });
           renderAttacks();
           markDirty();
@@ -1911,22 +2669,20 @@ function renderAttacks() {
         attack.chargeActions.forEach((action, actionIndex) => {
           const editor = document.createElement("article");
           editor.className = "charge-action-editor";
-          const makeActionInput = (labelText, key, placeholder, type = "text", minimum = "") => {
+          const makeActionInput = (labelText, key, placeholder, type = "text", minimum = "", multiline = false) => {
             const label = document.createElement("label");
             label.className = `charge-action-field charge-action-field--${key}`;
             label.append(document.createTextNode(labelText));
-            const input = document.createElement("input");
-            input.type = type;
+            const input = document.createElement(multiline ? "textarea" : "input");
+            if (!multiline) input.type = type;
             input.value = action[key] ?? "";
             input.placeholder = placeholder;
             input.dataset.dmOnly = "";
             input.dataset.chargeAttackIndex = String(index);
             input.dataset.chargeActionIndex = String(actionIndex);
             input.dataset.chargeActionKey = key;
-            if (type === "number") {
-              input.min = minimum;
-              input.inputMode = "numeric";
-            }
+            if (multiline) { input.rows = 3; input.wrap = "soft"; }
+            if (type === "number") { input.min = minimum; input.inputMode = "numeric"; }
             input.addEventListener("input", () => {
               action[key] = type === "number" ? Math.max(Number(minimum) || 0, Math.floor(Number(input.value) || 0)) : input.value;
               markDirty();
@@ -1938,23 +2694,92 @@ function renderAttacks() {
           editor.append(
             makeActionInput("Release name", "name", "Two-charge release"),
             makeActionInput("Charge cost", "cost", "2", "number", "1"),
-            makeActionInput("Primary damage", "damage", "2d6"),
+            makeActionInput("Primary damage (optional)", "damage", "2d6"),
             makeActionInput("Damage type", "damageType", "Lightning"),
-            makeActionInput("Number of arcs", "arcCount", "1", "number", "0"),
-            makeActionInput("Damage per arc", "arcDamage", "1d6"),
-            makeActionInput("Notes", "notes", "One nearby enemy is struck by an arc"),
+            makeActionInput("Wrapped release notes", "notes", "Targets, range, limitations, or narrative effects.", "text", "", true),
           );
+
+          const secondaryToggle = document.createElement("label");
+          secondaryToggle.className = "charge-action-toggle charge-action-field--wide";
+          const secondaryCheckbox = document.createElement("input");
+          secondaryCheckbox.type = "checkbox";
+          secondaryCheckbox.checked = action.secondaryEnabled;
+          secondaryCheckbox.dataset.dmOnly = "";
+          secondaryCheckbox.addEventListener("change", () => {
+            action.secondaryEnabled = secondaryCheckbox.checked;
+            if (action.secondaryEnabled && action.secondaryCount < 1) action.secondaryCount = 1;
+            renderAttacks(); markDirty();
+          });
+          secondaryToggle.append(secondaryCheckbox, document.createTextNode(" Add secondary targets, arcs, bursts, or bonus damage"));
+          editor.append(secondaryToggle);
+          if (action.secondaryEnabled) {
+            editor.append(
+              makeActionInput("Secondary label", "secondaryLabel", "Arc, nearby target, burst"),
+              makeActionInput("Number affected", "secondaryCount", "1", "number", "0"),
+              makeActionInput("Damage each", "secondaryDamage", "1d6"),
+              makeActionInput("Damage type", "secondaryDamageType", action.damageType || "Lightning"),
+            );
+          }
+
+          const backlashDetails = document.createElement("details");
+          backlashDetails.className = "charge-backlash charge-action-field--wide";
+          backlashDetails.open = action.backlashEnabled;
+          const backlashSummary = document.createElement("summary");
+          backlashSummary.textContent = action.backlashEnabled ? `Backlash enabled · ${action.backlashName || "Backlash"}` : "Optional backlash or risk";
+          const backlashToggle = document.createElement("label");
+          backlashToggle.className = "charge-action-toggle";
+          const backlashCheckbox = document.createElement("input");
+          backlashCheckbox.type = "checkbox";
+          backlashCheckbox.checked = action.backlashEnabled;
+          backlashCheckbox.dataset.dmOnly = "";
+          backlashCheckbox.addEventListener("change", () => { action.backlashEnabled = backlashCheckbox.checked; renderAttacks(); markDirty(); });
+          backlashToggle.append(backlashCheckbox, document.createTextNode(" This release can cause backlash"));
+          const backlashFields = document.createElement("div");
+          backlashFields.className = "charge-backlash-fields";
+          if (action.backlashEnabled) {
+            const saveLabel = document.createElement("label");
+            saveLabel.className = "charge-action-field charge-action-field--backlashSaveAbility";
+            saveLabel.textContent = "Saving throw";
+            const save = document.createElement("select");
+            save.dataset.dmOnly = "";
+            save.innerHTML = '<option value="">No save</option>';
+            Object.entries(ABILITY_LABELS).forEach(([value, labelText]) => { const option = document.createElement("option"); option.value = value; option.textContent = labelText; save.append(option); });
+            save.value = action.backlashSaveAbility;
+            save.addEventListener("change", () => { action.backlashSaveAbility = save.value; renderAttacks(); markDirty(); });
+            saveLabel.append(save);
+
+            const successLabel = document.createElement("label");
+            successLabel.className = "charge-action-field charge-action-field--backlashSuccessDamage";
+            successLabel.textContent = "Damage on save";
+            const success = document.createElement("select");
+            success.dataset.dmOnly = "";
+            success.innerHTML = '<option value="none">None</option><option value="half">Half</option><option value="full">Full</option>';
+            success.value = action.backlashSuccessDamage;
+            success.addEventListener("change", () => { action.backlashSuccessDamage = success.value; markDirty(); });
+            successLabel.append(success);
+
+            backlashFields.append(
+              makeActionInput("Backlash name", "backlashName", "Crossing the Streams"),
+              makeActionInput("Trigger", "backlashTrigger", "When the three-charge release is used"),
+              saveLabel,
+              makeActionInput("Save DC", "backlashSaveDc", "15", "number", "1"),
+              makeActionInput("Self-damage", "backlashDamage", "2d6"),
+              makeActionInput("Damage type", "backlashDamageType", "Lightning"),
+              successLabel,
+              makeActionInput("Failure consequence", "backlashFailureEffect", "Stunned until the end of your next turn", "text", "", true),
+              makeActionInput("Success consequence", "backlashSuccessEffect", "You keep control", "text", "", true),
+            );
+          }
+          backlashDetails.append(backlashSummary, backlashToggle, backlashFields);
+          editor.append(backlashDetails);
+
           const removeAction = document.createElement("button");
           removeAction.type = "button";
           removeAction.className = "charge-action-remove";
           removeAction.dataset.dmOnly = "";
           removeAction.textContent = "×";
           removeAction.setAttribute("aria-label", `Remove ${action.name || "charge release"}`);
-          removeAction.addEventListener("click", () => {
-            attack.chargeActions.splice(actionIndex, 1);
-            renderAttacks();
-            markDirty();
-          });
+          removeAction.addEventListener("click", () => { attack.chargeActions.splice(actionIndex, 1); renderAttacks(); markDirty(); });
           editor.append(removeAction);
           actionEditors.append(editor);
         });
@@ -2153,12 +2978,18 @@ function renderAttacks() {
           const mechanics = document.createElement("div");
           mechanics.className = "charge-release-mechanics";
           const primary = document.createElement("span");
-          primary.textContent = `${action.damage || "Damage not set"}${action.damageType ? ` ${action.damageType}` : ""}`;
+          primary.textContent = action.damage ? `${action.damage}${action.damageType ? ` ${action.damageType}` : ""}` : "Non-damaging release";
           mechanics.append(primary);
-          if (action.arcCount > 0) {
-            const arcs = document.createElement("span");
-            arcs.textContent = `${action.arcCount} arc${action.arcCount === 1 ? "" : "s"} × ${action.arcDamage || "damage not set"}`;
-            mechanics.append(arcs);
+          if (action.secondaryEnabled && action.secondaryCount > 0) {
+            const secondary = document.createElement("span");
+            secondary.textContent = `${action.secondaryCount} ${String(action.secondaryLabel || "secondary target").toLowerCase()}${action.secondaryCount === 1 ? "" : "s"} × ${action.secondaryDamage || "damage not set"}${action.secondaryDamageType ? ` ${action.secondaryDamageType}` : ""}`;
+            mechanics.append(secondary);
+          }
+          if (action.backlashEnabled) {
+            const backlash = document.createElement("span");
+            backlash.className = "charge-release-backlash";
+            backlash.textContent = `⚠ ${action.backlashName || "Backlash"}${action.backlashSaveAbility ? ` · DC ${action.backlashSaveDc} ${ABILITY_LABELS[action.backlashSaveAbility]}` : ""}`;
+            mechanics.append(backlash);
           }
           if (action.notes) {
             const notes = document.createElement("small");
@@ -3061,6 +3892,52 @@ elements.snapshotLabel.addEventListener("keydown", async (event) => {
   elements.snapshotLabel.value = "";
 });
 elements.addAttackButton.addEventListener("click", addAttack);
+elements.addCustomCondition.addEventListener("click", () => {
+  const condition = elements.customCondition.value.trim();
+  if (!condition) return;
+  if (!sheetState.conditions.some((item) => item.toLowerCase() === condition.toLowerCase())) sheetState.conditions.push(condition);
+  elements.customCondition.value = "";
+  renderConditions();
+  markDirty();
+});
+elements.customCondition.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  elements.addCustomCondition.click();
+});
+elements.exhaustionLevel.addEventListener("change", () => {
+  sheetState.exhaustion = Math.min(6, Math.max(0, Number(elements.exhaustionLevel.value) || 0));
+  renderConditions();
+  markDirty();
+  notify(sheetState.exhaustion ? `Exhaustion set to level ${sheetState.exhaustion}.` : "Exhaustion cleared.");
+});
+elements.addInventoryItem.addEventListener("click", () => {
+  const useTankardPreset = isDm() && elements.inventoryPreset.value === "tankard-last-call";
+  sheetState.inventory.push(useTankardPreset ? tankardLastCallItem() : normalizeInventoryItem({ name: "New item", quantity: 1 }));
+  renderInventory();
+  markDirty();
+  elements.inventoryList.querySelector(".inventory-item:last-child .inventory-field--name input")?.focus();
+  if (useTankardPreset) notify("Tankard of the Last Call added with its complete d4 table and long-rest charge.");
+});
+elements.bagOfHoldingToggle.addEventListener("change", () => {
+  if (!isDm()) { renderInventory(); return; }
+  sheetState.bagOfHolding.enabled = elements.bagOfHoldingToggle.checked;
+  if (!sheetState.bagOfHolding.enabled) {
+    for (const item of sheetState.inventory) item.location = "carried";
+  }
+  renderInventory();
+  markDirty();
+  notify(sheetState.bagOfHolding.enabled ? "Bag of Holding capacity tracking enabled." : "Bag of Holding disabled; its contents moved to carried inventory.");
+});
+elements.addCompanionButton.addEventListener("click", () => {
+  if (!isDm()) return;
+  const companion = elements.companionPreset.value === "cat" ? catCompanion() : blankCompanion();
+  sheetState.companions.push(normalizeCompanion(companion));
+  renderCompanions();
+  markDirty();
+  elements.companionsList.querySelector(".companion-card:last-child .companion-identity input")?.focus();
+  notify(elements.companionPreset.value === "cat" ? "Cat familiar added. Rename Donus if this is for another character." : "Custom companion added.");
+});
 elements.lifeLegendAdd.addEventListener("click", addLifeLegendEntry);
 elements.lifeLegendEntry.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") addLifeLegendEntry();
@@ -3100,16 +3977,27 @@ elements.longRestButton.addEventListener("click", () => {
     && attack.recharge === "longRest"
     && (Number(attack.currentCharges) || 0) < (Number(attack.maxCharges) || 0)
   ));
+  const expendedItemCharges = sheetState.inventory.some((item) => (
+    item.effectEnabled
+    && item.effectSpend === "charge"
+    && item.recharge === "longRest"
+    && (Number(item.currentCharges) || 0) < (Number(item.maxCharges) || 0)
+  ));
   for (const slot of sheetState.spellSlots) slot.used = 0;
   for (const attack of sheetState.attacks) {
     if (attack.usesCharges && attack.recharge === "longRest") attack.currentCharges = attack.maxCharges;
   }
+  for (const item of sheetState.inventory) {
+    if (item.effectEnabled && item.effectSpend === "charge" && item.recharge === "longRest") item.currentCharges = item.maxCharges;
+  }
   hydrateSheet();
-  if (expended || expendedWeaponCharges) {
+  if (expended || expendedWeaponCharges || expendedItemCharges) {
     markDirty();
-    if (expended && expendedWeaponCharges) notify("Long rest complete — spell slots and weapon charges restored.");
-    else if (expendedWeaponCharges) notify("Long rest complete — weapon charges restored.");
-    else notify("Long rest complete — all spell slots restored.");
+    const restored = [];
+    if (expended) restored.push("spell slots");
+    if (expendedWeaponCharges) restored.push("weapon charges");
+    if (expendedItemCharges) restored.push("item charges");
+    notify(`Long rest complete — ${restored.join(", ")} restored.`);
   } else {
     notify("All long-rest resources are already available.");
   }

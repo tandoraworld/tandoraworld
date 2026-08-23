@@ -39,6 +39,27 @@ declare
   new_slot jsonb;
   slot_index integer;
   slot_count integer;
+  old_inventory jsonb;
+  new_inventory jsonb;
+  protected_inventory jsonb := '[]'::jsonb;
+  old_item jsonb;
+  new_item jsonb;
+  protected_item jsonb;
+  item_index integer;
+  item_id text;
+  maximum_item_charges integer;
+  current_item_charges integer;
+  legacy_bag_enabled boolean := false;
+  old_companions jsonb;
+  new_companions jsonb;
+  protected_companions jsonb := '[]'::jsonb;
+  old_companion jsonb;
+  new_companion jsonb;
+  protected_companion jsonb;
+  companion_index integer;
+  companion_id text;
+  maximum_companion_hp integer;
+  current_companion_hp integer;
 begin
   -- Service-role work and DM updates remain unrestricted.
   if auth.uid() is null or public.is_dm() then
@@ -170,6 +191,163 @@ begin
   end if;
   new.data := jsonb_set(new.data, '{bioEntries}', protected_bio, true);
 
+  -- Inventory remains player-editable, including quantities, locations, notes,
+  -- weights, and live charges. Random-effect definitions created by the DM are
+  -- protected, and enchanted items cannot be deleted by a player.
+  old_inventory := case when jsonb_typeof(old.data -> 'inventory') = 'array'
+    then old.data -> 'inventory' else '[]'::jsonb end;
+  new_inventory := case when jsonb_typeof(new.data -> 'inventory') = 'array'
+    then new.data -> 'inventory' else '[]'::jsonb end;
+
+  if jsonb_array_length(new_inventory) > 0 then
+    for item_index in 0..jsonb_array_length(new_inventory) - 1
+    loop
+      new_item := coalesce(new_inventory -> item_index, '{}'::jsonb);
+      item_id := coalesce(nullif(new_item ->> 'id', ''), gen_random_uuid()::text);
+      new_item := jsonb_set(new_item, '{id}', to_jsonb(item_id), true);
+      old_item := null;
+      select value into old_item
+      from jsonb_array_elements(old_inventory)
+      where value ->> 'id' = item_id
+      limit 1;
+
+      if old_item is null then
+        -- A player may add an ordinary item, but cannot create magical rules.
+        protected_item := new_item
+          - array['effectEnabled', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
+        protected_item := protected_item || jsonb_build_object(
+          'effectEnabled', false,
+          'effectDie', 4,
+          'effectRows', '[]'::jsonb,
+          'effectSpend', 'none',
+          'maxCharges', 0,
+          'currentCharges', 0,
+          'recharge', 'manual'
+        );
+      elsif coalesce(old_item ->> 'effectEnabled', 'false') = 'true' then
+        protected_item := new_item;
+        protected_item := jsonb_set(protected_item, '{effectEnabled}', 'true'::jsonb, true);
+        protected_item := jsonb_set(protected_item, '{effectDie}', coalesce(old_item -> 'effectDie', '4'::jsonb), true);
+        protected_item := jsonb_set(protected_item, '{effectRows}', coalesce(old_item -> 'effectRows', '[]'::jsonb), true);
+        protected_item := jsonb_set(protected_item, '{effectSpend}', coalesce(old_item -> 'effectSpend', '"none"'::jsonb), true);
+        protected_item := jsonb_set(protected_item, '{maxCharges}', coalesce(old_item -> 'maxCharges', '0'::jsonb), true);
+        protected_item := jsonb_set(protected_item, '{recharge}', coalesce(old_item -> 'recharge', '"manual"'::jsonb), true);
+
+        maximum_item_charges := case
+          when jsonb_typeof(old_item -> 'maxCharges') = 'number'
+            then greatest(0, floor((old_item ->> 'maxCharges')::numeric)::integer)
+          else 0
+        end;
+        current_item_charges := case
+          when jsonb_typeof(new_item -> 'currentCharges') = 'number'
+            then floor((new_item ->> 'currentCharges')::numeric)::integer
+          when jsonb_typeof(old_item -> 'currentCharges') = 'number'
+            then floor((old_item ->> 'currentCharges')::numeric)::integer
+          else 0
+        end;
+        protected_item := jsonb_set(
+          protected_item,
+          '{currentCharges}',
+          to_jsonb(least(maximum_item_charges, greatest(0, current_item_charges))),
+          true
+        );
+      else
+        -- Existing ordinary items stay ordinary when edited by a player.
+        protected_item := new_item
+          - array['effectEnabled', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
+        protected_item := protected_item || jsonb_build_object(
+          'effectEnabled', false,
+          'effectDie', 4,
+          'effectRows', '[]'::jsonb,
+          'effectSpend', 'none',
+          'maxCharges', 0,
+          'currentCharges', 0,
+          'recharge', 'manual'
+        );
+      end if;
+      protected_inventory := protected_inventory || jsonb_build_array(protected_item);
+    end loop;
+  end if;
+
+  if jsonb_array_length(old_inventory) > 0 then
+    for item_index in 0..jsonb_array_length(old_inventory) - 1
+    loop
+      old_item := old_inventory -> item_index;
+      item_id := old_item ->> 'id';
+      if coalesce(old_item ->> 'effectEnabled', 'false') = 'true'
+         and not exists (
+           select 1 from jsonb_array_elements(protected_inventory)
+           where value ->> 'id' = item_id
+         ) then
+        protected_inventory := protected_inventory || jsonb_build_array(old_item);
+      end if;
+    end loop;
+  end if;
+  new.data := jsonb_set(new.data, '{inventory}', protected_inventory, true);
+
+  -- Bag capacity and availability are DM-controlled. Players may still move
+  -- ordinary inventory into and out of an enabled bag.
+  select exists (
+    select 1 from jsonb_array_elements(old_inventory)
+    where jsonb_typeof(value) = 'string'
+      and lower(trim(value #>> '{}')) = 'bag of holding'
+  ) into legacy_bag_enabled;
+  new.data := jsonb_set(
+    new.data,
+    '{bagOfHolding}',
+    coalesce(
+      old.data -> 'bagOfHolding',
+      jsonb_build_object(
+        'enabled', legacy_bag_enabled,
+        'name', 'Bag of Holding',
+        'maxWeight', 500,
+        'maxVolume', 64,
+        'exteriorWeight', 15
+      )
+    ),
+    true
+  );
+
+  -- Companion definitions are DM-controlled. Players may update live HP,
+  -- temporary HP, conditions, availability, and shared field notes.
+  old_companions := case when jsonb_typeof(old.data -> 'companions') = 'array'
+    then old.data -> 'companions' else '[]'::jsonb end;
+  new_companions := case when jsonb_typeof(new.data -> 'companions') = 'array'
+    then new.data -> 'companions' else '[]'::jsonb end;
+  if jsonb_array_length(old_companions) > 0 then
+    for companion_index in 0..jsonb_array_length(old_companions) - 1
+    loop
+      old_companion := coalesce(old_companions -> companion_index, '{}'::jsonb);
+      companion_id := old_companion ->> 'id';
+      new_companion := null;
+      select value into new_companion
+      from jsonb_array_elements(new_companions)
+      where value ->> 'id' = companion_id
+      limit 1;
+      protected_companion := old_companion;
+
+      if new_companion is not null then
+        maximum_companion_hp := case
+          when jsonb_typeof(old_companion -> 'maxHp') = 'number'
+            then greatest(1, floor((old_companion ->> 'maxHp')::numeric)::integer)
+          else 1
+        end;
+        current_companion_hp := case
+          when jsonb_typeof(new_companion -> 'currentHp') = 'number'
+            then floor((new_companion ->> 'currentHp')::numeric)::integer
+          else 0
+        end;
+        protected_companion := jsonb_set(protected_companion, '{currentHp}', to_jsonb(least(maximum_companion_hp, greatest(0, current_companion_hp))), true);
+        protected_companion := jsonb_set(protected_companion, '{tempHp}', coalesce(new_companion -> 'tempHp', '0'::jsonb), true);
+        protected_companion := jsonb_set(protected_companion, '{conditions}', case when jsonb_typeof(new_companion -> 'conditions') = 'array' then new_companion -> 'conditions' else '[]'::jsonb end, true);
+        protected_companion := jsonb_set(protected_companion, '{notes}', to_jsonb(left(coalesce(new_companion ->> 'notes', ''), 10000)), true);
+        protected_companion := jsonb_set(protected_companion, '{active}', coalesce(new_companion -> 'active', 'true'::jsonb), true);
+      end if;
+      protected_companions := protected_companions || jsonb_build_array(protected_companion);
+    end loop;
+  end if;
+  new.data := jsonb_set(new.data, '{companions}', protected_companions, true);
+
   -- Expended slots remain live; level labels and maximums remain DM-controlled.
   old_slots := coalesce(old.data -> 'spellSlots', '[]'::jsonb);
   new_slots := coalesce(new.data -> 'spellSlots', '[]'::jsonb);
@@ -184,9 +362,10 @@ begin
   end loop;
   new.data := jsonb_set(new.data, '{spellSlots}', protected_slots, true);
 
-  -- Inspiration, current/temp HP, conditions, death saves, check roll modes,
-  -- current weapon charges, player-authored chronicle entries, expended slots,
-  -- spells, inventory, and notes remain player-editable.
+  -- Inspiration, current/temp HP, conditions, exhaustion, death saves, check
+  -- roll modes, current weapon and item charges, ordinary inventory, companion
+  -- live state, player-authored chronicle entries, expended slots, spells, and
+  -- notes remain player-editable.
   return new;
 end;
 $$;

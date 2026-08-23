@@ -207,6 +207,22 @@ eleventyExcludeFromCollections: true
 
         <section class="glass-card section-card">
           <div class="section-heading">
+            <div><p class="eyebrow">Allies</p><h2>Companions &amp; Familiars</h2></div>
+            <div class="companion-heading-actions" data-dm-only>
+              <select id="companion-preset" data-dm-only aria-label="Companion preset">
+                <option value="blank">Custom companion</option>
+                <option value="cat">Cat familiar</option>
+              </select>
+              <button id="add-companion-button" class="button button--secondary" data-dm-only type="button">Add companion</button>
+            </div>
+          </div>
+          <div id="companions-list" class="companions-list"></div>
+          <p id="companions-empty" class="companions-empty">No companions or familiars added yet.</p>
+          <p class="companion-help">The DM defines each companion. Players can manage its live HP, temporary HP, conditions, availability, and field notes.</p>
+        </section>
+
+        <section class="glass-card section-card">
+          <div class="section-heading">
             <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
             <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
           </div>
@@ -285,9 +301,22 @@ eleventyExcludeFromCollections: true
       <aside class="sheet-column sheet-column--side">
         <section class="glass-card section-card">
           <div class="section-heading"><div><p class="eyebrow">Status</p><h2>Conditions</h2></div></div>
-          <label class="field-label" for="conditions">Comma separated</label>
-          <input id="conditions" data-list-field="conditions" placeholder="Poisoned, Prone…">
           <div id="condition-chips" class="condition-chips"></div>
+          <p id="conditions-empty" class="conditions-empty">No active conditions.</p>
+          <details class="condition-picker">
+            <summary>Add or remove conditions</summary>
+            <div id="condition-options" class="condition-options"></div>
+            <div class="custom-condition-add">
+              <label for="custom-condition">Custom status</label>
+              <div><input id="custom-condition" placeholder="Marked, Bleeding…"><button id="add-custom-condition" class="button button--secondary" type="button">Add</button></div>
+            </div>
+          </details>
+          <label class="exhaustion-control" for="exhaustion-level">Exhaustion
+            <select id="exhaustion-level">
+              {% for level in [0,1,2,3,4,5,6] %}<option value="{{ level }}">{% if level == 0 %}None{% else %}Level {{ level }}{% endif %}</option>{% endfor %}
+            </select>
+          </label>
+          <p id="exhaustion-description" class="exhaustion-description"></p>
         </section>
 
         <section class="glass-card section-card">
@@ -303,9 +332,28 @@ eleventyExcludeFromCollections: true
         </section>
 
         <section class="glass-card section-card">
-          <div class="section-heading"><div><p class="eyebrow">Carried</p><h2>Inventory</h2></div></div>
-          <label class="field-label" for="inventory">One item per line</label>
-          <textarea id="inventory" data-lines-field="inventory" rows="10" placeholder="Battle axe&#10;Explorer's pack"></textarea>
+          <div class="section-heading inventory-section-heading">
+            <div><p class="eyebrow">Carried</p><h2>Inventory</h2></div>
+            <div class="inventory-heading-actions">
+              <select id="inventory-preset" data-dm-only aria-label="Inventory preset">
+                <option value="blank">Ordinary item</option>
+                <option value="tankard-last-call">Tankard of the Last Call</option>
+              </select>
+              <button id="add-inventory-item" class="button button--secondary" type="button">Add item</button>
+            </div>
+          </div>
+          <div id="inventory-summary" class="inventory-summary"></div>
+          <div id="inventory-list" class="inventory-list"></div>
+          <p id="inventory-empty" class="inventory-empty">No inventory items added yet.</p>
+          <section id="bag-of-holding-panel" class="bag-of-holding-panel">
+            <div class="bag-heading">
+              <div><p class="eyebrow">Wondrous storage</p><h3>Bag of Holding</h3></div>
+              <label class="bag-toggle" data-dm-only><input id="bag-of-holding-toggle" data-dm-only type="checkbox"> Enable</label>
+            </div>
+            <div id="bag-of-holding-status" class="bag-of-holding-status"></div>
+            <p class="bag-rules">A standard bag holds up to 500 lb and 64 cubic feet, while weighing 15 lb from the outside.</p>
+          </section>
+          <p class="inventory-help">Quantities, notes, and locations are live. Magical effect controls remain hidden until the DM enables them for an item.</p>
         </section>
 
         <section class="glass-card section-card">

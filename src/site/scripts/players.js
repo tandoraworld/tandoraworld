@@ -30,6 +30,12 @@ const elements = {
   rollHistoryClose: $("roll-history-close"),
   rollHistoryClear: $("roll-history-clear"),
   rollHistoryList: $("roll-history-list"),
+  messageHistoryToggle: $("message-history-toggle"),
+  messageHistoryCount: $("message-history-count"),
+  messageHistoryPanel: $("message-history-panel"),
+  messageHistoryClose: $("message-history-close"),
+  messageHistoryClear: $("message-history-clear"),
+  messageHistoryList: $("message-history-list"),
   versionHistoryToggle: $("version-history-toggle"),
   versionHistoryCount: $("version-history-count"),
   versionHistoryPanel: $("version-history-panel"),
@@ -61,6 +67,8 @@ const elements = {
   inspirationToggle: $("inspiration-toggle"),
   inspirationDie: $("inspiration-die"),
   rollInspiration: $("roll-inspiration"),
+  inspirationHeldControl: $("inspiration-held-control"),
+  inspirationHeld: $("inspiration-held"),
   autoHitPoints: $("auto-hit-points"),
   hitPointAdjustment: $("hp-adjustment"),
   hitPointRulesNote: $("hp-rules-note"),
@@ -145,6 +153,7 @@ let realtimeChannel;
 let routeRevision = 0;
 let physicalDice = false;
 let rollHistory = [];
+let messageHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
 let inventoryCatalogSelectedId = "";
@@ -735,6 +744,7 @@ function defaultSheet(playerName = "") {
     conditions: [],
     exhaustion: 0,
     inspiration: false,
+    inspirationHeld: 0,
     skills: Object.fromEntries(SKILL_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
     savingThrows: Object.fromEntries(SAVE_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
     attacks: [],
@@ -787,6 +797,7 @@ function normalizeSheet(data, playerName = "") {
     ? [...new Set(normalized.conditions.map((condition) => String(condition).trim()).filter(Boolean))]
     : [];
   normalized.exhaustion = Math.min(6, Math.max(0, Math.floor(Number(normalized.exhaustion) || 0)));
+  normalized.inspirationHeld = Math.max(0, Math.floor(Number(normalized.inspirationHeld) || 0));
   const sourceInventory = Array.isArray(normalized.inventory) ? normalized.inventory : [];
   const hadLegacyBag = sourceInventory.some((item) => typeof item === "string" && /^bag of holding$/i.test(item.trim()));
   normalized.inventory = sourceInventory
@@ -977,7 +988,8 @@ function showError(element, message) {
   element.hidden = !message;
 }
 
-function notify(message, { duration = 3800, roll = false } = {}) {
+function notify(message, { duration = 3800, roll = false, record = true } = {}) {
+  if (record && !roll && isDm()) recordPortalMessage(message);
   const card = document.createElement("div");
   card.className = `toast${roll ? " toast--roll" : ""}`;
   card.setAttribute("role", "status");
@@ -1020,7 +1032,8 @@ function renderRollHistory() {
     item.className = "roll-history-item";
     const meta = document.createElement("div");
     const mode = document.createElement("span");
-    mode.textContent = entry.mode === "physical" ? "Physical" : "Digital";
+    const character = entry.character || "Previous roll";
+    mode.textContent = `${character} · ${entry.mode === "physical" ? "Physical" : "Digital"}`;
     const time = document.createElement("time");
     time.dateTime = entry.timestamp;
     time.textContent = new Date(entry.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
@@ -1042,6 +1055,73 @@ function loadRollHistory() {
     rollHistory = [];
   }
   renderRollHistory();
+}
+
+function messageHistoryKey() {
+  return `tandora-message-history:${currentUser?.id || "signed-out"}`;
+}
+
+function saveMessageHistory() {
+  try {
+    localStorage.setItem(messageHistoryKey(), JSON.stringify(messageHistory));
+  } catch {
+    // Message history remains available until this page is closed.
+  }
+}
+
+function renderMessageHistory() {
+  elements.messageHistoryCount.textContent = String(messageHistory.length);
+  elements.messageHistoryList.replaceChildren();
+  if (!messageHistory.length) {
+    const empty = document.createElement("p");
+    empty.className = "message-history-empty";
+    empty.textContent = "No portal messages recorded yet.";
+    elements.messageHistoryList.append(empty);
+    return;
+  }
+  for (const entry of messageHistory) {
+    const item = document.createElement("article");
+    item.className = "message-history-item";
+    const meta = document.createElement("div");
+    const context = document.createElement("span");
+    context.textContent = entry.character || "Portal";
+    const time = document.createElement("time");
+    time.dateTime = entry.timestamp;
+    time.textContent = new Date(entry.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    meta.append(context, time);
+    const message = document.createElement("p");
+    message.textContent = entry.message;
+    item.append(meta, message);
+    elements.messageHistoryList.append(item);
+  }
+}
+
+function loadMessageHistory() {
+  if (!isDm()) {
+    messageHistory = [];
+    renderMessageHistory();
+    return;
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(messageHistoryKey()) || "[]");
+    messageHistory = Array.isArray(saved)
+      ? saved.filter((entry) => entry && typeof entry.message === "string" && entry.timestamp).slice(0, 200)
+      : [];
+  } catch {
+    messageHistory = [];
+  }
+  renderMessageHistory();
+}
+
+function recordPortalMessage(message) {
+  messageHistory.unshift({
+    message: String(message),
+    character: String(sheetState?.identity?.name || activeRecord?.character_name || "Portal"),
+    timestamp: new Date().toISOString(),
+  });
+  messageHistory = messageHistory.slice(0, 200);
+  saveMessageHistory();
+  renderMessageHistory();
 }
 
 function snapshotTimestamp(snapshot) {
@@ -1260,15 +1340,17 @@ async function restoreFullSnapshot(snapshot) {
 }
 
 function notifyRoll(message) {
+  const character = String(sheetState?.identity?.name || activeRecord?.character_name || currentProfile?.display_name || "Character");
   rollHistory.unshift({
     message,
+    character,
     timestamp: new Date().toISOString(),
     mode: physicalDice ? "physical" : "digital",
   });
   rollHistory = rollHistory.slice(0, 100);
   saveRollHistory();
   renderRollHistory();
-  notify(message, { duration: 10000, roll: true });
+  notify(`${character} · ${message}`, { duration: 10000, roll: true });
 }
 
 function dicePreferenceKey() {
@@ -1475,8 +1557,15 @@ function hydrateSheet() {
 }
 
 function renderDerivedValues() {
-  const current = Math.max(0, Number(sheetState?.vitals?.currentHp) || 0);
+  let current = Math.max(0, Math.floor(Number(sheetState?.vitals?.currentHp) || 0));
   const maximum = Math.max(1, Number(sheetState?.vitals?.maxHp) || 1);
+  const currentControl = elements.sheetForm.querySelector('[data-field="vitals.currentHp"]');
+  currentControl.max = String(maximum);
+  if (current > maximum) {
+    current = maximum;
+    sheetState.vitals.currentHp = maximum;
+    currentControl.value = String(maximum);
+  }
   elements.hpCurrent.textContent = current;
   elements.hpMax.textContent = maximum;
   elements.healthFill.style.width = `${Math.min(100, (current / maximum) * 100)}%`;
@@ -2329,13 +2418,20 @@ function renderChecks(container, definitions, stateMap, allowExpertise) {
 function renderInspiration() {
   const active = sheetState?.inspiration === true;
   const die = INSPIRATION_DICE.has(Number(sheetState?.settings?.inspirationDie)) ? Number(sheetState.settings.inspirationDie) : 0;
+  const held = die ? Math.min(die, Math.max(0, Math.floor(Number(sheetState?.inspirationHeld) || 0))) : 0;
+  sheetState.inspirationHeld = held;
   elements.inspirationTile.classList.toggle("is-active", active);
   elements.inspirationToggle.setAttribute("aria-pressed", String(active));
-  elements.inspirationToggle.querySelector("small").textContent = active ? (die ? `d${die} ready` : "Ready to spend") : "Not held";
+  elements.inspirationToggle.querySelector("small").textContent = active
+    ? (die ? (held ? `${held} held` : `d${die} · roll to hold`) : "Advantage held")
+    : "Not held";
   elements.inspirationDie.value = String(die);
   elements.rollInspiration.hidden = die === 0;
-  elements.rollInspiration.disabled = !active;
+  elements.rollInspiration.disabled = false;
   elements.rollInspiration.textContent = die ? `Roll d${die}` : "Roll";
+  elements.inspirationHeldControl.hidden = die === 0;
+  elements.inspirationHeld.max = String(die || 0);
+  elements.inspirationHeld.value = String(held);
 }
 
 function renderTraining() {
@@ -4049,9 +4145,11 @@ async function fetchPortalData() {
   currentProfile = profile;
   loadDicePreference();
   loadRollHistory();
+  loadMessageHistory();
   elements.welcomeName.textContent = profile.display_name;
   elements.roleBadge.textContent = profile.role === "dm" ? "DM / Admin" : "Player";
   elements.dmPanel.hidden = profile.role !== "dm";
+  elements.messageHistoryToggle.hidden = profile.role !== "dm";
   elements.signOut.hidden = false;
   applyRolePermissions();
   setConnection("Connected securely");
@@ -4094,6 +4192,10 @@ async function handleSession(session, event = "") {
     currentProfile = null;
     rollHistory = [];
     elements.rollHistoryPanel.hidden = true;
+    messageHistory = [];
+    elements.messageHistoryPanel.hidden = true;
+    elements.messageHistoryToggle.hidden = true;
+    renderMessageHistory();
     sheetSnapshots = [];
     snapshotLoadError = "";
     elements.versionHistoryPanel.hidden = true;
@@ -4179,7 +4281,10 @@ elements.diceModeToggle.addEventListener("click", () => {
 });
 elements.rollHistoryToggle.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = !elements.rollHistoryPanel.hidden;
-  if (!elements.rollHistoryPanel.hidden) elements.versionHistoryPanel.hidden = true;
+  if (!elements.rollHistoryPanel.hidden) {
+    elements.messageHistoryPanel.hidden = true;
+    elements.versionHistoryPanel.hidden = true;
+  }
 });
 elements.rollHistoryClose.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = true;
@@ -4191,9 +4296,31 @@ elements.rollHistoryClear.addEventListener("click", () => {
   renderRollHistory();
   notify("Dice roll history cleared.");
 });
+elements.messageHistoryToggle.addEventListener("click", () => {
+  if (!isDm()) return;
+  elements.messageHistoryPanel.hidden = !elements.messageHistoryPanel.hidden;
+  if (!elements.messageHistoryPanel.hidden) {
+    elements.rollHistoryPanel.hidden = true;
+    elements.versionHistoryPanel.hidden = true;
+  }
+});
+elements.messageHistoryClose.addEventListener("click", () => {
+  elements.messageHistoryPanel.hidden = true;
+});
+elements.messageHistoryClear.addEventListener("click", () => {
+  if (!isDm()) return;
+  if (messageHistory.length && !window.confirm("Clear this browser's DM message history?")) return;
+  messageHistory = [];
+  saveMessageHistory();
+  renderMessageHistory();
+  notify("Message history cleared.", { record: false });
+});
 elements.versionHistoryToggle.addEventListener("click", () => {
   elements.versionHistoryPanel.hidden = !elements.versionHistoryPanel.hidden;
-  if (!elements.versionHistoryPanel.hidden) elements.rollHistoryPanel.hidden = true;
+  if (!elements.versionHistoryPanel.hidden) {
+    elements.rollHistoryPanel.hidden = true;
+    elements.messageHistoryPanel.hidden = true;
+  }
 });
 elements.versionHistoryClose.addEventListener("click", () => {
   elements.versionHistoryPanel.hidden = true;
@@ -4342,6 +4469,7 @@ elements.longRestButton.addEventListener("click", () => {
 
 elements.inspirationToggle.addEventListener("click", () => {
   sheetState.inspiration = !sheetState.inspiration;
+  if (!sheetState.inspiration) sheetState.inspirationHeld = 0;
   renderInspiration();
   markDirty();
   notify(sheetState.inspiration ? "Inspiration gained." : "Inspiration spent.");
@@ -4349,20 +4477,25 @@ elements.inspirationToggle.addEventListener("click", () => {
 
 elements.rollInspiration.addEventListener("click", () => {
   const die = Number(sheetState?.settings?.inspirationDie) || 0;
-  if (!sheetState.inspiration) {
-    notify("This character does not currently hold Inspiration.");
-    return;
-  }
   if (!INSPIRATION_DICE.has(die) || die === 0) {
     notify("This character uses standard Inspiration: spend it to gain advantage.");
     return;
   }
   if (physicalDice) {
-    notifyRoll(`Inspiration: roll 1d${die} and add it to the chosen roll. Inspiration remains held until you spend it.`);
+    sheetState.inspiration = true;
+    sheetState.inspirationHeld = 0;
+    renderInspiration();
+    markDirty();
+    elements.inspirationHeld.focus();
+    notifyRoll(`Inspiration: roll 1d${die}, then enter the result in Held. It remains on the sheet until spent.`);
     return;
   }
   const result = 1 + Math.floor(Math.random() * die);
-  notifyRoll(`Inspiration d${die}: ${result}. Add ${result} to the chosen roll. Inspiration remains held until you spend it.`);
+  sheetState.inspiration = true;
+  sheetState.inspirationHeld = result;
+  renderInspiration();
+  markDirty();
+  notifyRoll(`Inspiration d${die}: ${result}. ${result} is now held on the sheet until spent.`);
 });
 
 elements.autoHitPoints.addEventListener("change", () => {
@@ -4406,6 +4539,26 @@ elements.sheetForm.addEventListener("input", (event) => {
   } else if (control.dataset.linesField) {
     setPath(sheetState, control.dataset.linesField, control.value.split("\n").map((item) => item.trim()).filter(Boolean));
   } else return;
+  if (control.dataset.field === "settings.inspirationDie") {
+    sheetState.inspirationHeld = 0;
+  }
+  if (control.dataset.field === "inspirationHeld") {
+    const die = Number(sheetState.settings.inspirationDie) || 0;
+    sheetState.inspirationHeld = Math.min(die, Math.max(0, Math.floor(Number(sheetState.inspirationHeld) || 0)));
+    if (sheetState.inspirationHeld > 0) sheetState.inspiration = true;
+  }
+  if (control.dataset.field === "vitals.currentHp") {
+    const maximum = Math.max(1, Number(sheetState.vitals.maxHp) || 1);
+    sheetState.vitals.currentHp = Math.min(maximum, Math.max(0, Math.floor(Number(sheetState.vitals.currentHp) || 0)));
+    control.value = String(sheetState.vitals.currentHp);
+  }
+  if (control.dataset.field === "vitals.maxHp") {
+    sheetState.vitals.maxHp = Math.max(1, Math.floor(Number(sheetState.vitals.maxHp) || 1));
+    sheetState.vitals.currentHp = Math.min(sheetState.vitals.maxHp, Math.max(0, Math.floor(Number(sheetState.vitals.currentHp) || 0)));
+    control.value = String(sheetState.vitals.maxHp);
+    const currentControl = elements.sheetForm.querySelector('[data-field="vitals.currentHp"]');
+    currentControl.value = String(sheetState.vitals.currentHp);
+  }
   if (["identity.className", "identity.subclass", "identity.level"].includes(control.dataset.field)) {
     const calculation = applyAutomaticSpellSlots();
     for (const slotControl of elements.sheetForm.querySelectorAll('[data-field^="spellSlots."]')) {

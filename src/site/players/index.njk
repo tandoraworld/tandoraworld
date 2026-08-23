@@ -72,6 +72,7 @@ eleventyExcludeFromCollections: true
     <div class="save-cluster">
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
       <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
+      <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
       <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
       <span id="save-state" class="save-state" role="status">All changes saved</span>
       <button id="save-button" class="button button--secondary" type="button">Save now</button>
@@ -133,6 +134,7 @@ eleventyExcludeFromCollections: true
               <div class="inspiration-die-controls">
                 <label><span class="sr-only">Inspiration die</span><select id="inspiration-die" data-field="settings.inspirationDie" data-dm-only aria-label="Inspiration die"><option value="0">Advantage</option>{% for die in [4,6,8,10,12,20] %}<option value="{{ die }}">d{{ die }}</option>{% endfor %}</select></label>
                 <button id="roll-inspiration" type="button">Roll</button>
+                <label id="inspiration-held-control" class="inspiration-held-control"><span>Held</span><input id="inspiration-held" data-field="inspirationHeld" type="number" min="0" step="1" inputmode="numeric" aria-label="Held inspiration result"></label>
               </div>
             </div>
           </div>
@@ -409,6 +411,18 @@ eleventyExcludeFromCollections: true
     <div class="roll-history-footer">
       <small>Newest rolls appear first · saved in this browser</small>
       <button id="roll-history-clear" class="text-button" type="button">Clear history</button>
+    </div>
+  </aside>
+
+  <aside id="message-history-panel" class="message-history-panel glass-card" aria-label="DM message history" hidden>
+    <header>
+      <div><p class="eyebrow">Dungeon Master ledger</p><h2>Message history</h2></div>
+      <button id="message-history-close" class="message-history-close" type="button" aria-label="Close message history">×</button>
+    </header>
+    <div id="message-history-list" class="message-history-list"></div>
+    <div class="message-history-footer">
+      <small>Newest portal notices appear first · private to this DM browser</small>
+      <button id="message-history-clear" class="text-button" type="button">Clear history</button>
     </div>
   </aside>
 

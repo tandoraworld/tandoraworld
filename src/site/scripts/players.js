@@ -1,5 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm";
 import { SPELL_CATALOG, STANDARD_WEAPONS } from "./catalog2014.js";
+import { INVENTORY_CATALOG, INVENTORY_WEAPON_WEIGHTS } from "./inventoryCatalog2014.js";
 import { deriveCharacterFeatures } from "./rules2014.js";
 import { calculateSpellSlotProgression } from "./spellSlots2014.js";
 
@@ -73,7 +74,10 @@ const elements = {
   inventorySummary: $("inventory-summary"),
   inventoryList: $("inventory-list"),
   inventoryEmpty: $("inventory-empty"),
-  inventoryPreset: $("inventory-preset"),
+  inventoryCatalogPicker: $("inventory-catalog-picker"),
+  inventoryCatalogSearch: $("inventory-catalog-search"),
+  inventoryCatalogResults: $("inventory-catalog-results"),
+  inventoryCatalogNote: $("inventory-catalog-note"),
   addInventoryItem: $("add-inventory-item"),
   bagOfHoldingPanel: $("bag-of-holding-panel"),
   bagOfHoldingToggle: $("bag-of-holding-toggle"),
@@ -136,10 +140,28 @@ let physicalDice = false;
 let rollHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
+let inventoryCatalogSelectedId = "";
+let inventoryCatalogResultIds = [];
 
 const normalizeCatalogKey = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const SPELLS_BY_KEY = new Map(SPELL_CATALOG.map((spell) => [normalizeCatalogKey(spell.name), spell]));
 const WEAPONS_BY_KEY = new Map(Object.entries(STANDARD_WEAPONS).map(([name, weapon]) => [normalizeCatalogKey(name), { name, ...weapon }]));
+const INVENTORY_CATALOG_ENTRIES = [
+  ...INVENTORY_CATALOG,
+  ...Object.entries(STANDARD_WEAPONS).filter(([name]) => name !== "Unarmed Strike").map(([name, weapon]) => ({
+    id: `weapon-${normalizeCatalogKey(name)}`,
+    name,
+    category: weapon.cat === "martial" ? "Martial weapons" : "Simple weapons",
+    quantity: 1,
+    unitWeight: INVENTORY_WEAPON_WEIGHTS[name] || 0,
+    unitVolume: 0,
+    notes: `${weapon.die} ${weapon.type} damage · ${standardWeaponNotes({ name, ...weapon })}`,
+    kind: "standard",
+    dmOnly: false,
+    featured: false,
+  })),
+];
+const INVENTORY_CATALOG_BY_ID = new Map(INVENTORY_CATALOG_ENTRIES.map((entry) => [entry.id, entry]));
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -419,6 +441,182 @@ function tankardLastCallItem() {
       { min: 4, max: 4, name: "Drunken Reflexes", description: "Take the Dodge action as a bonus action." },
     ],
   });
+}
+
+const FEATURED_INVENTORY_NAMES = new Set([
+  "Custom item", "Custom magical item", "Tankard of the Last Call", "Bag of Holding",
+  "Gold pieces (gp)", "Backpack", "Potion of healing", "Arrows", "Shield", "Leather armor",
+  "Explorer's pack", "Thieves' tools",
+]);
+
+function availableInventoryCatalogEntries() {
+  return INVENTORY_CATALOG_ENTRIES.filter((entry) => !entry.dmOnly || isDm());
+}
+
+function inventoryCatalogSearchText(entry) {
+  return `${entry.name} ${entry.category} ${entry.notes || ""}`.toLowerCase();
+}
+
+function matchingInventoryCatalogEntries(query) {
+  const entries = availableInventoryCatalogEntries();
+  const search = String(query || "").trim().toLowerCase();
+  if (!search) {
+    const featured = entries.filter((entry) => entry.featured || FEATURED_INVENTORY_NAMES.has(entry.name));
+    return featured.slice(0, 14);
+  }
+  const terms = search.split(/\s+/).filter(Boolean);
+  return entries
+    .filter((entry) => terms.every((term) => inventoryCatalogSearchText(entry).includes(term)))
+    .sort((a, b) => {
+      const aName = a.name.toLowerCase();
+      const bName = b.name.toLowerCase();
+      const aScore = aName === search ? 0 : aName.startsWith(search) ? 1 : aName.includes(search) ? 2 : 3;
+      const bScore = bName === search ? 0 : bName.startsWith(search) ? 1 : bName.includes(search) ? 2 : 3;
+      return aScore - bScore || aName.length - bName.length || a.category.localeCompare(b.category) || a.name.localeCompare(b.name);
+    });
+}
+
+function inventoryCatalogMeta(entry) {
+  const weight = Number(entry.unitWeight) > 0 ? ` · ${compactNumber(entry.unitWeight)} lb each` : "";
+  return `${entry.category}${weight}`;
+}
+
+function setInventoryCatalogSelection(entry) {
+  inventoryCatalogSelectedId = entry.id;
+  elements.inventoryCatalogSearch.value = entry.name;
+  elements.inventoryCatalogNote.textContent = `${inventoryCatalogMeta(entry)} · Ready to add`;
+  elements.inventoryCatalogResults.hidden = true;
+  elements.inventoryCatalogSearch.setAttribute("aria-expanded", "false");
+}
+
+function renderInventoryCatalogResults(open = true) {
+  const query = elements.inventoryCatalogSearch.value;
+  const allEntries = availableInventoryCatalogEntries();
+  const matches = matchingInventoryCatalogEntries(query);
+  inventoryCatalogResultIds = matches.slice(0, 18).map((entry) => entry.id);
+  elements.inventoryCatalogResults.replaceChildren();
+
+  const summary = document.createElement("div");
+  summary.className = "inventory-catalog-summary";
+  summary.textContent = query.trim()
+    ? `${matches.length} match${matches.length === 1 ? "" : "es"}`
+    : `Popular choices · ${allEntries.length} searchable items`;
+  elements.inventoryCatalogResults.append(summary);
+
+  for (const entry of matches.slice(0, 18)) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "inventory-catalog-option";
+    option.setAttribute("role", "option");
+    option.dataset.catalogId = entry.id;
+    const identity = document.createElement("span");
+    identity.className = "inventory-catalog-option-name";
+    identity.textContent = entry.name;
+    const meta = document.createElement("span");
+    meta.className = "inventory-catalog-option-meta";
+    meta.textContent = inventoryCatalogMeta(entry);
+    option.append(identity, meta);
+    option.addEventListener("click", () => {
+      setInventoryCatalogSelection(entry);
+      elements.addInventoryItem.focus();
+    });
+    elements.inventoryCatalogResults.append(option);
+  }
+
+  if (!matches.length) {
+    const empty = document.createElement("div");
+    empty.className = "inventory-catalog-empty";
+    empty.textContent = `No catalogue match. “${query.trim()}” can still be added as a custom item.`;
+    elements.inventoryCatalogResults.append(empty);
+  }
+
+  elements.inventoryCatalogResults.hidden = !open;
+  elements.inventoryCatalogSearch.setAttribute("aria-expanded", open ? "true" : "false");
+  if (!open && !inventoryCatalogSelectedId) {
+    const dmCount = INVENTORY_CATALOG_ENTRIES.filter((entry) => entry.dmOnly).length;
+    elements.inventoryCatalogNote.textContent = isDm()
+      ? `${allEntries.length} standard and Tandora items · custom items welcome`
+      : `${allEntries.length} standard items · ${dmCount} campaign loot presets are DM-managed`;
+  }
+}
+
+function inventoryItemFromCatalog(entry) {
+  if (entry.kind === "tankard") return tankardLastCallItem();
+  if (entry.kind === "customMagic") {
+    return normalizeInventoryItem({
+      name: "New magical item",
+      quantity: 1,
+      notes: "Describe the item's appearance, rules, and activation here.",
+      effectEnabled: true,
+      effectDie: 4,
+      effectRows: [{ min: 1, max: 4, name: "Magical effect", description: "Describe what happens when this item is used." }],
+    });
+  }
+  if (entry.kind === "fixedMagic") {
+    return normalizeInventoryItem({
+      name: entry.name,
+      quantity: entry.quantity,
+      unitWeight: entry.unitWeight,
+      unitVolume: entry.unitVolume,
+      notes: entry.notes,
+      effectEnabled: true,
+      effectDie: 4,
+      effectSpend: "charge",
+      maxCharges: 1,
+      currentCharges: 1,
+      recharge: "longRest",
+      effectRows: [{ min: 1, max: 4, name: entry.activation?.name || "Use item", description: entry.activation?.description || entry.notes }],
+    });
+  }
+  if (entry.kind === "custom") return normalizeInventoryItem({ name: "New item", quantity: 1 });
+  return normalizeInventoryItem({
+    name: entry.name,
+    quantity: entry.quantity,
+    unitWeight: entry.unitWeight,
+    unitVolume: entry.unitVolume,
+    notes: entry.notes,
+  });
+}
+
+function resetInventoryCatalogPicker() {
+  inventoryCatalogSelectedId = "";
+  inventoryCatalogResultIds = [];
+  elements.inventoryCatalogSearch.value = "";
+  renderInventoryCatalogResults(false);
+}
+
+function addInventoryCatalogItem({ useFirstMatch = false } = {}) {
+  const typedName = elements.inventoryCatalogSearch.value.trim();
+  let entry = INVENTORY_CATALOG_BY_ID.get(inventoryCatalogSelectedId) || null;
+  if (entry && entry.name !== typedName) entry = null;
+  if (!entry && typedName) {
+    entry = availableInventoryCatalogEntries().find((candidate) => candidate.name.toLowerCase() === typedName.toLowerCase()) || null;
+  }
+  if (!entry && useFirstMatch && inventoryCatalogResultIds.length) {
+    entry = INVENTORY_CATALOG_BY_ID.get(inventoryCatalogResultIds[0]) || null;
+  }
+
+  if (entry?.kind === "bag") {
+    if (!isDm()) return;
+    sheetState.bagOfHolding.enabled = true;
+    renderInventory();
+    markDirty();
+    resetInventoryCatalogPicker();
+    notify("Bag of Holding added with its 500 lb / 64 ft³ capacity tracker.");
+    return;
+  }
+
+  const inventoryItem = entry
+    ? inventoryItemFromCatalog(entry)
+    : normalizeInventoryItem({ name: typedName || "New item", quantity: 1 });
+  sheetState.inventory.push(inventoryItem);
+  renderInventory();
+  markDirty();
+  resetInventoryCatalogPicker();
+  elements.inventoryList.querySelector(".inventory-item:last-child .inventory-field--name input")?.focus();
+  if (entry?.kind === "tankard") notify("Tankard of the Last Call added with its complete d4 table and long-rest charge.");
+  else if (entry?.kind === "fixedMagic") notify(`${entry.name} added with its long-rest use tracker.`);
+  else notify(`${inventoryItem.name} added to inventory.`);
 }
 
 function blankCompanion() {
@@ -1138,6 +1336,7 @@ function applyRolePermissions() {
   elements.permissionNote.textContent = dm ? "Character builder unlocked" : "Build fields locked by the DM";
   elements.permissionNote.dataset.access = dm ? "dm" : "player";
   elements.customFeatureBuilder.hidden = !dm;
+  renderInventoryCatalogResults(false);
   syncAutomaticSlotControls();
 }
 
@@ -3911,13 +4110,31 @@ elements.exhaustionLevel.addEventListener("change", () => {
   markDirty();
   notify(sheetState.exhaustion ? `Exhaustion set to level ${sheetState.exhaustion}.` : "Exhaustion cleared.");
 });
-elements.addInventoryItem.addEventListener("click", () => {
-  const useTankardPreset = isDm() && elements.inventoryPreset.value === "tankard-last-call";
-  sheetState.inventory.push(useTankardPreset ? tankardLastCallItem() : normalizeInventoryItem({ name: "New item", quantity: 1 }));
-  renderInventory();
-  markDirty();
-  elements.inventoryList.querySelector(".inventory-item:last-child .inventory-field--name input")?.focus();
-  if (useTankardPreset) notify("Tankard of the Last Call added with its complete d4 table and long-rest charge.");
+elements.inventoryCatalogSearch.addEventListener("focus", () => renderInventoryCatalogResults(true));
+elements.inventoryCatalogSearch.addEventListener("input", () => {
+  inventoryCatalogSelectedId = "";
+  renderInventoryCatalogResults(true);
+});
+elements.inventoryCatalogSearch.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    renderInventoryCatalogResults(false);
+    elements.inventoryCatalogSearch.blur();
+    return;
+  }
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    elements.inventoryCatalogResults.querySelector(".inventory-catalog-option")?.focus();
+    return;
+  }
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addInventoryCatalogItem({ useFirstMatch: true });
+});
+elements.addInventoryItem.addEventListener("click", () => addInventoryCatalogItem());
+document.addEventListener("pointerdown", (event) => {
+  if (!elements.inventoryCatalogPicker.contains(event.target) && event.target !== elements.addInventoryItem) {
+    renderInventoryCatalogResults(false);
+  }
 });
 elements.bagOfHoldingToggle.addEventListener("change", () => {
   if (!isDm()) { renderInventory(); return; }

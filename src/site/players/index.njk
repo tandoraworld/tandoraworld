@@ -335,11 +335,13 @@ eleventyExcludeFromCollections: true
           <div class="section-heading inventory-section-heading">
             <div><p class="eyebrow">Carried</p><h2>Inventory</h2></div>
             <div class="inventory-heading-actions">
-              <select id="inventory-preset" data-dm-only aria-label="Inventory preset">
-                <option value="blank">Ordinary item</option>
-                <option value="tankard-last-call">Tankard of the Last Call</option>
-              </select>
-              <button id="add-inventory-item" class="button button--secondary" type="button">Add item</button>
+              <div id="inventory-catalog-picker" class="inventory-catalog-picker">
+                <label class="sr-only" for="inventory-catalog-search">Search the inventory catalogue</label>
+                <input id="inventory-catalog-search" type="search" autocomplete="off" placeholder="Search gear, armor, tools, loot…" aria-autocomplete="list" aria-controls="inventory-catalog-results" aria-expanded="false">
+                <div id="inventory-catalog-results" class="inventory-catalog-results" role="listbox" hidden></div>
+                <small id="inventory-catalog-note" class="inventory-catalog-note">Search standard gear or type a custom item name.</small>
+              </div>
+              <button id="add-inventory-item" class="button button--secondary" type="button">Add selected item</button>
             </div>
           </div>
           <div id="inventory-summary" class="inventory-summary"></div>

@@ -34,6 +34,7 @@ const {
   userEleventySetup,
 } = require("./src/helpers/userSetup");
 const { basesPlugin } = require("./src/helpers/basesPlugin");
+const { parseImageMetadata } = require("./src/helpers/imageMetadata");
 
 const Image = require("@11ty/eleventy-img");
 const { isDecodableImage } = require("./src/helpers/imageFormat.js");
@@ -300,21 +301,7 @@ module.exports = function(eleventyConfig) {
           return self.renderToken(tokens, idx, options, env, self);
         };
       md.renderer.rules.image = (tokens, idx, options, env, self) => {
-        const imageName = tokens[idx].content;
-        //"image.png|metadata?|width"
-        const [fileName, ...widthAndMetaData] = imageName.split("|");
-        const lastValue = widthAndMetaData[widthAndMetaData.length - 1];
-        const lastValueIsNumber = !isNaN(lastValue);
-        const width = lastValueIsNumber ? lastValue : null;
-
-        let metaData = "";
-        if (widthAndMetaData.length > 1) {
-          metaData = widthAndMetaData.slice(0, widthAndMetaData.length - 1).join(" ");
-        }
-
-        if (!lastValueIsNumber) {
-          metaData += ` ${lastValue}`;
-        }
+        const { alt, caption, width } = parseImageMetadata(tokens[idx].content);
 
         if (width) {
           const widthIndex = tokens[idx].attrIndex("width");
@@ -326,7 +313,23 @@ module.exports = function(eleventyConfig) {
           }
         }
 
-        return defaultImageRule(tokens, idx, options, env, self);
+        let renderedImage = defaultImageRule(tokens, idx, options, env, self);
+        const escapedAlt = md.utils.escapeHtml(alt);
+        const altPattern = /\salt=(?:"[^"]*"|'[^']*')/;
+
+        if (altPattern.test(renderedImage)) {
+          renderedImage = renderedImage.replace(altPattern, ` alt="${escapedAlt}"`);
+        } else {
+          renderedImage = renderedImage.replace("<img", `<img alt="${escapedAlt}"`);
+        }
+
+        if (!caption) {
+          return renderedImage;
+        }
+
+        return `<span class="image-figure">${renderedImage}<span class="image-caption">${md.utils.escapeHtml(
+          caption
+        )}</span></span>`;
       };
 
       const defaultLinkRule =

@@ -23,6 +23,8 @@ After creating the accounts:
 
 For additional players, sign in as the DM. Every player account appears in the campaign roster; selecting **Create character sheet** creates an empty private sheet for that player.
 
+For a repeatable copy/paste method, open `supabase/add-player-template.sql`. Create the player's Authentication user first, change only the email, player name, and character name at the top of that file, and run it. The script is safe to rerun and will never overwrite an existing sheet.
+
 ## 3. Connect Vercel
 
 Copy these values from **Supabase → Project Settings → API** into **Vercel → Project → Settings → Environment Variables**:
@@ -42,15 +44,21 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 
 Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
 
-Permanent character-building fields are DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attack definitions, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, automatic-slot settings, and spell-slot maximums. Players retain live control of current/temp HP, Inspiration, conditions, death saves, Normal/ADV/DIS settings, rolls, current charges on charge-enabled weapons, expended spell slots, spells, inventory, and notes.
+Permanent character-building fields are DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attack definitions, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, automatic-slot settings, and spell-slot maximums. Players retain live control of current/temp HP, Inspiration, conditions, death saves, Normal/ADV/DIS settings, rolls, current charges on charge-enabled weapons, expended spell slots, spells, inventory, notes, and their own Life & Legend entries.
 
 The Skills card includes all 18 standard skills. The DM may set None, Proficient, or Expertise; both DM and player may choose Normal, ADV, or DIS and roll from the sheet. Saving throws use the same controls with DM-set proficiency. Check modifiers use the saved ability score and proficiency bonus.
 
 The **Background & Training** builder provides standard 2014 background, feat, tool, language, armor, and weapon options while retaining a custom-entry field for setting-specific or homebrew choices.
 
+**Life & Legend** is the shared character chronicle below Background & Training. DM entries appear as **Chronicler's Note** and cannot be edited or deleted by a player. Player entries appear as **In Their Own Words** and may be deleted by that player or by the DM. The server-side guard enforces that ownership even if someone bypasses the page controls.
+
 The spellbook supports cantrips, leveled spells, upcasting, automatic slot expenditure, and a long-rest control that restores every spell slot. Imported legacy entries beginning with `Spell:` are converted into spellbook entries automatically.
 
 The **Attacks & Weapons** card stores weapon name, attack bonus, damage dice, damage type, and range or notes. Its Attack and Damage controls roll locally on the current screen; the editable weapon information remains saved with the rest of the character sheet.
+
+For new attacks, the portal calculates the attack bonus from weapon style: Strength for melee, Dexterity for ranged, the better of Strength or Dexterity for finesse, or the class spellcasting ability for spell attacks. The DM can choose whether proficiency applies and add a separate homebrew bonus. **Custom / manual total** remains available, and every previously saved attack starts in that mode so an update never silently changes an existing number.
+
+Each attack can have optional **on-hit effects**. The DM may give an effect a secondary damage roll and type, a saving throw ability and DC, success/failure damage behavior, a condition or other outcome, a duration, and additional instructions. Nothing is displayed for ordinary weapons that have no on-hit effect. During play, the Failed save / Passed save controls resolve the configured digital damage or show physical-dice instructions according to the user's dice mode.
 
 The DM may enable **Track charges for this weapon** on an individual attack. Weapons without that option remain unchanged and show no charge interface to players. A charge-enabled weapon stores its maximum, current count, recharge rule, and optional homebrew reminder. Players and the DM can spend or restore one charge at a time. Weapons configured to refill on a long rest are restored by the portal's **Long rest** button; manual or dawn-based recharge rules remain under player/DM control.
 
@@ -58,15 +66,17 @@ Charged weapons may also expose a **Confirm hit +1** control and any number of D
 
 Every signed-in person has an independent **Digital / Physical dice** preference in the dashboard bar. Digital mode generates results on screen. Physical mode changes roll buttons into dice instructions while resource-changing actions still expend spell slots or weapon charges correctly. The preference is saved in that person's browser and does not alter the character sheet.
 
+Dice results and physical-dice instructions stack on screen for at least ten seconds. **Roll history** opens a personal dice ledger containing the most recent 100 results for that user in that browser. It is intentionally not part of the shared character sheet and can be cleared at any time.
+
 ## Automatic 2014 character rules
 
 The portal reuses Tandora's D&D 5e 2014/legacy feature catalog. Enter a character's **Race**, **Subrace**, **Class**, **Subclass**, and **Level** at the top of the sheet. Matching racial, class, and subclass features appear automatically with short rules reminders and source labels. These derived features are not copied into Supabase, so changing level or identity updates them immediately without overwriting imported notes.
 
-When an available feature requires a selection, the portal creates a matching field under **Character choices**. Entries such as Favored Enemy, favored terrain, Fighting Style, Pact Boon, Metamagic, and subclass choices are saved with the character and inserted directly into the automatic feature reminder. Multiple selections can be entered as a comma-separated list.
+When an available feature requires a selection, the portal creates a matching field under **Character choices**. Entries such as Favored Enemy, favored terrain, Fighting Style, Pact Boon, Metamagic, and subclass choices are saved with the character and inserted directly into the automatic feature reminder. Multiple selections can be entered as a comma-separated list. Recognized options—such as Archery, Dueling, Pact of the Tome, Quickened Spell, and Hunter choices—also show concise descriptions of what the selected option does. Every automatic feature has a useful baseline reminder even when no choice has been entered yet.
 
 Spell-slot maximums are calculated automatically for full casters, artificers, paladins, rangers, Eldritch Knights, Arcane Tricksters, and Warlock Pact Magic. Expended-slot counts remain live and editable. Turn off **Auto-calculate from class and level** to use manual maximums for homebrew or an unsupported class.
 
-Anything entered under **Custom & homebrew features** remains separately editable and is saved normally. The rules engine intentionally uses 2014/legacy progression and does not mix in the 2024 revised rules.
+**Custom & Homebrew Features** is a DM-only structured builder. Each feature has a name, source/category, unlock level, uses, recharge rule, and a full multiline description. Finished entries populate as polished feature cards for the player. Existing one-line custom features are automatically preserved as starter cards the first time the updated sheet is saved. The rules engine intentionally uses 2014/legacy progression and does not mix in the 2024 revised rules.
 
 ## Local verification
 

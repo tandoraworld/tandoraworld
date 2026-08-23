@@ -108,6 +108,103 @@ for (const item of parsedClasses) {
 const totalLevel = [...classLevels.values()].reduce((sum, level) => sum + level, 0) || clampLevel(p.level);
 const proficiencyBonus = 2 + Math.floor((totalLevel - 1) / 4);
 
+// Choice fields store the DM's plain-language selection. These short reminders
+// make recognized choices useful at the table instead of displaying only a name.
+const CHOICE_OPTION_DETAILS = {
+  archery: "+2 to attack rolls made with ranged weapons.",
+  blindfighting: "Blindsight out to 10 feet; within that range you can perceive anything not behind total cover, even while blinded or in darkness.",
+  defense: "+1 AC while wearing armor.",
+  dueling: "+2 damage while wielding a melee weapon in one hand and no other weapon.",
+  greatweaponfighting: "When a two-handed or versatile melee weapon damage die shows 1 or 2, reroll it once and use the new result.",
+  protection: "While wielding a shield, use your reaction to impose disadvantage on an attack against a creature within 5 feet.",
+  twoweaponfighting: "Add your ability modifier to the damage of the second attack when fighting with two weapons.",
+  thrownweaponfighting: "Draw a thrown weapon as part of the attack and gain +2 damage on a hit.",
+  unarmedfighting: "Unarmed strikes deal 1d6 + STR, or 1d8 + STR with both hands free; a grappled creature can also take 1d4 damage each turn.",
+  interception: "Use your reaction to reduce damage to a nearby creature by 1d10 + PB while holding a shield or weapon.",
+  blessedwarrior: "Learn two cleric cantrips; Charisma is their spellcasting ability, and one cantrip may be exchanged when you gain a paladin level.",
+  druidicwarrior: "Learn two druid cantrips; Wisdom is their spellcasting ability, and one cantrip may be exchanged when you gain a ranger level.",
+  superiortechnique: "Learn one Battle Master maneuver and gain one d6 superiority die that returns on a short or long rest.",
+  pactofthechain: "Learn Find Familiar as a ritual and may choose an imp, pseudodragon, quasit, or sprite familiar.",
+  chain: "Learn Find Familiar as a ritual and may choose an imp, pseudodragon, quasit, or sprite familiar.",
+  pactoftheblade: "Create or bind a pact weapon; you are proficient with it and can summon or dismiss it.",
+  blade: "Create or bind a pact weapon; you are proficient with it and can summon or dismiss it.",
+  pactofthetome: "Receive a Book of Shadows containing three cantrips from any class.",
+  tome: "Receive a Book of Shadows containing three cantrips from any class.",
+  pactofthetalisman: "The wearer may add 1d4 to a failed ability check a limited number of times per long rest.",
+  talisman: "The wearer may add 1d4 to a failed ability check a limited number of times per long rest.",
+  carefulspell: "Spend 1 sorcery point so chosen creatures automatically succeed on the spell's saving throw.",
+  distantspell: "Spend 1 sorcery point to double a spell's range, or give a touch spell a 30-foot range.",
+  empoweredspell: "Spend 1 sorcery point to reroll a number of spell damage dice up to your Charisma modifier.",
+  extendedspell: "Spend 1 sorcery point to double a qualifying spell's duration, up to 24 hours.",
+  heightenedspell: "Spend 3 sorcery points to give one target disadvantage on its first saving throw against the spell.",
+  quickenedspell: "Spend 2 sorcery points to change a one-action spell's casting time to a bonus action.",
+  seekingspell: "Spend 2 sorcery points to reroll a missed spell attack and use the new roll.",
+  subtlespell: "Spend 1 sorcery point to cast without verbal or somatic components.",
+  transmutedspell: "Spend 1 sorcery point to change acid, cold, fire, lightning, poison, or thunder damage to another type on that list.",
+  twinnedspell: "Spend sorcery points to make an eligible single-target spell target a second creature.",
+  colossusslayer: "Once per turn, deal an extra 1d8 damage to a creature already below its hit-point maximum.",
+  giantkiller: "When a Large or larger creature within 5 feet attacks you, use your reaction to attack it after its attack resolves.",
+  hordebreaker: "Once per turn, make another weapon attack against a different creature within 5 feet of the original target and in range.",
+  escapethehorde: "Opportunity attacks against you have disadvantage.",
+  multiattackdefense: "After a creature hits you, gain +4 AC against its remaining attacks for the rest of that turn.",
+  steelwill: "You have advantage on saving throws against being frightened.",
+  volley: "Use your action to make a ranged attack against any number of creatures within 10 feet of a point in your weapon's range.",
+  whirlwindattack: "Use your action to make a melee attack against any number of creatures within 5 feet, with a separate roll for each.",
+  evasion: "On a Dexterity save for half damage, take no damage on a success and half on a failure.",
+  standagainstthetide: "When a hostile creature misses you with a melee attack, use your reaction to redirect it toward another creature.",
+  uncannydodge: "When an attacker you can see hits you, use your reaction to halve that attack's damage.",
+  bear: "While raging, resist all damage except psychic damage.",
+  eagle: "While raging, Dash as a bonus action and impose disadvantage on opportunity attacks against you.",
+  wolf: "While raging, allies have advantage on melee attacks against hostile creatures within 5 feet of you.",
+  elk: "While raging and not in heavy armor, your walking speed increases by 15 feet.",
+  tiger: "While raging, add 10 feet to long jumps and 3 feet to high jumps.",
+};
+
+const FEATURE_DEFAULT_SUMMARIES = {
+  fightingstyle: "Adopt a combat specialization; the selected style's reminder appears here when recognized.",
+  totemspirit: "Choose an animal spirit that grants a benefit while raging.",
+  aspectofthebeast: "Choose a totemic exploration benefit.",
+  totemicattunement: "Choose a high-level totem benefit used while raging.",
+  stormaura: "Choose a desert, sea, or tundra aura that creates an effect while raging.",
+  stormsoul: "Your chosen storm environment grants a matching resistance and utility benefit.",
+  ragingstorm: "Your chosen storm environment grants a reaction or control effect while raging.",
+  formofthebeast: "When you rage, manifest a bite, claws, or tail natural weapon.",
+  circlespells: "Your chosen land grants additional always-prepared druid spells.",
+  spirittotem: "Summon a Bear, Hawk, or Unicorn spirit with a different aura benefit.",
+  starryform: "Choose Archer, Chalice, or Dragon when assuming your Starry Form.",
+  maneuvers: "Your selected Battle Master maneuvers spend superiority dice to modify attacks, movement, or defenses.",
+  arcaneshot: "Your selected Arcane Shot options add magical effects to qualifying bow attacks.",
+  runecarver: "Each chosen rune grants a passive benefit and an activated magical effect.",
+  elementaldisciplines: "Your selected disciplines spend ki to produce elemental effects.",
+  pathofthekensei: "Choose melee and ranged kensei weapons that receive your tradition's benefits.",
+  channeldivinity: "Your oath grants two Channel Divinity options, each usable through your shared Channel Divinity resource.",
+  huntersprey: "Choose Colossus Slayer, Giant Killer, or Horde Breaker as your offensive hunting technique.",
+  defensivetactics: "Choose Escape the Horde, Multiattack Defense, or Steel Will.",
+  multiattack: "Choose Volley or Whirlwind Attack.",
+  superiorhuntersdefense: "Choose Evasion, Stand Against the Tide, or Uncanny Dodge.",
+  companion: "Record the beast or primal companion form and use its own statistics.",
+  dragonancestor: "Choose the dragon type that determines the associated damage type and language.",
+  divinemagic: "Choose the cleric affinity that grants one additional sorcerer spell.",
+  lunarembodiment: "Choose a lunar phase that determines granted spells and related Lunar Boons.",
+  expandedspelllist: "Your chosen genie kind determines the patron's expanded spells and elemental damage type.",
+  thethirdeye: "Choose Darkvision, Ethereal Sight, Greater Comprehension, or See Invisibility until the next rest.",
+  transmutersstone: "Choose a benefit for the stone; you can change it when casting a transmutation spell of 1st level or higher.",
+  mastertransmuter: "Consume the Transmuter's Stone to choose one powerful transmutation effect.",
+  variabletrait: "Choose darkvision or one skill proficiency for the Custom Lineage.",
+  feat: "The selected feat grants its printed benefits and any listed prerequisites still apply.",
+};
+
+function selectedChoiceDetails(chosen) {
+  const selections = String(chosen ?? "")
+    .split(/\s*(?:,|;|\||\/|\band\b)\s*/i)
+    .map(value => value.trim())
+    .filter(Boolean);
+  return unique(selections.map(value => {
+    const detail = CHOICE_OPTION_DETAILS[norm(value)];
+    return detail ? `${value}: ${detail}` : "";
+  }));
+}
+
 function scaleAt(entries, level) {
   return [...arr(entries)]
     .filter(entry => level >= Number(entry.level ?? 1))
@@ -124,6 +221,7 @@ function optionalEnabled(item) {
 function resolvedSummary(item, level, context = {}) {
   const ctx = { p, level, classLevel: level, totalLevel, proficiencyBonus, ...context };
   let text = typeof item.summary === "function" ? item.summary(ctx) : String(item.summary ?? "");
+  if (!text) text = FEATURE_DEFAULT_SUMMARIES[norm(item.name)] ?? "";
   const scaled = scaleAt(item.scaling, level);
   if (scaled?.text) {
     const scaleText = typeof scaled.text === "function" ? scaled.text(ctx) : scaled.text;
@@ -132,6 +230,8 @@ function resolvedSummary(item, level, context = {}) {
   if (item.choice) {
     const chosen = propertyValue(item.choice);
     text += chosen ? `${text ? " " : ""}**Chosen:** ${chosen}.` : `${text ? " " : ""}*Choice not entered.*`;
+    const details = selectedChoiceDetails(chosen);
+    if (details.length) text += ` **Choice details:** ${details.join(" ")}`;
   }
   if (item.optional) text = `*Optional feature.* ${text}`;
   return text || "See the cited source for the complete rules.";

@@ -71,6 +71,7 @@ eleventyExcludeFromCollections: true
     </div>
     <div class="save-cluster">
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
+      <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
       <span id="save-state" class="save-state" role="status">All changes saved</span>
       <button id="save-button" class="button button--secondary" type="button">Save now</button>
     </div>
@@ -176,6 +177,19 @@ eleventyExcludeFromCollections: true
           </label>
           <datalist id="background-options"></datalist>
           <div id="training-editors" class="training-editors"></div>
+
+          <section class="life-legend">
+            <div class="life-legend-heading">
+              <div><p class="eyebrow">Personal chronicle</p><h3>Life &amp; Legend</h3></div>
+              <small>Details, memories, rumors, and truths</small>
+            </div>
+            <div id="life-legend-list" class="life-legend-list"></div>
+            <div class="life-legend-editor">
+              <label for="life-legend-entry">Add to the chronicle</label>
+              <textarea id="life-legend-entry" rows="3" placeholder="A remembered place, a private fear, a hard-won truth…"></textarea>
+              <button id="life-legend-add" class="button button--secondary" type="button">Add entry</button>
+            </div>
+          </section>
         </section>
 
         <section class="glass-card section-card">
@@ -269,13 +283,35 @@ eleventyExcludeFromCollections: true
           <div id="automatic-features" class="automatic-features"></div>
           <p id="automatic-features-empty" class="feature-empty">Enter race, class, subclass, and level above to see automatic features.</p>
           <div id="feature-notices" class="feature-notices" hidden></div>
-          <details class="custom-features">
-            <summary>Custom &amp; homebrew features</summary>
-            <label class="field-label" for="features">One entry per line</label>
-            <textarea id="features" data-lines-field="features" data-dm-only rows="9" placeholder="Campaign boons&#10;Custom proficiencies&#10;Homebrew features"></textarea>
-          </details>
+          <section class="custom-feature-section">
+            <div class="custom-feature-heading">
+              <div><p class="eyebrow">Beyond the rulebooks</p><h3>Custom &amp; Homebrew Features</h3></div>
+            </div>
+            <div id="custom-feature-cards" class="custom-feature-cards"></div>
+            <div id="custom-feature-builder" class="custom-feature-builder">
+              <div class="custom-feature-builder-heading">
+                <p>Create complete campaign boons, homebrew abilities, and character-specific features.</p>
+                <button id="add-custom-feature" class="button button--secondary" data-dm-only type="button">Add custom feature</button>
+              </div>
+              <div id="custom-feature-editors" class="custom-feature-editors"></div>
+            </div>
+          </section>
         </section>
       </aside>
     </div>
   </form>
+
+  <aside id="roll-history-panel" class="roll-history-panel glass-card" aria-label="Dice roll history" hidden>
+    <header>
+      <div><p class="eyebrow">Dice ledger</p><h2>Roll history</h2></div>
+      <button id="roll-history-close" class="roll-history-close" type="button" aria-label="Close roll history">×</button>
+    </header>
+    <div id="roll-history-list" class="roll-history-list"></div>
+    <div class="roll-history-footer">
+      <small>Newest rolls appear first · saved in this browser</small>
+      <button id="roll-history-clear" class="text-button" type="button">Clear history</button>
+    </div>
+  </aside>
 </section>
+
+<div id="toast-stack" class="toast-stack" aria-live="polite" aria-relevant="additions"></div>

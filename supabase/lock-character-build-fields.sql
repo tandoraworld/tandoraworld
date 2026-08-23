@@ -26,6 +26,12 @@ declare
   attack_index integer;
   maximum_charges integer;
   current_charges integer;
+  old_bio jsonb;
+  new_bio jsonb;
+  protected_bio jsonb := '[]'::jsonb;
+  bio_entry jsonb;
+  bio_index integer;
+  player_display_name text;
   old_slots jsonb;
   new_slots jsonb;
   protected_slots jsonb := '[]'::jsonb;
@@ -49,6 +55,7 @@ begin
   new.data := jsonb_set(new.data, '{abilities}', coalesce(old.data -> 'abilities', '{}'::jsonb), true);
   new.data := jsonb_set(new.data, '{choices}', coalesce(old.data -> 'choices', '{}'::jsonb), true);
   new.data := jsonb_set(new.data, '{features}', coalesce(old.data -> 'features', '[]'::jsonb), true);
+  new.data := jsonb_set(new.data, '{customFeatures}', coalesce(old.data -> 'customFeatures', '[]'::jsonb), true);
   new.data := jsonb_set(new.data, '{training}', coalesce(old.data -> 'training', '{}'::jsonb), true);
   new.data := jsonb_set(new.data, '{settings}', coalesce(old.data -> 'settings', '{"autoSpellSlots": true}'::jsonb), true);
 
@@ -122,6 +129,47 @@ begin
   end if;
   new.data := jsonb_set(new.data, '{attacks}', protected_attacks, true);
 
+  -- Life & Legend is shared, but DM-authored entries cannot be removed or
+  -- rewritten by a player. Players control only entries authored by themselves.
+  old_bio := case when jsonb_typeof(old.data -> 'bioEntries') = 'array'
+    then old.data -> 'bioEntries' else '[]'::jsonb end;
+  new_bio := case when jsonb_typeof(new.data -> 'bioEntries') = 'array'
+    then new.data -> 'bioEntries' else '[]'::jsonb end;
+  select coalesce(display_name, 'Player') into player_display_name
+  from public.profiles where id = auth.uid();
+  player_display_name := coalesce(player_display_name, 'Player');
+
+  if jsonb_array_length(old_bio) > 0 then
+    for bio_index in 0..jsonb_array_length(old_bio) - 1
+    loop
+      bio_entry := old_bio -> bio_index;
+      if coalesce(bio_entry ->> 'authorRole', 'player') = 'dm'
+         or coalesce(bio_entry ->> 'authorId', '') <> auth.uid()::text then
+        protected_bio := protected_bio || jsonb_build_array(bio_entry);
+      end if;
+    end loop;
+  end if;
+
+  if jsonb_array_length(new_bio) > 0 then
+    for bio_index in 0..jsonb_array_length(new_bio) - 1
+    loop
+      bio_entry := new_bio -> bio_index;
+      if coalesce(bio_entry ->> 'authorRole', 'player') = 'player'
+         and coalesce(bio_entry ->> 'authorId', auth.uid()::text) = auth.uid()::text
+         and nullif(trim(coalesce(bio_entry ->> 'text', '')), '') is not null then
+        protected_bio := protected_bio || jsonb_build_array(jsonb_build_object(
+          'id', coalesce(nullif(bio_entry ->> 'id', ''), gen_random_uuid()::text),
+          'text', left(bio_entry ->> 'text', 10000),
+          'authorId', auth.uid()::text,
+          'authorName', player_display_name,
+          'authorRole', 'player',
+          'createdAt', coalesce(nullif(bio_entry ->> 'createdAt', ''), now()::text)
+        ));
+      end if;
+    end loop;
+  end if;
+  new.data := jsonb_set(new.data, '{bioEntries}', protected_bio, true);
+
   -- Expended slots remain live; level labels and maximums remain DM-controlled.
   old_slots := coalesce(old.data -> 'spellSlots', '[]'::jsonb);
   new_slots := coalesce(new.data -> 'spellSlots', '[]'::jsonb);
@@ -137,7 +185,8 @@ begin
   new.data := jsonb_set(new.data, '{spellSlots}', protected_slots, true);
 
   -- Inspiration, current/temp HP, conditions, death saves, check roll modes,
-  -- current weapon charges, expended slots, spells, inventory, and notes remain player-editable.
+  -- current weapon charges, player-authored chronicle entries, expended slots,
+  -- spells, inventory, and notes remain player-editable.
   return new;
 end;
 $$;

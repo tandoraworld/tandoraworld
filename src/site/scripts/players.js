@@ -22,6 +22,12 @@ const elements = {
   welcomeName: $("welcome-name"),
   permissionNote: $("sheet-permission-note"),
   diceModeToggle: $("dice-mode-toggle"),
+  rollHistoryToggle: $("roll-history-toggle"),
+  rollHistoryCount: $("roll-history-count"),
+  rollHistoryPanel: $("roll-history-panel"),
+  rollHistoryClose: $("roll-history-close"),
+  rollHistoryClear: $("roll-history-clear"),
+  rollHistoryList: $("roll-history-list"),
   saveState: $("save-state"),
   saveButton: $("save-button"),
   dmPanel: $("dm-panel"),
@@ -41,6 +47,9 @@ const elements = {
   savingThrowsList: $("saving-throws-list"),
   backgroundOptions: $("background-options"),
   trainingEditors: $("training-editors"),
+  lifeLegendList: $("life-legend-list"),
+  lifeLegendEntry: $("life-legend-entry"),
+  lifeLegendAdd: $("life-legend-add"),
   attacksList: $("attacks-list"),
   attacksEmpty: $("attacks-empty"),
   addAttackButton: $("add-attack-button"),
@@ -57,7 +66,11 @@ const elements = {
   featureNotices: $("feature-notices"),
   characterChoices: $("character-choices"),
   characterChoicesList: $("character-choices-list"),
-  toast: $("toast"),
+  customFeatureCards: $("custom-feature-cards"),
+  customFeatureBuilder: $("custom-feature-builder"),
+  customFeatureEditors: $("custom-feature-editors"),
+  addCustomFeature: $("add-custom-feature"),
+  toastStack: $("toast-stack"),
 };
 
 let supabase;
@@ -69,10 +82,10 @@ let dirty = false;
 let saving = false;
 let editRevision = 0;
 let saveTimer;
-let toastTimer;
 let realtimeChannel;
 let routeRevision = 0;
 let physicalDice = false;
+let rollHistory = [];
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -223,6 +236,7 @@ function defaultSheet(playerName = "") {
     spellSlots: Array.from({ length: 9 }, (_, index) => ({ level: index + 1, used: 0, max: 0 })),
     inventory: [],
     features: [],
+    customFeatures: [],
     choices: {},
     training: {
       background: "",
@@ -233,6 +247,7 @@ function defaultSheet(playerName = "") {
       weapons: [],
       other: [],
     },
+    bioEntries: [],
     notes: "",
     settings: { autoSpellSlots: true },
   };
@@ -292,12 +307,23 @@ function normalizeSheet(data, playerName = "") {
       .map((item) => String(item).trim())
       .filter(Boolean);
   }
+  normalized.bioEntries = Array.isArray(normalized.bioEntries)
+    ? normalized.bioEntries.map((entry) => ({
+      id: String(entry?.id || makeEntryId()),
+      text: String(entry?.text || "").trim(),
+      authorId: String(entry?.authorId || ""),
+      authorName: String(entry?.authorName || (entry?.authorRole === "dm" ? "DM" : "Player")),
+      authorRole: entry?.authorRole === "dm" ? "dm" : "player",
+      createdAt: String(entry?.createdAt || new Date().toISOString()),
+    })).filter((entry) => entry.text)
+    : [];
   const sourceAttacks = Array.isArray(normalized.attacks) ? normalized.attacks : [];
   normalized.attacks = sourceAttacks.map((attack) => {
     if (typeof attack === "string") return {
       name: attack, attackBonus: 0, damage: "", damageType: "", notes: "",
+      attackMode: "custom", attackProficient: false, attackExtraBonus: 0,
       usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
-      gainChargeOnHit: false, chargeActions: [],
+      gainChargeOnHit: false, chargeActions: [], hitEffects: [],
     };
     const maxCharges = Math.max(0, Math.floor(Number(attack?.maxCharges) || 0));
     const chargeActions = Array.isArray(attack?.chargeActions) ? attack.chargeActions.map((action) => ({
@@ -309,9 +335,28 @@ function normalizeSheet(data, playerName = "") {
       arcDamage: String(action?.arcDamage || "").trim(),
       notes: String(action?.notes || "").trim(),
     })) : [];
+    const hitEffects = Array.isArray(attack?.hitEffects) ? attack.hitEffects.map((effect) => {
+      const saveAbility = Object.hasOwn(ABILITY_LABELS, effect?.saveAbility) ? effect.saveAbility : "";
+      const successDamage = ["none", "half", "full"].includes(effect?.successDamage) ? effect.successDamage : "none";
+      return {
+        name: String(effect?.name || "").trim(),
+        saveAbility,
+        saveDc: Math.max(1, Math.floor(Number(effect?.saveDc) || 10)),
+        damage: String(effect?.damage || "").trim(),
+        damageType: String(effect?.damageType || "").trim(),
+        successDamage,
+        failureEffect: String(effect?.failureEffect || "").trim(),
+        successEffect: String(effect?.successEffect || "").trim(),
+        duration: String(effect?.duration || "").trim(),
+        notes: String(effect?.notes || "").trim(),
+      };
+    }) : [];
     return {
       name: String(attack?.name || "").trim(),
       attackBonus: Number(attack?.attackBonus) || 0,
+      attackMode: ["melee", "ranged", "finesse", "spell", "custom"].includes(attack?.attackMode) ? attack.attackMode : "custom",
+      attackProficient: attack?.attackProficient === true,
+      attackExtraBonus: Number(attack?.attackExtraBonus) || 0,
       damage: String(attack?.damage || "").trim(),
       damageType: String(attack?.damageType || attack?.type || "").trim(),
       notes: String(attack?.notes || attack?.range || "").trim(),
@@ -322,6 +367,7 @@ function normalizeSheet(data, playerName = "") {
       rechargeNotes: String(attack?.rechargeNotes || "").trim(),
       gainChargeOnHit: attack?.gainChargeOnHit === true,
       chargeActions,
+      hitEffects,
     };
   });
   const legacySpellNames = normalized.features
@@ -339,6 +385,27 @@ function normalizeSheet(data, playerName = "") {
     .filter((spell) => spell.name)
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   normalized.features = normalized.features.filter((feature) => !/^spell:\s*/i.test(String(feature)));
+  const sourceCustomFeatures = Array.isArray(normalized.customFeatures) ? normalized.customFeatures : [];
+  normalized.customFeatures = sourceCustomFeatures.map((feature) => ({
+    id: String(feature?.id || makeEntryId()),
+    name: String(feature?.name || "Custom Feature").trim(),
+    source: String(feature?.source || "Tandora Homebrew").trim(),
+    level: Math.max(0, Math.floor(Number(feature?.level) || 0)),
+    uses: String(feature?.uses || "").trim(),
+    recharge: String(feature?.recharge || "").trim(),
+    description: String(feature?.description || "").trim(),
+  }));
+  if (!normalized.customFeatures.length && normalized.features.length) {
+    normalized.customFeatures = normalized.features.map((feature) => ({
+      id: makeEntryId(),
+      name: String(feature).trim(),
+      source: "Imported character note",
+      level: 0,
+      uses: "",
+      recharge: "",
+      description: "Imported from the original one-line custom feature list. The DM can add a complete description here.",
+    }));
+  }
   const existingSlots = Array.isArray(normalized.spellSlots) ? normalized.spellSlots : [];
   normalized.spellSlots = Array.from({ length: 9 }, (_, index) => ({
     level: index + 1,
@@ -363,11 +430,83 @@ function showError(element, message) {
   element.hidden = !message;
 }
 
-function notify(message) {
-  clearTimeout(toastTimer);
-  elements.toast.textContent = message;
-  elements.toast.hidden = false;
-  toastTimer = setTimeout(() => { elements.toast.hidden = true; }, 3800);
+function notify(message, { duration = 3800, roll = false } = {}) {
+  const card = document.createElement("div");
+  card.className = `toast${roll ? " toast--roll" : ""}`;
+  card.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = message;
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.textContent = "×";
+  dismiss.setAttribute("aria-label", "Dismiss notification");
+  dismiss.addEventListener("click", () => card.remove());
+  card.append(text, dismiss);
+  elements.toastStack.prepend(card);
+  setTimeout(() => card.remove(), duration);
+}
+
+function rollHistoryKey() {
+  return `tandora-roll-history:${currentUser?.id || "signed-out"}`;
+}
+
+function saveRollHistory() {
+  try {
+    localStorage.setItem(rollHistoryKey(), JSON.stringify(rollHistory));
+  } catch {
+    // History still remains available until this page is closed.
+  }
+}
+
+function renderRollHistory() {
+  elements.rollHistoryCount.textContent = String(rollHistory.length);
+  elements.rollHistoryList.replaceChildren();
+  if (!rollHistory.length) {
+    const empty = document.createElement("p");
+    empty.className = "roll-history-empty";
+    empty.textContent = "No dice rolls recorded yet.";
+    elements.rollHistoryList.append(empty);
+    return;
+  }
+  for (const entry of rollHistory) {
+    const item = document.createElement("article");
+    item.className = "roll-history-item";
+    const meta = document.createElement("div");
+    const mode = document.createElement("span");
+    mode.textContent = entry.mode === "physical" ? "Physical" : "Digital";
+    const time = document.createElement("time");
+    time.dateTime = entry.timestamp;
+    time.textContent = new Date(entry.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    meta.append(mode, time);
+    const message = document.createElement("p");
+    message.textContent = entry.message;
+    item.append(meta, message);
+    elements.rollHistoryList.append(item);
+  }
+}
+
+function loadRollHistory() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(rollHistoryKey()) || "[]");
+    rollHistory = Array.isArray(saved)
+      ? saved.filter((entry) => entry && typeof entry.message === "string" && entry.timestamp).slice(0, 100)
+      : [];
+  } catch {
+    rollHistory = [];
+  }
+  renderRollHistory();
+}
+
+function notifyRoll(message) {
+  rollHistory.unshift({
+    message,
+    timestamp: new Date().toISOString(),
+    mode: physicalDice ? "physical" : "digital",
+  });
+  rollHistory = rollHistory.slice(0, 100);
+  saveRollHistory();
+  renderRollHistory();
+  notify(message, { duration: 10000, roll: true });
 }
 
 function dicePreferenceKey() {
@@ -407,6 +546,11 @@ function friendlyError(error) {
   if (/email not confirmed/i.test(message)) return "Please confirm your email before signing in.";
   if (/failed to fetch/i.test(message)) return "The portal could not reach its secure data service. Check your connection and try again.";
   return message;
+}
+
+function makeEntryId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function getPath(object, path) {
@@ -450,9 +594,12 @@ function isDm() {
 function applyRolePermissions() {
   const dm = isDm();
   elements.sheetForm.dataset.access = dm ? "dm" : "player";
-  for (const control of elements.sheetForm.querySelectorAll("[data-dm-only]")) control.disabled = !dm;
+  for (const control of elements.sheetForm.querySelectorAll("[data-dm-only]")) {
+    control.disabled = !dm || control.dataset.calculationDisabled === "true";
+  }
   elements.permissionNote.textContent = dm ? "Character builder unlocked" : "Build fields locked by the DM";
   elements.permissionNote.dataset.access = dm ? "dm" : "player";
+  elements.customFeatureBuilder.hidden = !dm;
   syncAutomaticSlotControls();
 }
 
@@ -533,11 +680,13 @@ function renderDerivedValues() {
   renderChecks(elements.skillsList, SKILL_DEFINITIONS, sheetState.skills, true);
   renderChecks(elements.savingThrowsList, SAVE_DEFINITIONS, sheetState.savingThrows, false);
   renderTraining();
+  renderLifeLegend();
   renderAttacks();
   renderSpellbook();
   const featureResult = deriveCurrentCharacterFeatures();
   renderCharacterChoices(featureResult);
   renderAutomaticFeatures(featureResult);
+  renderCustomFeatures();
   applyRolePermissions();
 }
 
@@ -637,6 +786,107 @@ function renderAutomaticFeatures(result = deriveCurrentCharacterFeatures()) {
   elements.featureNotices.hidden = result.warnings.length === 0;
 }
 
+function renderCustomFeatures() {
+  const features = sheetState?.customFeatures || [];
+  elements.customFeatureCards.replaceChildren();
+  if (!features.length) {
+    const empty = document.createElement("p");
+    empty.className = "custom-feature-empty";
+    empty.textContent = "No custom or homebrew features have been added yet.";
+    elements.customFeatureCards.append(empty);
+  }
+
+  for (const feature of features) {
+    const card = document.createElement("article");
+    card.className = "custom-feature-card";
+    const header = document.createElement("header");
+    const identity = document.createElement("div");
+    const name = document.createElement("h4");
+    name.textContent = feature.name || "Custom Feature";
+    const source = document.createElement("span");
+    source.textContent = feature.source || "Tandora Homebrew";
+    identity.append(name, source);
+    header.append(identity);
+    if (feature.level > 0) {
+      const level = document.createElement("strong");
+      level.textContent = `Level ${feature.level}`;
+      header.append(level);
+    }
+    const description = document.createElement("p");
+    description.textContent = feature.description || "The DM has not added a description yet.";
+    card.append(header, description);
+    if (feature.uses || feature.recharge) {
+      const meta = document.createElement("div");
+      meta.className = "custom-feature-meta";
+      if (feature.uses) {
+        const uses = document.createElement("span");
+        uses.textContent = `Uses: ${feature.uses}`;
+        meta.append(uses);
+      }
+      if (feature.recharge) {
+        const recharge = document.createElement("span");
+        recharge.textContent = `Recharge: ${feature.recharge}`;
+        meta.append(recharge);
+      }
+      card.append(meta);
+    }
+    elements.customFeatureCards.append(card);
+  }
+
+  elements.customFeatureEditors.replaceChildren();
+  if (!isDm()) return;
+  features.forEach((feature, index) => {
+    const editor = document.createElement("article");
+    editor.className = "custom-feature-editor";
+    const makeField = (labelText, key, placeholder, type = "text") => {
+      const label = document.createElement("label");
+      label.className = `custom-feature-field custom-feature-field--${key}`;
+      label.append(document.createTextNode(labelText));
+      const control = key === "description" ? document.createElement("textarea") : document.createElement("input");
+      if (control instanceof HTMLInputElement) {
+        control.type = type;
+        if (type === "number") {
+          control.min = "0";
+          control.inputMode = "numeric";
+        }
+      } else {
+        control.rows = 4;
+      }
+      control.value = feature[key] ?? "";
+      control.placeholder = placeholder;
+      control.dataset.dmOnly = "";
+      control.addEventListener("input", () => {
+        feature[key] = type === "number" ? Math.max(0, Math.floor(Number(control.value) || 0)) : control.value;
+        markDirty();
+      });
+      control.addEventListener("change", renderCustomFeatures);
+      label.append(control);
+      return label;
+    };
+    editor.append(
+      makeField("Feature name", "name", "Gift of the Ember Road"),
+      makeField("Source / category", "source", "Tandora Homebrew"),
+      makeField("Unlock level", "level", "5", "number"),
+      makeField("Uses", "uses", "Proficiency bonus per long rest"),
+      makeField("Recharge", "recharge", "Long rest"),
+      makeField("Complete description", "description", "Describe exactly what the feature does, its action type, range, targets, rolls, and limits."),
+    );
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "custom-feature-remove";
+    remove.dataset.dmOnly = "";
+    remove.textContent = "Remove feature";
+    remove.addEventListener("click", () => {
+      sheetState.customFeatures.splice(index, 1);
+      renderCustomFeatures();
+      markDirty();
+      notify(`${feature.name || "Custom feature"} removed.`);
+    });
+    editor.append(remove);
+    elements.customFeatureEditors.append(editor);
+  });
+}
+
 function abilityModifier(ability) {
   const score = Number(sheetState?.abilities?.[ability]) || 10;
   return Math.floor((score - 10) / 2);
@@ -658,7 +908,7 @@ function rollCheck(label, modifier, mode) {
       : mode === "disadvantage"
         ? "roll 2d20 and keep the lower die"
         : "roll 1d20";
-    notify(`${label}: ${dice}, then ${modifier >= 0 ? "add" : "subtract"} ${Math.abs(modifier)}.`);
+    notifyRoll(`${label}: ${dice}, then ${modifier >= 0 ? "add" : "subtract"} ${Math.abs(modifier)}.`);
     return;
   }
   const first = 1 + Math.floor(Math.random() * 20);
@@ -667,7 +917,7 @@ function rollCheck(label, modifier, mode) {
   const total = die + modifier;
   const diceText = second == null ? String(first) : `[${first}, ${second}] → ${die}`;
   const modeText = mode === "advantage" ? " with advantage" : mode === "disadvantage" ? " with disadvantage" : "";
-  notify(`${label}${modeText}: ${diceText} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total}.`);
+  notifyRoll(`${label}${modeText}: ${diceText} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total}.`);
 }
 
 function renderChecks(container, definitions, stateMap, allowExpertise) {
@@ -836,6 +1086,74 @@ function renderTraining() {
   }
 }
 
+function renderLifeLegend() {
+  elements.lifeLegendList.replaceChildren();
+  const entries = [...(sheetState?.bioEntries || [])].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "life-legend-empty";
+    empty.textContent = "The chronicle is waiting for its first entry.";
+    elements.lifeLegendList.append(empty);
+    return;
+  }
+
+  for (const entry of entries) {
+    const item = document.createElement("article");
+    item.className = `life-legend-item life-legend-item--${entry.authorRole}`;
+    const header = document.createElement("header");
+    const identity = document.createElement("div");
+    const badge = document.createElement("span");
+    badge.textContent = entry.authorRole === "dm" ? "Chronicler’s Note" : "In Their Own Words";
+    const author = document.createElement("small");
+    const created = new Date(entry.createdAt);
+    const date = Number.isNaN(created.getTime()) ? "" : ` · ${created.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}`;
+    author.textContent = `${entry.authorName || (entry.authorRole === "dm" ? "DM" : "Player")}${date}`;
+    identity.append(badge, author);
+    header.append(identity);
+
+    const canDelete = isDm() || (entry.authorRole !== "dm" && entry.authorId === currentUser?.id);
+    if (canDelete) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", "Remove chronicle entry");
+      remove.addEventListener("click", () => {
+        sheetState.bioEntries = sheetState.bioEntries.filter((candidate) => candidate.id !== entry.id);
+        renderLifeLegend();
+        markDirty();
+        notify("Chronicle entry removed.");
+      });
+      header.append(remove);
+    }
+
+    const text = document.createElement("p");
+    text.textContent = entry.text;
+    item.append(header, text);
+    elements.lifeLegendList.append(item);
+  }
+}
+
+function addLifeLegendEntry() {
+  const text = elements.lifeLegendEntry.value.trim();
+  if (!text) {
+    notify("Write something for the chronicle first.");
+    elements.lifeLegendEntry.focus();
+    return;
+  }
+  sheetState.bioEntries.push({
+    id: makeEntryId(),
+    text,
+    authorId: currentUser.id,
+    authorName: currentProfile.display_name,
+    authorRole: isDm() ? "dm" : "player",
+    createdAt: new Date().toISOString(),
+  });
+  elements.lifeLegendEntry.value = "";
+  renderLifeLegend();
+  markDirty();
+  notify(isDm() ? "Chronicler’s note added." : "Your words were added to the chronicle.");
+}
+
 function createAttackField(labelText, value, placeholder, index, key, type = "text") {
   const label = document.createElement("label");
   label.className = `attack-field attack-field--${key}`;
@@ -854,6 +1172,64 @@ function createAttackField(labelText, value, placeholder, index, key, type = "te
   input.addEventListener("input", () => {
     if (!isDm()) return;
     sheetState.attacks[index][key] = type === "number" ? Number(input.value) || 0 : input.value;
+    markDirty();
+  });
+  label.append(caption, input);
+  return label;
+}
+
+function spellcastingAbility() {
+  const className = String(sheetState?.identity?.className || "").toLowerCase();
+  if (/artificer|wizard|fighter|rogue/.test(className)) return "intelligence";
+  if (/cleric|druid|ranger|monk/.test(className)) return "wisdom";
+  if (/bard|paladin|sorcerer|warlock/.test(className)) return "charisma";
+  return "intelligence";
+}
+
+function calculatedAttackBonus(attack) {
+  if (attack.attackMode === "custom") return Number(attack.attackBonus) || 0;
+  const strength = abilityModifier("strength");
+  const dexterity = abilityModifier("dexterity");
+  const ability = attack.attackMode === "melee"
+    ? strength
+    : attack.attackMode === "ranged"
+      ? dexterity
+      : attack.attackMode === "finesse"
+        ? Math.max(strength, dexterity)
+        : abilityModifier(spellcastingAbility());
+  const proficiency = attack.attackProficient ? Number(sheetState?.vitals?.proficiencyBonus) || 0 : 0;
+  return ability + proficiency + (Number(attack.attackExtraBonus) || 0);
+}
+
+function attackBonusFormula(attack) {
+  if (attack.attackMode === "custom") return "Manual total";
+  const labels = {
+    melee: "STR", ranged: "DEX", finesse: "Best of STR/DEX",
+    spell: ABILITY_LABELS[spellcastingAbility()],
+  };
+  const parts = [labels[attack.attackMode]];
+  if (attack.attackProficient) parts.push(`PB +${Number(sheetState?.vitals?.proficiencyBonus) || 0}`);
+  if (Number(attack.attackExtraBonus)) parts.push(`extra ${signedNumber(Number(attack.attackExtraBonus))}`);
+  return parts.join(" · ");
+}
+
+function createAttackBonusField(attack, index) {
+  const label = document.createElement("label");
+  label.className = "attack-field attack-field--attackBonus";
+  const caption = document.createElement("span");
+  caption.textContent = "Attack bonus";
+  const input = document.createElement("input");
+  input.type = "number";
+  input.inputMode = "numeric";
+  input.value = calculatedAttackBonus(attack);
+  input.readOnly = attack.attackMode !== "custom";
+  input.dataset.attackIndex = String(index);
+  input.dataset.attackKey = "attackBonus";
+  input.dataset.dmOnly = "";
+  input.disabled = !isDm();
+  input.addEventListener("input", () => {
+    if (!isDm() || attack.attackMode !== "custom") return;
+    attack.attackBonus = Number(input.value) || 0;
     markDirty();
   });
   label.append(caption, input);
@@ -906,7 +1282,7 @@ function releaseChargeAction(attack, action) {
     const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
     renderAttacks();
     markDirty();
-    notify(`${action.name || "Charge release"}: ${instructions.join("; ")}. ${remaining}.`);
+    notifyRoll(`${action.name || "Charge release"}: ${instructions.join("; ")}. ${remaining}.`);
     return;
   }
 
@@ -924,7 +1300,40 @@ function releaseChargeAction(attack, action) {
   const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
   renderAttacks();
   markDirty();
-  notify(`${action.name || "Charge release"}: ${results.join("; ")}. ${remaining}.`);
+  notifyRoll(`${action.name || "Charge release"}: ${results.join("; ")}. ${remaining}.`);
+}
+
+function resolveHitEffect(attack, effect, outcome = "failure") {
+  const hasSave = Boolean(effect.saveAbility);
+  const succeeded = hasSave && outcome === "success";
+  const damageMode = succeeded ? effect.successDamage : "full";
+  const parts = [];
+
+  if (damageMode !== "none" && effect.damage) {
+    if (!parseDamageExpression(effect.damage)) {
+      notify("The DM needs to enter secondary damage in dice format, such as 1d4.");
+      return;
+    }
+    const damageType = effect.damageType ? ` ${effect.damageType.toLowerCase()}` : "";
+    if (physicalDice) {
+      parts.push(`roll ${effect.damage}${damageType} damage${damageMode === "half" ? " and halve the result" : ""}`);
+    } else {
+      const damage = rollDamage(effect.damage);
+      const total = damageMode === "half" ? Math.floor(damage.total / 2) : damage.total;
+      const halfText = damageMode === "half" ? ` → half = ${total}` : "";
+      parts.push(`${formatDamageRoll(damage)}${halfText}${damageType} damage`);
+    }
+  }
+
+  const appliedEffect = succeeded ? effect.successEffect : effect.failureEffect;
+  if (appliedEffect) parts.push(`${appliedEffect}${effect.duration ? ` (${effect.duration})` : ""}`);
+  if (effect.notes) parts.push(effect.notes);
+  if (!parts.length) parts.push(succeeded ? "no additional effect" : "effect resolved");
+
+  const outcomeLabel = hasSave
+    ? `${ABILITY_LABELS[effect.saveAbility]} save ${succeeded ? "succeeds" : "fails"}`
+    : "On-hit effect";
+  notifyRoll(`${attack.name || "Attack"} — ${effect.name || "additional effect"}: ${outcomeLabel}; ${parts.join("; ")}.`);
 }
 
 function renderAttacks() {
@@ -933,19 +1342,84 @@ function renderAttacks() {
   elements.attacksEmpty.hidden = attacks.length > 0;
 
   attacks.forEach((attack, index) => {
+    if (attack.attackMode !== "custom") attack.attackBonus = calculatedAttackBonus(attack);
     const row = document.createElement("article");
     row.className = "attack-row";
     const fields = document.createElement("div");
     fields.className = "attack-fields";
     fields.append(
       createAttackField("Weapon / attack", attack.name, "Battleaxe", index, "name"),
-      createAttackField("Attack bonus", attack.attackBonus, "+5", index, "attackBonus", "number"),
+      createAttackBonusField(attack, index),
       createAttackField("Damage", attack.damage, "1d8 + 3", index, "damage"),
       createAttackField("Type", attack.damageType, "Slashing", index, "damageType"),
       createAttackField("Range / notes", attack.notes, "5 ft · versatile", index, "notes"),
     );
 
     if (isDm()) {
+      const calculation = document.createElement("div");
+      calculation.className = "attack-calculation";
+      const modeLabel = document.createElement("label");
+      modeLabel.append(document.createTextNode("Attack calculation"));
+      const mode = document.createElement("select");
+      mode.dataset.dmOnly = "";
+      for (const [value, label] of [
+        ["melee", "Melee · Strength"], ["ranged", "Ranged · Dexterity"],
+        ["finesse", "Finesse · Best STR/DEX"], ["spell", "Class spell attack"],
+        ["custom", "Custom / manual total"],
+      ]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        mode.append(option);
+      }
+      mode.value = attack.attackMode;
+      mode.addEventListener("change", () => {
+        const previous = calculatedAttackBonus(attack);
+        attack.attackMode = mode.value;
+        if (attack.attackMode === "custom") attack.attackBonus = previous;
+        renderAttacks();
+        markDirty();
+      });
+      modeLabel.append(mode);
+
+      const proficientLabel = document.createElement("label");
+      proficientLabel.className = "attack-proficiency-toggle";
+      const proficient = document.createElement("input");
+      proficient.type = "checkbox";
+      proficient.checked = attack.attackProficient;
+      proficient.dataset.dmOnly = "";
+      proficient.dataset.calculationDisabled = String(attack.attackMode === "custom");
+      proficient.disabled = attack.attackMode === "custom";
+      const proficientText = document.createElement("span");
+      proficientText.textContent = "Add proficiency bonus";
+      proficientLabel.append(proficient, proficientText);
+      proficient.addEventListener("change", () => {
+        attack.attackProficient = proficient.checked;
+        renderAttacks();
+        markDirty();
+      });
+
+      const extraLabel = document.createElement("label");
+      extraLabel.append(document.createTextNode("Extra DM bonus"));
+      const extra = document.createElement("input");
+      extra.type = "number";
+      extra.inputMode = "numeric";
+      extra.value = attack.attackExtraBonus;
+      extra.dataset.dmOnly = "";
+      extra.dataset.calculationDisabled = String(attack.attackMode === "custom");
+      extra.disabled = attack.attackMode === "custom";
+      extra.addEventListener("change", () => {
+        attack.attackExtraBonus = Number(extra.value) || 0;
+        renderAttacks();
+        markDirty();
+      });
+      extraLabel.append(extra);
+
+      const formula = document.createElement("output");
+      formula.textContent = `${attackBonusFormula(attack)} = ${signedNumber(calculatedAttackBonus(attack))}`;
+      calculation.append(modeLabel, proficientLabel, extraLabel, formula);
+      fields.append(calculation);
+
       const chargeBuilder = document.createElement("div");
       chargeBuilder.className = "attack-charge-builder";
       const toggle = document.createElement("label");
@@ -1120,6 +1594,118 @@ function renderAttacks() {
       }
 
       fields.append(chargeBuilder);
+
+      const effectBuilder = document.createElement("details");
+      effectBuilder.className = "hit-effect-builder";
+      effectBuilder.open = attack.hitEffects.length > 0;
+      const effectSummary = document.createElement("summary");
+      effectSummary.textContent = `Optional on-hit effects${attack.hitEffects.length ? ` (${attack.hitEffects.length})` : ""}`;
+      effectBuilder.append(effectSummary);
+      const effectContent = document.createElement("div");
+      effectContent.className = "hit-effect-builder-content";
+      const effectHeading = document.createElement("div");
+      effectHeading.className = "hit-effect-builder-heading";
+      const effectHelp = document.createElement("p");
+      effectHelp.textContent = "Add secondary damage, a target save, conditions, or other consequences of a hit.";
+      const addEffect = document.createElement("button");
+      addEffect.type = "button";
+      addEffect.className = "button button--secondary";
+      addEffect.dataset.dmOnly = "";
+      addEffect.textContent = "Add on-hit effect";
+      addEffect.addEventListener("click", () => {
+        attack.hitEffects.push({
+          name: "On-hit effect", saveAbility: "", saveDc: 10, damage: "", damageType: "",
+          successDamage: "none", failureEffect: "", successEffect: "", duration: "", notes: "",
+        });
+        renderAttacks();
+        markDirty();
+        const effectIndex = attack.hitEffects.length - 1;
+        elements.attacksList.querySelector(`[data-effect-attack-index="${index}"][data-effect-index="${effectIndex}"][data-effect-key="name"]`)?.focus();
+      });
+      effectHeading.append(effectHelp, addEffect);
+      effectContent.append(effectHeading);
+
+      const effectEditors = document.createElement("div");
+      effectEditors.className = "hit-effect-editors";
+      attack.hitEffects.forEach((effect, effectIndex) => {
+        const editor = document.createElement("article");
+        editor.className = "hit-effect-editor";
+        const makeEffectInput = (labelText, key, placeholder, type = "text", minimum = "") => {
+          const label = document.createElement("label");
+          label.className = `hit-effect-field hit-effect-field--${key}`;
+          label.append(document.createTextNode(labelText));
+          const input = document.createElement("input");
+          input.type = type;
+          input.value = effect[key] ?? "";
+          input.placeholder = placeholder;
+          input.dataset.dmOnly = "";
+          input.dataset.effectAttackIndex = String(index);
+          input.dataset.effectIndex = String(effectIndex);
+          input.dataset.effectKey = key;
+          if (type === "number") {
+            input.min = minimum;
+            input.inputMode = "numeric";
+          }
+          input.addEventListener("input", () => {
+            effect[key] = type === "number" ? Math.max(Number(minimum) || 0, Math.floor(Number(input.value) || 0)) : input.value;
+            markDirty();
+          });
+          input.addEventListener("change", renderAttacks);
+          label.append(input);
+          return label;
+        };
+        const makeEffectSelect = (labelText, key, options, disabled = false) => {
+          const label = document.createElement("label");
+          label.className = `hit-effect-field hit-effect-field--${key}`;
+          label.append(document.createTextNode(labelText));
+          const select = document.createElement("select");
+          select.dataset.dmOnly = "";
+          select.dataset.calculationDisabled = String(disabled);
+          select.disabled = disabled;
+          for (const [value, optionLabel] of options) {
+            const option = document.createElement("option");
+            option.value = value;
+            option.textContent = optionLabel;
+            select.append(option);
+          }
+          select.value = effect[key];
+          select.addEventListener("change", () => {
+            effect[key] = select.value;
+            renderAttacks();
+            markDirty();
+          });
+          label.append(select);
+          return label;
+        };
+        editor.append(
+          makeEffectInput("Effect name", "name", "Poisoning strike"),
+          makeEffectSelect("Target saving throw", "saveAbility", [["", "No save"], ...Object.entries(ABILITY_LABELS).map(([key, label]) => [key, `${label} save`])]),
+          makeEffectInput("Save DC", "saveDc", "13", "number", "1"),
+          makeEffectInput("Secondary damage", "damage", "1d4"),
+          makeEffectInput("Damage type", "damageType", "Poison"),
+          makeEffectSelect("On successful save", "successDamage", [["none", "No secondary damage"], ["half", "Half secondary damage"], ["full", "Full secondary damage"]], !effect.saveAbility),
+          makeEffectInput("On failed save / application", "failureEffect", "Poisoned"),
+          makeEffectInput("On successful save", "successEffect", "Target resists the poison"),
+          makeEffectInput("Duration", "duration", "Until the end of its next turn"),
+          makeEffectInput("Additional notes", "notes", "Repeat the save at the end of each turn"),
+        );
+        const removeEffect = document.createElement("button");
+        removeEffect.type = "button";
+        removeEffect.className = "hit-effect-remove";
+        removeEffect.dataset.dmOnly = "";
+        removeEffect.textContent = "×";
+        removeEffect.setAttribute("aria-label", `Remove ${effect.name || "on-hit effect"}`);
+        removeEffect.addEventListener("click", () => {
+          attack.hitEffects.splice(effectIndex, 1);
+          renderAttacks();
+          markDirty();
+        });
+        editor.append(removeEffect);
+        effectEditors.append(editor);
+      });
+      effectContent.append(effectEditors);
+      effectBuilder.append(effectContent);
+      fields.append(effectBuilder);
     }
 
     let chargePanel;
@@ -1223,6 +1809,81 @@ function renderAttacks() {
       }
     }
 
+    let hitEffectList;
+    if (attack.hitEffects.length) {
+      hitEffectList = document.createElement("section");
+      hitEffectList.className = "hit-effect-list";
+      const effectHeading = document.createElement("h4");
+      effectHeading.textContent = "On-hit effects";
+      hitEffectList.append(effectHeading);
+      for (const effect of attack.hitEffects) {
+        const card = document.createElement("article");
+        card.className = "hit-effect-card";
+        const identity = document.createElement("div");
+        identity.className = "hit-effect-identity";
+        const name = document.createElement("strong");
+        name.textContent = effect.name || "Additional effect";
+        const requirement = document.createElement("span");
+        requirement.textContent = effect.saveAbility
+          ? `DC ${effect.saveDc} ${ABILITY_LABELS[effect.saveAbility]} save`
+          : "No saving throw";
+        identity.append(name, requirement);
+
+        const outcomes = document.createElement("div");
+        outcomes.className = "hit-effect-outcomes";
+        if (effect.damage) {
+          const secondary = document.createElement("span");
+          secondary.textContent = `Secondary: ${effect.damage}${effect.damageType ? ` ${effect.damageType}` : ""}`;
+          outcomes.append(secondary);
+        }
+        const failure = document.createElement("p");
+        const failureParts = [effect.failureEffect, effect.duration].filter(Boolean).join(" · ");
+        failure.textContent = `Failure${failureParts ? `: ${failureParts}` : ": full secondary effect"}`;
+        outcomes.append(failure);
+        if (effect.saveAbility) {
+          const success = document.createElement("p");
+          const successDamage = effect.successDamage === "half"
+            ? "half secondary damage"
+            : effect.successDamage === "full"
+              ? "full secondary damage"
+              : "no secondary damage";
+          success.textContent = `Success: ${[successDamage, effect.successEffect].filter(Boolean).join(" · ")}`;
+          outcomes.append(success);
+        }
+        if (effect.notes) {
+          const notes = document.createElement("small");
+          notes.textContent = effect.notes;
+          outcomes.append(notes);
+        }
+
+        const effectActions = document.createElement("div");
+        effectActions.className = "hit-effect-actions";
+        if (effect.saveAbility) {
+          const failed = document.createElement("button");
+          failed.type = "button";
+          failed.className = "button button--save-failed";
+          failed.textContent = "Failed save";
+          failed.addEventListener("click", () => resolveHitEffect(attack, effect, "failure"));
+          const passed = document.createElement("button");
+          passed.type = "button";
+          passed.className = "button button--save-passed";
+          passed.textContent = "Passed save";
+          passed.addEventListener("click", () => resolveHitEffect(attack, effect, "success"));
+          effectActions.append(failed, passed);
+        } else {
+          const apply = document.createElement("button");
+          apply.type = "button";
+          apply.className = "button button--apply-effect";
+          apply.textContent = "Apply effect";
+          apply.addEventListener("click", () => resolveHitEffect(attack, effect, "failure"));
+          effectActions.append(apply);
+        }
+
+        card.append(identity, outcomes, effectActions);
+        hitEffectList.append(card);
+      }
+    }
+
     const actions = document.createElement("div");
     actions.className = "attack-actions";
     const attackButton = document.createElement("button");
@@ -1230,15 +1891,15 @@ function renderAttacks() {
     attackButton.className = "button button--attack-roll";
     attackButton.textContent = "Attack";
     attackButton.addEventListener("click", () => {
-      const bonus = Number(attack.attackBonus) || 0;
+      const bonus = calculatedAttackBonus(attack);
       if (physicalDice) {
-        notify(`${attack.name || "Attack"}: roll 1d20, then ${bonus >= 0 ? "add" : "subtract"} ${Math.abs(bonus)}.`);
+        notifyRoll(`${attack.name || "Attack"}: roll 1d20, then ${bonus >= 0 ? "add" : "subtract"} ${Math.abs(bonus)}.`);
         return;
       }
       const natural = 1 + Math.floor(Math.random() * 20);
       const total = natural + bonus;
       const result = natural === 20 ? " · natural 20!" : natural === 1 ? " · natural 1" : "";
-      notify(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total}${result}`);
+      notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total}${result}`);
     });
 
     const confirmHitButton = document.createElement("button");
@@ -1269,7 +1930,7 @@ function renderAttacks() {
           return;
         }
         const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
-        notify(`${attack.name || "Attack"} damage: roll ${attack.damage}${type}.`);
+        notifyRoll(`${attack.name || "Attack"} damage: roll ${attack.damage}${type}.`);
         return;
       }
       const result = rollDamage(attack.damage);
@@ -1279,7 +1940,7 @@ function renderAttacks() {
       }
       const modifier = result.modifier ? ` ${result.modifier > 0 ? "+" : "−"} ${Math.abs(result.modifier)}` : "";
       const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
-      notify(`${attack.name || "Attack"} damage: [${result.dice.join(", ")}]${modifier} = ${result.total}${type}.`);
+      notifyRoll(`${attack.name || "Attack"} damage: [${result.dice.join(", ")}]${modifier} = ${result.total}${type}.`);
     });
 
     const removeButton = document.createElement("button");
@@ -1302,6 +1963,7 @@ function renderAttacks() {
     row.append(fields);
     if (chargePanel) row.append(chargePanel);
     if (chargeReleaseList) row.append(chargeReleaseList);
+    if (hitEffectList) row.append(hitEffectList);
     row.append(actions);
     elements.attacksList.append(row);
   });
@@ -1311,8 +1973,9 @@ function addAttack() {
   if (!isDm()) return;
   sheetState.attacks.push({
     name: "", attackBonus: 0, damage: "", damageType: "", notes: "",
+    attackMode: "melee", attackProficient: true, attackExtraBonus: 0,
     usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
-    gainChargeOnHit: false, chargeActions: [],
+    gainChargeOnHit: false, chargeActions: [], hitEffects: [],
   });
   renderAttacks();
   markDirty();
@@ -1614,6 +2277,7 @@ async function fetchPortalData() {
 
   currentProfile = profile;
   loadDicePreference();
+  loadRollHistory();
   elements.welcomeName.textContent = profile.display_name;
   elements.roleBadge.textContent = profile.role === "dm" ? "DM / Admin" : "Player";
   elements.dmPanel.hidden = profile.role !== "dm";
@@ -1657,6 +2321,8 @@ async function handleSession(session, event = "") {
     routeRevision += 1;
     currentUser = null;
     currentProfile = null;
+    rollHistory = [];
+    elements.rollHistoryPanel.hidden = true;
     rosterProfiles = [];
     rosterSheets = [];
     unsubscribeRealtime();
@@ -1736,7 +2402,35 @@ elements.diceModeToggle.addEventListener("click", () => {
     ? "Physical dice mode on — roll buttons now show dice instructions."
     : "Digital dice mode on — roll buttons now generate results.");
 });
+elements.rollHistoryToggle.addEventListener("click", () => {
+  elements.rollHistoryPanel.hidden = !elements.rollHistoryPanel.hidden;
+});
+elements.rollHistoryClose.addEventListener("click", () => {
+  elements.rollHistoryPanel.hidden = true;
+});
+elements.rollHistoryClear.addEventListener("click", () => {
+  if (rollHistory.length && !window.confirm("Clear this browser's dice roll history?")) return;
+  rollHistory = [];
+  saveRollHistory();
+  renderRollHistory();
+  notify("Dice roll history cleared.");
+});
 elements.addAttackButton.addEventListener("click", addAttack);
+elements.lifeLegendAdd.addEventListener("click", addLifeLegendEntry);
+elements.lifeLegendEntry.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") addLifeLegendEntry();
+});
+elements.addCustomFeature.addEventListener("click", () => {
+  if (!isDm()) return;
+  sheetState.customFeatures.push({
+    id: makeEntryId(), name: "New Custom Feature", source: "Tandora Homebrew", level: 0,
+    uses: "", recharge: "", description: "",
+  });
+  renderCustomFeatures();
+  applyRolePermissions();
+  markDirty();
+  elements.customFeatureEditors.querySelector(".custom-feature-editor:last-child input")?.focus();
+});
 elements.addSpellButton.addEventListener("click", addSpell);
 elements.newSpellName.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;

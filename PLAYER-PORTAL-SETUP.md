@@ -7,9 +7,12 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 1. Create a project at Supabase.
 2. Open **SQL Editor**, paste the contents of `supabase/player-portal.sql`, and run it once.
 3. Paste the contents of `supabase/lock-character-build-fields.sql` into a new SQL query and run it once. This installs the server-side DM lock.
-4. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
+4. Paste `supabase/character-sheet-snapshots.sql` into another query and run it once. This adds persistent named saves and version history.
+5. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
 
-For an existing Tandora portal, run only `supabase/lock-character-build-fields.sql` for this upgrade. It is rerunnable and does not erase character data.
+For an existing Tandora portal, run `supabase/lock-character-build-fields.sql` and `supabase/character-sheet-snapshots.sql` for this upgrade. Both are rerunnable and do not erase character data.
+
+To recover Creaigh's original spellbook, run `supabase/restore-creaigh-original-spellbook.sql` after the snapshot schema. It creates a protected **Original Obsidian spellbook** baseline, saves the current full sheet first, and adds only missing original spells. It does not remove newer spells or alter HP, weapons, notes, features, or any other field.
 
 ## 2. Create private accounts
 
@@ -43,6 +46,18 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 - **Signed-out visitor:** cannot read profiles or character data.
 
 Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
+
+## Sheet saves and recovery
+
+**Sheet saves** in the dashboard stores persistent versions in Supabase. A player or DM can:
+
+- create any number of named full-sheet saves;
+- use **Update this save** to overwrite a chosen save with the sheet's current state;
+- use **Recover missing spells** to merge only spells absent from the current spellbook;
+- use **Restore full sheet** to make a saved version current; and
+- delete their own saves, while the DM may manage every non-protected save.
+
+The portal automatically creates a full **Safety save** immediately before every spell recovery or full restore. Original baselines are protected from editing and deletion. Player restores remain subject to the database's DM locks, so a player cannot use an old save to change level, ability scores, proficiencies, attack definitions, or other DM-controlled build data.
 
 Permanent character-building fields are DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attack definitions, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, automatic-slot settings, and spell-slot maximums. Players retain live control of current/temp HP, Inspiration, conditions, death saves, Normal/ADV/DIS settings, rolls, current charges on charge-enabled weapons, expended spell slots, spells, inventory, notes, and their own Life & Legend entries.
 

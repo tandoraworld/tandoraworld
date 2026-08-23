@@ -72,6 +72,7 @@ eleventyExcludeFromCollections: true
     <div class="save-cluster">
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
       <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
+      <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
       <span id="save-state" class="save-state" role="status">All changes saved</span>
       <button id="save-button" class="button button--secondary" type="button">Save now</button>
     </div>
@@ -311,6 +312,25 @@ eleventyExcludeFromCollections: true
       <small>Newest rolls appear first · saved in this browser</small>
       <button id="roll-history-clear" class="text-button" type="button">Clear history</button>
     </div>
+  </aside>
+
+  <aside id="version-history-panel" class="version-history-panel glass-card" aria-label="Character sheet saves" hidden>
+    <header>
+      <div><p class="eyebrow">Safekeeping</p><h2>Sheet saves</h2></div>
+      <button id="version-history-close" class="version-history-close" type="button" aria-label="Close sheet saves">×</button>
+    </header>
+    <div class="snapshot-create">
+      <label for="snapshot-label">Name this save</label>
+      <div>
+        <input id="snapshot-label" maxlength="80" placeholder="Before the Ember Vault" autocomplete="off">
+        <button id="snapshot-create" class="button button--secondary" type="button">Save current version</button>
+      </div>
+      <small>Named saves are stored securely with the character. A safety save is also created before every restore.</small>
+    </div>
+    <div id="version-history-list" class="version-history-list"></div>
+    <footer>
+      <small>Recover missing spells merges only absent spells. Full restore replaces the current sheet, subject to DM build locks.</small>
+    </footer>
   </aside>
 </section>
 

@@ -28,6 +28,13 @@ const elements = {
   rollHistoryClose: $("roll-history-close"),
   rollHistoryClear: $("roll-history-clear"),
   rollHistoryList: $("roll-history-list"),
+  versionHistoryToggle: $("version-history-toggle"),
+  versionHistoryCount: $("version-history-count"),
+  versionHistoryPanel: $("version-history-panel"),
+  versionHistoryClose: $("version-history-close"),
+  versionHistoryList: $("version-history-list"),
+  snapshotLabel: $("snapshot-label"),
+  snapshotCreate: $("snapshot-create"),
   saveState: $("save-state"),
   saveButton: $("save-button"),
   dmPanel: $("dm-panel"),
@@ -86,6 +93,8 @@ let realtimeChannel;
 let routeRevision = 0;
 let physicalDice = false;
 let rollHistory = [];
+let sheetSnapshots = [];
+let snapshotLoadError = "";
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -497,6 +506,221 @@ function loadRollHistory() {
   renderRollHistory();
 }
 
+function snapshotTimestamp(snapshot) {
+  const date = new Date(snapshot.updated_at || snapshot.created_at);
+  return Number.isNaN(date.getTime())
+    ? "Saved version"
+    : date.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function renderSheetSnapshots() {
+  elements.versionHistoryCount.textContent = String(sheetSnapshots.length);
+  elements.versionHistoryList.replaceChildren();
+
+  if (snapshotLoadError) {
+    const error = document.createElement("p");
+    error.className = "snapshot-empty snapshot-empty--error";
+    error.textContent = snapshotLoadError;
+    elements.versionHistoryList.append(error);
+    return;
+  }
+
+  if (!sheetSnapshots.length) {
+    const empty = document.createElement("p");
+    empty.className = "snapshot-empty";
+    empty.textContent = activeRecord
+      ? "No saved versions yet. Name the current sheet above to create the first one."
+      : "Select a character sheet to see its saved versions.";
+    elements.versionHistoryList.append(empty);
+    return;
+  }
+
+  for (const snapshot of sheetSnapshots) {
+    const item = document.createElement("article");
+    item.className = `snapshot-item snapshot-item--${snapshot.snapshot_kind}`;
+    const header = document.createElement("header");
+    const identity = document.createElement("div");
+    const label = document.createElement("h3");
+    label.textContent = snapshot.label;
+    const meta = document.createElement("small");
+    const kind = snapshot.snapshot_kind === "original"
+      ? "Protected baseline"
+      : snapshot.snapshot_kind === "system"
+        ? "Safety save"
+        : "Named save";
+    meta.textContent = `${kind} · ${snapshotTimestamp(snapshot)} · ${snapshot.created_by_name || "Tandora Portal"}`;
+    identity.append(label, meta);
+    if (snapshot.snapshot_scope === "spellbook") {
+      const scope = document.createElement("span");
+      scope.className = "snapshot-scope";
+      scope.textContent = "Spellbook";
+      header.append(identity, scope);
+    } else {
+      header.append(identity);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "snapshot-actions";
+    const snapshotSpells = Array.isArray(snapshot.data?.spells) ? snapshot.data.spells : [];
+    if (snapshotSpells.length) {
+      const recoverSpells = document.createElement("button");
+      recoverSpells.type = "button";
+      recoverSpells.className = "button snapshot-recover";
+      recoverSpells.textContent = "Recover missing spells";
+      recoverSpells.addEventListener("click", () => recoverSnapshotSpells(snapshot));
+      actions.append(recoverSpells);
+    }
+
+    if (snapshot.snapshot_scope === "full") {
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "button snapshot-restore";
+      restore.textContent = "Restore full sheet";
+      restore.addEventListener("click", () => restoreFullSnapshot(snapshot));
+      actions.append(restore);
+    }
+
+    const canManage = snapshot.snapshot_kind !== "original"
+      && (isDm() || snapshot.created_by === currentUser?.id);
+    if (canManage) {
+      const overwrite = document.createElement("button");
+      overwrite.type = "button";
+      overwrite.className = "text-button snapshot-overwrite";
+      overwrite.textContent = "Update this save";
+      overwrite.addEventListener("click", () => overwriteSnapshot(snapshot));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "text-button snapshot-delete";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", () => deleteSnapshot(snapshot));
+      actions.append(overwrite, remove);
+    }
+
+    item.append(header, actions);
+    elements.versionHistoryList.append(item);
+  }
+}
+
+async function loadSheetSnapshots(sheetId = activeRecord?.id) {
+  sheetSnapshots = [];
+  snapshotLoadError = "";
+  renderSheetSnapshots();
+  if (!sheetId || !supabase) return;
+  const { data, error } = await supabase
+    .from("character_sheet_snapshots")
+    .select("id, sheet_id, label, data, snapshot_kind, snapshot_scope, created_by, created_by_name, created_at, updated_at")
+    .eq("sheet_id", sheetId)
+    .order("created_at", { ascending: false });
+  if (activeRecord?.id !== sheetId) return;
+  if (error) {
+    snapshotLoadError = /character_sheet_snapshots|schema cache|does not exist/i.test(error.message || "")
+      ? "Sheet saves need the Supabase snapshot upgrade before they can be used."
+      : friendlyError(error);
+    renderSheetSnapshots();
+    return;
+  }
+  sheetSnapshots = data || [];
+  renderSheetSnapshots();
+}
+
+async function createSheetSnapshot(label, { kind = "manual", quiet = false } = {}) {
+  if (!activeRecord || !sheetState) return null;
+  const cleanLabel = String(label || "").trim().slice(0, 80)
+    || `Manual save · ${new Date().toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  const { data, error } = await supabase
+    .from("character_sheet_snapshots")
+    .insert({
+      sheet_id: activeRecord.id,
+      label: cleanLabel,
+      data: structuredClone(sheetState),
+      snapshot_kind: kind,
+      snapshot_scope: "full",
+      created_by: currentUser.id,
+      created_by_name: currentProfile.display_name,
+    })
+    .select("id, sheet_id, label, data, snapshot_kind, snapshot_scope, created_by, created_by_name, created_at, updated_at")
+    .single();
+  if (error) {
+    notify(friendlyError(error));
+    return null;
+  }
+  sheetSnapshots.unshift(data);
+  renderSheetSnapshots();
+  if (!quiet) notify(`Saved version “${cleanLabel}”.`);
+  return data;
+}
+
+async function overwriteSnapshot(snapshot) {
+  if (!activeRecord || snapshot.snapshot_kind === "original") return;
+  if (!window.confirm(`Replace “${snapshot.label}” with the sheet as it is right now?`)) return;
+  const { data, error } = await supabase
+    .from("character_sheet_snapshots")
+    .update({ data: structuredClone(sheetState), updated_at: new Date().toISOString() })
+    .eq("id", snapshot.id)
+    .select("id, sheet_id, label, data, snapshot_kind, snapshot_scope, created_by, created_by_name, created_at, updated_at")
+    .single();
+  if (error) {
+    notify(friendlyError(error));
+    return;
+  }
+  const index = sheetSnapshots.findIndex((item) => item.id === data.id);
+  if (index >= 0) sheetSnapshots[index] = data;
+  renderSheetSnapshots();
+  notify(`Updated saved version “${snapshot.label}”.`);
+}
+
+async function deleteSnapshot(snapshot) {
+  if (snapshot.snapshot_kind === "original") return;
+  if (!window.confirm(`Delete the saved version “${snapshot.label}”? The current live sheet will not change.`)) return;
+  const { error } = await supabase.from("character_sheet_snapshots").delete().eq("id", snapshot.id);
+  if (error) {
+    notify(friendlyError(error));
+    return;
+  }
+  sheetSnapshots = sheetSnapshots.filter((item) => item.id !== snapshot.id);
+  renderSheetSnapshots();
+  notify(`Deleted saved version “${snapshot.label}”.`);
+}
+
+async function recoverSnapshotSpells(snapshot) {
+  const sourceSpells = Array.isArray(snapshot.data?.spells) ? snapshot.data.spells : [];
+  const currentNames = new Set((sheetState.spells || []).map((spell) => String(spell.name).trim().toLowerCase()));
+  const missing = sourceSpells
+    .filter((spell) => spell?.name && !currentNames.has(String(spell.name).trim().toLowerCase()))
+    .map((spell) => ({ name: String(spell.name).trim(), level: Math.min(9, Math.max(0, Number(spell.level) || 0)) }));
+  if (!missing.length) {
+    notify(`No spells are missing compared with “${snapshot.label}”.`);
+    return;
+  }
+  const safety = await createSheetSnapshot(`Before spell recovery · ${snapshot.label}`, { kind: "system", quiet: true });
+  if (!safety) return;
+  sheetState.spells.push(...missing);
+  sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  hydrateSheet();
+  markDirty();
+  await saveSheet();
+  if (dirty) return;
+  notify(`${missing.length} missing spell${missing.length === 1 ? "" : "s"} restored: ${missing.map((spell) => spell.name).join(", ")}.`);
+}
+
+async function restoreFullSnapshot(snapshot) {
+  if (snapshot.snapshot_scope !== "full") return;
+  const warning = isDm()
+    ? `Restore the entire sheet from “${snapshot.label}”? A safety save of the current sheet will be created first.`
+    : `Restore your editable sheet state from “${snapshot.label}”? DM-controlled build fields remain locked. A safety save will be created first.`;
+  if (!window.confirm(warning)) return;
+  const safety = await createSheetSnapshot(`Before full restore · ${snapshot.label}`, { kind: "system", quiet: true });
+  if (!safety) return;
+  sheetState = normalizeSheet(structuredClone(snapshot.data), activeRecord.player_name || "");
+  hydrateSheet();
+  markDirty();
+  await saveSheet();
+  if (dirty) return;
+  sheetState = normalizeSheet(activeRecord.data, activeRecord.player_name || "");
+  hydrateSheet();
+  notify(`Restored “${snapshot.label}”.`);
+}
+
 function notifyRoll(message) {
   rollHistory.unshift({
     message,
@@ -545,6 +769,7 @@ function friendlyError(error) {
   if (/invalid login credentials/i.test(message)) return "That email and password do not match.";
   if (/email not confirmed/i.test(message)) return "Please confirm your email before signing in.";
   if (/failed to fetch/i.test(message)) return "The portal could not reach its secure data service. Check your connection and try again.";
+  if (/character_sheet_snapshots|schema cache|does not exist/i.test(message)) return "Sheet saves need the Supabase snapshot upgrade before they can be used.";
   return message;
 }
 
@@ -2129,6 +2354,7 @@ async function loadRecord(record, announce = false) {
   hydrateSheet();
   setSaveState("All changes saved");
   subscribeToSheet(record.id);
+  await loadSheetSnapshots(record.id);
   renderRosterSelection();
   if (announce) notify(`Viewing ${sheetState.identity.name}.`);
 }
@@ -2136,10 +2362,13 @@ async function loadRecord(record, announce = false) {
 function clearSheet() {
   activeRecord = null;
   sheetState = null;
+  sheetSnapshots = [];
+  snapshotLoadError = "";
   dirty = false;
   elements.sheetForm.hidden = true;
   elements.emptySheet.hidden = false;
   setSaveState("No sheet selected");
+  renderSheetSnapshots();
   unsubscribeRealtime();
 }
 
@@ -2323,6 +2552,10 @@ async function handleSession(session, event = "") {
     currentProfile = null;
     rollHistory = [];
     elements.rollHistoryPanel.hidden = true;
+    sheetSnapshots = [];
+    snapshotLoadError = "";
+    elements.versionHistoryPanel.hidden = true;
+    renderSheetSnapshots();
     rosterProfiles = [];
     rosterSheets = [];
     unsubscribeRealtime();
@@ -2404,6 +2637,7 @@ elements.diceModeToggle.addEventListener("click", () => {
 });
 elements.rollHistoryToggle.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = !elements.rollHistoryPanel.hidden;
+  if (!elements.rollHistoryPanel.hidden) elements.versionHistoryPanel.hidden = true;
 });
 elements.rollHistoryClose.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = true;
@@ -2414,6 +2648,25 @@ elements.rollHistoryClear.addEventListener("click", () => {
   saveRollHistory();
   renderRollHistory();
   notify("Dice roll history cleared.");
+});
+elements.versionHistoryToggle.addEventListener("click", () => {
+  elements.versionHistoryPanel.hidden = !elements.versionHistoryPanel.hidden;
+  if (!elements.versionHistoryPanel.hidden) elements.rollHistoryPanel.hidden = true;
+});
+elements.versionHistoryClose.addEventListener("click", () => {
+  elements.versionHistoryPanel.hidden = true;
+});
+elements.snapshotCreate.addEventListener("click", async () => {
+  const snapshot = await createSheetSnapshot(elements.snapshotLabel.value);
+  if (!snapshot) return;
+  elements.snapshotLabel.value = "";
+});
+elements.snapshotLabel.addEventListener("keydown", async (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  const snapshot = await createSheetSnapshot(elements.snapshotLabel.value);
+  if (!snapshot) return;
+  elements.snapshotLabel.value = "";
 });
 elements.addAttackButton.addEventListener("click", addAttack);
 elements.lifeLegendAdd.addEventListener("click", addLifeLegendEntry);

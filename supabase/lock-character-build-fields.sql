@@ -17,6 +17,15 @@ declare
   old_check jsonb;
   new_check jsonb;
   check_key text;
+  old_attacks jsonb;
+  new_attacks jsonb;
+  protected_attacks jsonb := '[]'::jsonb;
+  old_attack jsonb;
+  new_attack jsonb;
+  protected_attack jsonb;
+  attack_index integer;
+  maximum_charges integer;
+  current_charges integer;
   old_slots jsonb;
   new_slots jsonb;
   protected_slots jsonb := '[]'::jsonb;
@@ -38,7 +47,6 @@ begin
   -- Preserve complete character-build sections from the saved DM version.
   new.data := jsonb_set(new.data, '{identity}', coalesce(old.data -> 'identity', '{}'::jsonb), true);
   new.data := jsonb_set(new.data, '{abilities}', coalesce(old.data -> 'abilities', '{}'::jsonb), true);
-  new.data := jsonb_set(new.data, '{attacks}', coalesce(old.data -> 'attacks', '[]'::jsonb), true);
   new.data := jsonb_set(new.data, '{choices}', coalesce(old.data -> 'choices', '{}'::jsonb), true);
   new.data := jsonb_set(new.data, '{features}', coalesce(old.data -> 'features', '[]'::jsonb), true);
   new.data := jsonb_set(new.data, '{training}', coalesce(old.data -> 'training', '{}'::jsonb), true);
@@ -81,6 +89,39 @@ begin
   end loop;
   new.data := jsonb_set(new.data, '{savingThrows}', new_checks, true);
 
+  -- Weapon definitions remain DM-controlled. A player may only spend or
+  -- restore the current charge count on weapons for which the DM enabled it.
+  old_attacks := coalesce(old.data -> 'attacks', '[]'::jsonb);
+  new_attacks := coalesce(new.data -> 'attacks', '[]'::jsonb);
+  if jsonb_array_length(old_attacks) > 0 then
+    for attack_index in 0..jsonb_array_length(old_attacks) - 1
+    loop
+      old_attack := coalesce(old_attacks -> attack_index, '{}'::jsonb);
+      new_attack := coalesce(new_attacks -> attack_index, '{}'::jsonb);
+      protected_attack := old_attack;
+
+      if coalesce(old_attack ->> 'usesCharges', 'false') = 'true' then
+        maximum_charges := case
+          when jsonb_typeof(old_attack -> 'maxCharges') = 'number'
+            then greatest(0, floor((old_attack ->> 'maxCharges')::numeric)::integer)
+          else 0
+        end;
+        current_charges := case
+          when jsonb_typeof(new_attack -> 'currentCharges') = 'number'
+            then floor((new_attack ->> 'currentCharges')::numeric)::integer
+          when jsonb_typeof(old_attack -> 'currentCharges') = 'number'
+            then floor((old_attack ->> 'currentCharges')::numeric)::integer
+          else 0
+        end;
+        current_charges := least(maximum_charges, greatest(0, current_charges));
+        protected_attack := jsonb_set(protected_attack, '{currentCharges}', to_jsonb(current_charges), true);
+      end if;
+
+      protected_attacks := protected_attacks || jsonb_build_array(protected_attack);
+    end loop;
+  end if;
+  new.data := jsonb_set(new.data, '{attacks}', protected_attacks, true);
+
   -- Expended slots remain live; level labels and maximums remain DM-controlled.
   old_slots := coalesce(old.data -> 'spellSlots', '[]'::jsonb);
   new_slots := coalesce(new.data -> 'spellSlots', '[]'::jsonb);
@@ -96,7 +137,7 @@ begin
   new.data := jsonb_set(new.data, '{spellSlots}', protected_slots, true);
 
   -- Inspiration, current/temp HP, conditions, death saves, check roll modes,
-  -- expended slots, spells, inventory, and notes remain player-editable.
+  -- current weapon charges, expended slots, spells, inventory, and notes remain player-editable.
   return new;
 end;
 $$;

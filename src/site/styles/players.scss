@@ -277,6 +277,23 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .attack-field { min-width: 0; gap: 5px; }
 .attack-field > span { color: var(--ink-muted); font-size: 0.57rem; letter-spacing: 0.07em; text-transform: uppercase; }
 .attack-field input { min-height: 36px; padding: 0 9px; }
+.attack-charge-builder { grid-column: 1 / -1; padding-top: 2px; }
+.attack-charge-toggle { display: inline-flex; grid-template-columns: none; flex-direction: row; align-items: center; gap: 8px; color: var(--gold); font-size: 0.65rem; font-weight: 700; }
+.attack-charge-toggle input { width: 16px; min-width: 16px; height: 16px; min-height: 16px; margin: 0; accent-color: var(--gold); }
+.attack-charge-configuration { display: grid; grid-template-columns: 135px 175px minmax(180px, 1fr); gap: 9px; margin-top: 10px; padding: 11px; border: 1px solid rgba(228, 201, 140, 0.15); border-radius: 9px; background: rgba(228, 201, 140, 0.04); }
+.attack-charge-configuration label { gap: 5px; color: var(--ink-muted); font-size: 0.57rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.attack-charge-configuration input, .attack-charge-configuration select { min-height: 34px; padding: 0 8px; font-size: 0.66rem; }
+.attack-charge-panel { display: grid; grid-template-columns: minmax(120px, 0.55fr) minmax(150px, 1fr) auto; align-items: center; gap: 14px; padding: 11px 12px; border: 1px solid rgba(228, 201, 140, 0.28); border-radius: 9px; background: linear-gradient(135deg, rgba(228, 201, 140, 0.09), rgba(0, 0, 0, 0.09)); }
+.attack-charge-status { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 5px 10px; }
+.attack-charge-status > span:first-child { color: var(--gold); font: 600 0.68rem "Cinzel", serif; text-transform: uppercase; }
+.attack-charge-status strong { color: var(--gold-bright); font: 600 0.88rem "Cinzel", serif; }
+.attack-charge-track { grid-column: 1 / -1; height: 4px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, 0.09); }
+.attack-charge-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #9c763d, var(--gold-bright)); }
+.attack-charge-panel p { margin: 0; color: var(--ink-muted); font-size: 0.65rem; line-height: 1.45; text-shadow: none; }
+.attack-charge-actions { display: flex; gap: 7px; }
+.attack-charge-actions .button { min-height: 32px; padding: 0 10px; font-size: 0.62rem; }
+.button--charge-use { border-color: rgba(239, 140, 126, 0.3); color: #ffd4ce; background: rgba(139, 52, 42, 0.24); }
+.button--charge-restore { border-color: rgba(151, 202, 157, 0.26); color: #d7efda; background: rgba(62, 118, 69, 0.22); }
 .attack-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .attack-actions .button { min-height: 34px; }
 .button--attack-roll { color: #1a1710; background: linear-gradient(135deg, #f4ddb0, #caaa6d); }
@@ -379,6 +396,8 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
   .training-add .button { width: 100%; }
   .attack-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .attack-field--name, .attack-field--notes { grid-column: 1 / -1; }
+  .attack-charge-configuration, .attack-charge-panel { grid-template-columns: 1fr; }
+  .attack-charge-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .attack-actions { display: grid; grid-template-columns: 1fr 1fr auto; }
   .spellbook-add { grid-template-columns: 1fr 120px; }
   .spellbook-add .button { grid-column: 1 / -1; }

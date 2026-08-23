@@ -292,13 +292,22 @@ function normalizeSheet(data, playerName = "") {
   }
   const sourceAttacks = Array.isArray(normalized.attacks) ? normalized.attacks : [];
   normalized.attacks = sourceAttacks.map((attack) => {
-    if (typeof attack === "string") return { name: attack, attackBonus: 0, damage: "", damageType: "", notes: "" };
+    if (typeof attack === "string") return {
+      name: attack, attackBonus: 0, damage: "", damageType: "", notes: "",
+      usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
+    };
+    const maxCharges = Math.max(0, Math.floor(Number(attack?.maxCharges) || 0));
     return {
       name: String(attack?.name || "").trim(),
       attackBonus: Number(attack?.attackBonus) || 0,
       damage: String(attack?.damage || "").trim(),
       damageType: String(attack?.damageType || attack?.type || "").trim(),
       notes: String(attack?.notes || attack?.range || "").trim(),
+      usesCharges: attack?.usesCharges === true,
+      currentCharges: Math.min(maxCharges, Math.max(0, Math.floor(Number(attack?.currentCharges) || 0))),
+      maxCharges,
+      recharge: attack?.recharge === "longRest" ? "longRest" : "manual",
+      rechargeNotes: String(attack?.rechargeNotes || "").trim(),
     };
   });
   const legacySpellNames = normalized.features
@@ -825,6 +834,144 @@ function renderAttacks() {
       createAttackField("Range / notes", attack.notes, "5 ft · versatile", index, "notes"),
     );
 
+    if (isDm()) {
+      const chargeBuilder = document.createElement("div");
+      chargeBuilder.className = "attack-charge-builder";
+      const toggle = document.createElement("label");
+      toggle.className = "attack-charge-toggle";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = attack.usesCharges;
+      checkbox.dataset.dmOnly = "";
+      const toggleText = document.createElement("span");
+      toggleText.textContent = "Track charges for this weapon";
+      toggle.append(checkbox, toggleText);
+      chargeBuilder.append(toggle);
+
+      checkbox.addEventListener("change", () => {
+        attack.usesCharges = checkbox.checked;
+        if (attack.usesCharges && attack.maxCharges < 1) {
+          attack.maxCharges = 1;
+          attack.currentCharges = 1;
+        }
+        renderAttacks();
+        markDirty();
+        notify(attack.usesCharges ? "Charge tracking enabled." : "Charge tracking hidden for this weapon.");
+      });
+
+      if (attack.usesCharges) {
+        const configuration = document.createElement("div");
+        configuration.className = "attack-charge-configuration";
+
+        const maximumLabel = document.createElement("label");
+        maximumLabel.append(document.createTextNode("Maximum charges"));
+        const maximum = document.createElement("input");
+        maximum.type = "number";
+        maximum.min = "1";
+        maximum.inputMode = "numeric";
+        maximum.value = String(Math.max(1, attack.maxCharges));
+        maximum.dataset.dmOnly = "";
+        maximum.addEventListener("change", () => {
+          attack.maxCharges = Math.max(1, Math.floor(Number(maximum.value) || 1));
+          attack.currentCharges = Math.min(attack.maxCharges, Math.max(0, attack.currentCharges));
+          renderAttacks();
+          markDirty();
+        });
+        maximumLabel.append(maximum);
+
+        const rechargeLabel = document.createElement("label");
+        rechargeLabel.append(document.createTextNode("Automatic recharge"));
+        const recharge = document.createElement("select");
+        recharge.dataset.dmOnly = "";
+        for (const [value, label] of [["manual", "Manual only"], ["longRest", "Refill on long rest"]]) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = label;
+          recharge.append(option);
+        }
+        recharge.value = attack.recharge;
+        recharge.addEventListener("change", () => {
+          attack.recharge = recharge.value;
+          renderAttacks();
+          markDirty();
+        });
+        rechargeLabel.append(recharge);
+
+        const ruleLabel = document.createElement("label");
+        ruleLabel.className = "attack-charge-rule";
+        ruleLabel.append(document.createTextNode("Recharge rule / special effect"));
+        const rule = document.createElement("input");
+        rule.value = attack.rechargeNotes;
+        rule.placeholder = "Regains 1d3 charges at dawn";
+        rule.dataset.dmOnly = "";
+        rule.addEventListener("input", () => {
+          attack.rechargeNotes = rule.value;
+          markDirty();
+        });
+        ruleLabel.append(rule);
+
+        configuration.append(maximumLabel, rechargeLabel, ruleLabel);
+        chargeBuilder.append(configuration);
+      }
+
+      fields.append(chargeBuilder);
+    }
+
+    let chargePanel;
+    if (attack.usesCharges) {
+      const maximum = Math.max(1, Number(attack.maxCharges) || 1);
+      const current = Math.min(maximum, Math.max(0, Number(attack.currentCharges) || 0));
+      attack.maxCharges = maximum;
+      attack.currentCharges = current;
+      chargePanel = document.createElement("div");
+      chargePanel.className = "attack-charge-panel";
+
+      const chargeStatus = document.createElement("div");
+      chargeStatus.className = "attack-charge-status";
+      const label = document.createElement("span");
+      label.textContent = "Charges";
+      const value = document.createElement("strong");
+      value.textContent = `${current} / ${maximum}`;
+      const track = document.createElement("span");
+      track.className = "attack-charge-track";
+      const fill = document.createElement("span");
+      fill.style.width = `${maximum ? (current / maximum) * 100 : 0}%`;
+      track.append(fill);
+      chargeStatus.append(label, value, track);
+
+      const chargeRule = document.createElement("p");
+      chargeRule.textContent = attack.rechargeNotes || (attack.recharge === "longRest" ? "Refills on a long rest." : "Recharges manually.");
+
+      const chargeActions = document.createElement("div");
+      chargeActions.className = "attack-charge-actions";
+      const spend = document.createElement("button");
+      spend.type = "button";
+      spend.className = "button button--charge-use";
+      spend.textContent = "Use charge";
+      spend.disabled = current <= 0;
+      spend.addEventListener("click", () => {
+        if (attack.currentCharges <= 0) return;
+        attack.currentCharges -= 1;
+        renderAttacks();
+        markDirty();
+        notify(`${attack.name || "Weapon"}: ${attack.currentCharges} of ${attack.maxCharges} charges remain.`);
+      });
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "button button--charge-restore";
+      restore.textContent = "Restore charge";
+      restore.disabled = current >= maximum;
+      restore.addEventListener("click", () => {
+        if (attack.currentCharges >= attack.maxCharges) return;
+        attack.currentCharges += 1;
+        renderAttacks();
+        markDirty();
+        notify(`${attack.name || "Weapon"}: ${attack.currentCharges} of ${attack.maxCharges} charges available.`);
+      });
+      chargeActions.append(spend, restore);
+      chargePanel.append(chargeStatus, chargeRule, chargeActions);
+    }
+
     const actions = document.createElement("div");
     actions.className = "attack-actions";
     const attackButton = document.createElement("button");
@@ -871,14 +1018,19 @@ function renderAttacks() {
     });
 
     actions.append(attackButton, damageButton, removeButton);
-    row.append(fields, actions);
+    row.append(fields);
+    if (chargePanel) row.append(chargePanel);
+    row.append(actions);
     elements.attacksList.append(row);
   });
 }
 
 function addAttack() {
   if (!isDm()) return;
-  sheetState.attacks.push({ name: "", attackBonus: 0, damage: "", damageType: "", notes: "" });
+  sheetState.attacks.push({
+    name: "", attackBonus: 0, damage: "", damageType: "", notes: "",
+    usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
+  });
   renderAttacks();
   markDirty();
   elements.attacksList.querySelector(`[data-attack-index="${sheetState.attacks.length - 1}"][data-attack-key="name"]`)?.focus();
@@ -1302,13 +1454,23 @@ elements.newSpellName.addEventListener("keydown", (event) => {
 });
 elements.longRestButton.addEventListener("click", () => {
   const expended = sheetState.spellSlots.some((slot) => (Number(slot.used) || 0) > 0);
+  const expendedWeaponCharges = sheetState.attacks.some((attack) => (
+    attack.usesCharges
+    && attack.recharge === "longRest"
+    && (Number(attack.currentCharges) || 0) < (Number(attack.maxCharges) || 0)
+  ));
   for (const slot of sheetState.spellSlots) slot.used = 0;
+  for (const attack of sheetState.attacks) {
+    if (attack.usesCharges && attack.recharge === "longRest") attack.currentCharges = attack.maxCharges;
+  }
   hydrateSheet();
-  if (expended) {
+  if (expended || expendedWeaponCharges) {
     markDirty();
-    notify("Long rest complete — all spell slots restored.");
+    if (expended && expendedWeaponCharges) notify("Long rest complete — spell slots and weapon charges restored.");
+    else if (expendedWeaponCharges) notify("Long rest complete — weapon charges restored.");
+    else notify("Long rest complete — all spell slots restored.");
   } else {
-    notify("All spell slots are already available.");
+    notify("All long-rest resources are already available.");
   }
 });
 

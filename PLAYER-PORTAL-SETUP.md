@@ -42,7 +42,7 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 
 Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
 
-Permanent character-building fields are DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attacks, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, automatic-slot settings, and spell-slot maximums. Players retain live control of current/temp HP, Inspiration, conditions, death saves, Normal/ADV/DIS settings, rolls, expended spell slots, spells, inventory, and notes.
+Permanent character-building fields are DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attack definitions, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, automatic-slot settings, and spell-slot maximums. Players retain live control of current/temp HP, Inspiration, conditions, death saves, Normal/ADV/DIS settings, rolls, current charges on charge-enabled weapons, expended spell slots, spells, inventory, and notes.
 
 The Skills card includes all 18 standard skills. The DM may set None, Proficient, or Expertise; both DM and player may choose Normal, ADV, or DIS and roll from the sheet. Saving throws use the same controls with DM-set proficiency. Check modifiers use the saved ability score and proficiency bonus.
 
@@ -51,6 +51,8 @@ The **Background & Training** builder provides standard 2014 background, feat, t
 The spellbook supports cantrips, leveled spells, upcasting, automatic slot expenditure, and a long-rest control that restores every spell slot. Imported legacy entries beginning with `Spell:` are converted into spellbook entries automatically.
 
 The **Attacks & Weapons** card stores weapon name, attack bonus, damage dice, damage type, and range or notes. Its Attack and Damage controls roll locally on the current screen; the editable weapon information remains saved with the rest of the character sheet.
+
+The DM may enable **Track charges for this weapon** on an individual attack. Weapons without that option remain unchanged and show no charge interface to players. A charge-enabled weapon stores its maximum, current count, recharge rule, and optional homebrew reminder. Players and the DM can spend or restore one charge at a time. Weapons configured to refill on a long rest are restored by the portal's **Long rest** button; manual or dawn-based recharge rules remain under player/DM control.
 
 ## Automatic 2014 character rules
 

@@ -17,7 +17,7 @@ Our heroes ventured out to meet with DCW Gressler at One Onumi Plaza.
 
 A dwarven woman with a serious countenance, she informed the party that the relics of Onumi are a helmet (Helmet of Aureus), a sword (Sword of Ventris), and a magical ward that has not actually been seen in many generations but was assumed to be housed with the other relics.
 
-![DCW Gressler.png\|DCW Gressler\|246](/img/user/Tandora/System/Picture%20Assets/DCW%20Gressler.png)Having given all the information she has, Gressler told them further information would best be gotten from the Curator of the Museum of History, Elsera Thane.
+![DCW Gressler.png\|Deputy Chief of the Watch Gressler\|246](/img/user/Tandora/System/Picture%20Assets/DCW%20Gressler.png)Having given all the information she has, Gressler told them further information would best be gotten from the Curator of the Museum of History, Elsera Thane.
 
 Monty then asked if there is any way she could maybe take back the bounty signs. She tersely replied that if he could find all 8000 pieces of paper, she was more than happy to take them back.
 
@@ -46,18 +46,9 @@ The party made their way to the Thieves Guild, where they met Monty's friend, Wi
 
 The party agreed to investigate the crypt, electing to wait until nightfall. 
 
-![Allistir Aureus.jpg\|Memorial Statue of Allistir Aureus, Onumi National Cemetery\|351](/img/user/Tandora/System/Picture%20Assets/Allistir%20Aureus.jpg)Arriving at the crypt, they saw the giant statue marking the tomb of Allistir Aureus, brother and general to the original King Adwin Aureus. Allistir died in the Onumi War, shortly before its end.
+![Allistir Aureus.jpg\|Memorial Statue of Allistir Aureus, Onumi National Cemetery\|351](/img/user/Tandora/System/Picture%20Assets/Allistir%20Aureus.jpg)Arriving at the tomb of Allistir Aureus, brother and general to the original King Adwin Aureus, the party revels at the large statue before them. Allistir died in the Onumi War, shortly before its end.
 
 Behind the statue, the party saw a giant hole in the ground with a conveniently placed ladder.
-
-
-
-
-
-
-
-
-
 
 Josephus made his way down the ladder first, slipping twice and falling on his ass to the ground below. Bùho quickly followed, landing on top of Joe. As they both looked up, two skeletons attempted to Louis XVI them at the neck.
 

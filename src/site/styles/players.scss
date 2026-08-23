@@ -175,6 +175,8 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .permission-note { color: var(--ink-muted); font-size: 0.66rem; }
 .permission-note[data-access="player"]::before { margin-right: 5px; content: "🔒"; }
 .permission-note[data-access="dm"] { color: var(--heal); }
+.permission-note[data-access="delegated"] { color: var(--gold-bright); }
+.permission-note[data-access="delegated"]::before { margin-right: 5px; content: "✦"; }
 .role-badge, .count-chip { padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--gold); background: rgba(228, 201, 140, 0.08); font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
 .save-cluster { color: var(--ink-muted); font-size: 0.72rem; }
 .dice-mode-toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 10px; border-color: rgba(255, 255, 255, 0.13); color: var(--ink-muted); background: rgba(0, 0, 0, 0.14); }
@@ -203,6 +205,13 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .roster-button small { margin-top: 4px; color: var(--ink-muted); }
 .roster-button.is-active { border-color: rgba(228, 201, 140, 0.58); background: rgba(228, 201, 140, 0.11); }
 .roster-button.is-empty { border-style: dashed; }
+.player-edit-access { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 15px; padding: 13px 15px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px; background: rgba(0, 0, 0, 0.15); }
+.player-edit-access[data-enabled="true"] { border-color: rgba(144, 202, 160, 0.34); background: rgba(38, 105, 58, 0.17); }
+.player-edit-access strong, .player-edit-access small { display: block; }
+.player-edit-access strong { color: var(--gold-bright); font: 600 0.74rem "Cinzel", serif; }
+.player-edit-access small { max-width: 760px; margin-top: 4px; color: var(--ink-muted); font-size: 0.61rem; line-height: 1.45; }
+.player-edit-toggle { display: inline-flex; min-width: 270px; grid-template-columns: none; flex-direction: row; align-items: center; gap: 9px; cursor: pointer; color: #eee3d1; font-size: 0.64rem; line-height: 1.4; }
+.player-edit-toggle input { width: 18px; min-width: 18px; height: 18px; min-height: 18px; margin: 0; accent-color: var(--heal); }
 
 .sheet { display: grid; min-width: 0; gap: 20px; }
 .character-hero { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr) minmax(230px, 320px); align-items: center; gap: 24px; padding: clamp(22px, 3vw, 32px); }
@@ -856,6 +865,8 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
   .inventory-catalog-results { max-height: min(340px, 52vh); }
   .inventory-catalog-option { align-items: start; grid-template-columns: 1fr; gap: 3px; }
   .inventory-catalog-option-meta { text-align: left; }
+  .player-edit-access { align-items: stretch; flex-direction: column; }
+  .player-edit-toggle { min-width: 0; }
   .bag-heading { align-items: stretch; flex-direction: column; }
   .party-bag-carrier { width: 100%; min-width: 0; }
   .companion-card-header { align-items: flex-start; flex-direction: column; }

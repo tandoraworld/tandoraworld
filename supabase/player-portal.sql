@@ -18,10 +18,14 @@ create table if not exists public.character_sheets (
   player_name text not null default 'Player' check (char_length(player_name) between 1 and 80),
   character_name text not null default 'New Adventurer' check (char_length(character_name) between 1 and 120),
   data jsonb not null default '{}'::jsonb check (jsonb_typeof(data) = 'object'),
+  player_full_edit_enabled boolean not null default false,
   updated_at timestamptz not null default now(),
   updated_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
 );
+
+alter table public.character_sheets
+  add column if not exists player_full_edit_enabled boolean not null default false;
 
 create index if not exists character_sheets_owner_id_idx on public.character_sheets(owner_id);
 create index if not exists character_sheets_updated_at_idx on public.character_sheets(updated_at desc);

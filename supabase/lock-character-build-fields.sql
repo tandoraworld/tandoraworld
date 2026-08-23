@@ -3,6 +3,9 @@
 
 begin;
 
+alter table public.character_sheets
+  add column if not exists player_full_edit_enabled boolean not null default false;
+
 create or replace function public.guard_character_sheet_build_fields()
 returns trigger
 language plpgsql
@@ -66,8 +69,16 @@ begin
     return new;
   end if;
 
-  -- These top-level values are controlled by the DM.
+  -- Only the DM may grant or revoke full-sheet player editing. Even while
+  -- unlocked, the player cannot transfer ownership or change this switch.
   new.owner_id := old.owner_id;
+  new.player_full_edit_enabled := old.player_full_edit_enabled;
+
+  if old.owner_id = auth.uid() and old.player_full_edit_enabled then
+    return new;
+  end if;
+
+  -- These top-level values are controlled by the DM.
   new.player_name := old.player_name;
   new.character_name := old.character_name;
 

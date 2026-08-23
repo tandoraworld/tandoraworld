@@ -7,6 +7,7 @@ import { calculateSpellSlotProgression } from "./spellSlots2014.js";
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
 const $ = (id) => document.getElementById(id);
+const SHEET_COLUMNS = "*";
 
 const elements = {
   connection: $("connection-state"),
@@ -49,6 +50,10 @@ const elements = {
   dmPanel: $("dm-panel"),
   rosterList: $("roster-list"),
   rosterCount: $("roster-count"),
+  playerEditAccess: $("player-edit-access"),
+  playerEditAccessTitle: $("player-edit-access-title"),
+  playerEditAccessNote: $("player-edit-access-note"),
+  playerFullEditToggle: $("player-full-edit-toggle"),
   emptySheet: $("empty-sheet"),
   sheetForm: $("sheet-form"),
   monogram: $("character-monogram"),
@@ -512,7 +517,7 @@ const FEATURED_INVENTORY_NAMES = new Set([
 ]);
 
 function availableInventoryCatalogEntries() {
-  return INVENTORY_CATALOG_ENTRIES.filter((entry) => !entry.dmOnly || isDm());
+  return INVENTORY_CATALOG_ENTRIES.filter((entry) => !entry.dmOnly || canEditCharacterBuild());
 }
 
 function inventoryCatalogSearchText(entry) {
@@ -596,7 +601,7 @@ function renderInventoryCatalogResults(open = true) {
   elements.inventoryCatalogSearch.setAttribute("aria-expanded", open ? "true" : "false");
   if (!open && !inventoryCatalogSelectedId) {
     const dmCount = INVENTORY_CATALOG_ENTRIES.filter((entry) => entry.dmOnly).length;
-    elements.inventoryCatalogNote.textContent = isDm()
+    elements.inventoryCatalogNote.textContent = canEditCharacterBuild()
       ? `${allEntries.length} standard and Tandora items · custom items welcome`
       : `${allEntries.length} standard items · ${dmCount} campaign loot presets are DM-managed`;
   }
@@ -1513,7 +1518,7 @@ async function recoverSnapshotSpells(snapshot) {
 
 async function restoreFullSnapshot(snapshot) {
   if (snapshot.snapshot_scope !== "full") return;
-  const warning = isDm()
+  const warning = canEditCharacterBuild()
     ? `Restore the entire sheet from “${snapshot.label}”? A safety save of the current sheet will be created first.`
     : `Restore your editable sheet state from “${snapshot.label}”? DM-controlled build fields remain locked. A safety save will be created first.`;
   if (!window.confirm(warning)) return;
@@ -1632,15 +1637,48 @@ function isDm() {
   return currentProfile?.role === "dm";
 }
 
+function playerHasFullEditAccess() {
+  return !isDm()
+    && Boolean(activeRecord?.player_full_edit_enabled)
+    && activeRecord?.owner_id === currentUser?.id;
+}
+
+function canEditCharacterBuild() {
+  return isDm() || playerHasFullEditAccess();
+}
+
+function renderPlayerEditAccess() {
+  const visible = isDm() && Boolean(activeRecord);
+  elements.playerEditAccess.hidden = !visible;
+  if (!visible) return;
+  const enabled = activeRecord.player_full_edit_enabled === true;
+  const characterName = activeRecord.character_name || activeRecord.player_name || "This character";
+  elements.playerFullEditToggle.checked = enabled;
+  elements.playerFullEditToggle.disabled = false;
+  elements.playerEditAccess.dataset.enabled = String(enabled);
+  elements.playerEditAccessTitle.textContent = enabled ? "Full-sheet player editing enabled" : "Protected build fields locked";
+  elements.playerEditAccessNote.textContent = enabled
+    ? `${characterName}'s player may edit class, level, abilities, proficiencies, attacks, features, and other protected sheet fields.`
+    : `${characterName}'s player may edit live play values, but protected character-building fields remain DM-only.`;
+}
+
 function applyRolePermissions() {
   const dm = isDm();
-  elements.sheetForm.dataset.access = dm ? "dm" : "player";
+  const canBuild = canEditCharacterBuild();
+  const access = dm ? "dm" : canBuild ? "delegated" : "player";
+  elements.sheetForm.dataset.access = access;
   for (const control of elements.sheetForm.querySelectorAll("[data-dm-only]")) {
+    control.disabled = !canBuild || control.dataset.calculationDisabled === "true";
+  }
+  for (const control of elements.sheetForm.querySelectorAll("[data-admin-only]")) {
     control.disabled = !dm || control.dataset.calculationDisabled === "true";
   }
-  elements.permissionNote.textContent = dm ? "Character builder unlocked" : "Build fields locked by the DM";
-  elements.permissionNote.dataset.access = dm ? "dm" : "player";
-  elements.customFeatureBuilder.hidden = !dm;
+  elements.permissionNote.textContent = dm
+    ? "Character builder unlocked"
+    : canBuild ? "Full-sheet editing granted by the DM" : "Build fields locked by the DM";
+  elements.permissionNote.dataset.access = access;
+  elements.customFeatureBuilder.hidden = !canBuild;
+  renderPlayerEditAccess();
   renderInventoryCatalogResults(false);
   syncAutomaticSlotControls();
   syncAutomaticHitPointControls();
@@ -1668,9 +1706,9 @@ function syncAutomaticSlotControls(result = null) {
     ? calculateSpellSlotProgression(sheetState?.identity?.className, sheetState?.identity?.subclass, sheetState?.identity?.level)
     : null);
   elements.autoSpellSlots.checked = automatic;
-  elements.autoSpellSlots.disabled = !isDm();
+  elements.autoSpellSlots.disabled = !canEditCharacterBuild();
   for (const control of elements.sheetForm.querySelectorAll('[data-field^="spellSlots."][data-field$=".max"]')) {
-    control.disabled = !isDm() || (automatic && Boolean(calculation));
+    control.disabled = !canEditCharacterBuild() || (automatic && Boolean(calculation));
   }
   if (!automatic) elements.slotRulesNote.textContent = "Manual maximums enabled";
   else if (calculation) elements.slotRulesNote.textContent = `${calculation.label} · Used / Maximum`;
@@ -1716,12 +1754,12 @@ function syncAutomaticHitPointControls(result = null) {
   const automatic = sheetState?.settings?.autoHitPoints === true;
   const calculation = result || (automatic ? calculateHitPointProgression(sheetState) : null);
   elements.autoHitPoints.checked = automatic;
-  elements.autoHitPoints.disabled = !isDm();
+  elements.autoHitPoints.disabled = !canEditCharacterBuild();
   elements.hitPointAdjustment.value = String(Math.round(Number(sheetState?.settings?.hitPointAdjustment) || 0));
-  elements.hitPointAdjustment.disabled = !isDm() || !automatic || !calculation;
+  elements.hitPointAdjustment.disabled = !canEditCharacterBuild() || !automatic || !calculation;
   const maximumControl = elements.sheetForm.querySelector('[data-field="vitals.maxHp"]');
   maximumControl.dataset.calculationDisabled = String(automatic && Boolean(calculation));
-  maximumControl.disabled = !isDm() || (automatic && Boolean(calculation));
+  maximumControl.disabled = !canEditCharacterBuild() || (automatic && Boolean(calculation));
   if (!automatic) {
     elements.hitPointRulesNote.textContent = "Manual maximum HP enabled";
   } else if (!calculation) {
@@ -2170,14 +2208,14 @@ function renderInventory() {
         table.append(entry);
       });
       details.append(table);
-      if (isDm()) details.append(renderInventoryEffectEditor(item, index));
+      if (canEditCharacterBuild()) details.append(renderInventoryEffectEditor(item, index));
     }
 
     const remove = document.createElement("button");
     remove.type = "button"; remove.className = "inventory-remove"; remove.textContent = "Remove item";
     if (item.effectEnabled) remove.dataset.dmOnly = "";
     remove.addEventListener("click", () => {
-      if (item.effectEnabled && !isDm()) return;
+      if (item.effectEnabled && !canEditCharacterBuild()) return;
       sheetState.inventory.splice(index, 1); renderInventory(); markDirty();
     });
     details.append(remove);
@@ -2532,7 +2570,7 @@ function renderCompanions() {
 
     const remove = document.createElement("button");
     remove.type = "button"; remove.className = "companion-remove"; remove.dataset.dmOnly = ""; remove.textContent = "Remove companion";
-    remove.addEventListener("click", () => { if (!isDm()) return; sheetState.companions.splice(index, 1); renderCompanions(); markDirty(); });
+    remove.addEventListener("click", () => { if (!canEditCharacterBuild()) return; sheetState.companions.splice(index, 1); renderCompanions(); markDirty(); });
     details.append(definition, abilities, textFields, remove);
     card.append(header, live, health, details);
     elements.companionsList.append(card);
@@ -2584,9 +2622,9 @@ function renderCharacterChoices(result) {
     input.autocomplete = "off";
     input.dataset.choiceKey = choice.key;
     input.dataset.dmOnly = "";
-    input.disabled = !isDm();
+    input.disabled = !canEditCharacterBuild();
     input.addEventListener("input", () => {
-      if (!isDm()) return;
+      if (!canEditCharacterBuild()) return;
       sheetState.choices[choice.key] = input.value;
       renderAutomaticFeatures();
       markDirty();
@@ -2684,7 +2722,7 @@ function renderCustomFeatures() {
   }
 
   elements.customFeatureEditors.replaceChildren();
-  if (!isDm()) return;
+  if (!canEditCharacterBuild()) return;
   features.forEach((feature, index) => {
     const editor = document.createElement("article");
     editor.className = "custom-feature-editor";
@@ -2812,9 +2850,9 @@ function renderChecks(container, definitions, stateMap, allowExpertise) {
       proficiency.append(option);
     }
     proficiency.value = String(state.proficiency);
-    proficiency.disabled = !isDm();
+    proficiency.disabled = !canEditCharacterBuild();
     proficiency.addEventListener("change", () => {
-      if (!isDm()) return;
+      if (!canEditCharacterBuild()) return;
       state.proficiency = Number(proficiency.value) || 0;
       renderDerivedValues();
       applyRolePermissions();
@@ -2909,7 +2947,7 @@ function renderTraining() {
     add.className = "button button--secondary";
     add.textContent = "Add";
     const addValue = () => {
-      if (!isDm()) return;
+      if (!canEditCharacterBuild()) return;
       const value = custom.value.trim() || select.value;
       if (!value || selected.some((item) => item.toLowerCase() === value.toLowerCase())) return;
       selected.push(value);
@@ -2932,7 +2970,7 @@ function renderTraining() {
       const chip = document.createElement("span");
       chip.className = "training-chip";
       chip.append(document.createTextNode(value));
-      if (isDm()) {
+      if (canEditCharacterBuild()) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.dataset.dmOnly = "";
@@ -3035,17 +3073,17 @@ function createAttackField(labelText, value, placeholder, index, key, type = "te
   input.dataset.attackIndex = String(index);
   input.dataset.attackKey = key;
   input.dataset.dmOnly = "";
-  input.disabled = !isDm();
+  input.disabled = !canEditCharacterBuild();
   if (key === "name") input.setAttribute("list", "standard-weapon-options");
   if (type === "number") input.inputMode = "numeric";
   input.addEventListener("input", () => {
-    if (!isDm()) return;
+    if (!canEditCharacterBuild()) return;
     sheetState.attacks[index][key] = type === "number" ? Number(input.value) || 0 : input.value;
     markDirty();
   });
   if (key === "name") {
     input.addEventListener("change", () => {
-      if (!isDm()) return;
+      if (!canEditCharacterBuild()) return;
       const attack = sheetState.attacks[index];
       const weapon = standardWeaponFor(input.value);
       if (!weapon) {
@@ -3076,9 +3114,9 @@ function createAttackTextarea(labelText, value, placeholder, index, key) {
   input.dataset.attackIndex = String(index);
   input.dataset.attackKey = key;
   input.dataset.dmOnly = "";
-  input.disabled = !isDm();
+  input.disabled = !canEditCharacterBuild();
   input.addEventListener("input", () => {
-    if (!isDm()) return;
+    if (!canEditCharacterBuild()) return;
     sheetState.attacks[index][key] = input.value;
     markDirty();
   });
@@ -3134,9 +3172,9 @@ function createAttackBonusField(attack, index) {
   input.dataset.attackIndex = String(index);
   input.dataset.attackKey = "attackBonus";
   input.dataset.dmOnly = "";
-  input.disabled = !isDm();
+  input.disabled = !canEditCharacterBuild();
   input.addEventListener("input", () => {
-    if (!isDm() || attack.attackMode !== "custom") return;
+    if (!canEditCharacterBuild() || attack.attackMode !== "custom") return;
     attack.attackBonus = Number(input.value) || 0;
     markDirty();
   });
@@ -3355,7 +3393,7 @@ function renderAttacks() {
       createAttackTextarea("Notes / properties", attack.notes, "Simple weapon · Versatile 1d10 · special rules…", index, "notes"),
     );
 
-    if (isDm()) {
+    if (canEditCharacterBuild()) {
       const calculation = document.createElement("div");
       calculation.className = "attack-calculation";
       const modeLabel = document.createElement("label");
@@ -4042,9 +4080,9 @@ function renderAttacks() {
     removeButton.textContent = "×";
     removeButton.setAttribute("aria-label", `Remove ${attack.name || "attack"}`);
     removeButton.dataset.dmOnly = "";
-    removeButton.hidden = !isDm();
+    removeButton.hidden = !canEditCharacterBuild();
     removeButton.addEventListener("click", () => {
-      if (!isDm()) return;
+      if (!canEditCharacterBuild()) return;
       const removedName = attack.name || "Attack";
       sheetState.attacks.splice(index, 1);
       renderAttacks();
@@ -4063,7 +4101,7 @@ function renderAttacks() {
 }
 
 function addAttack() {
-  if (!isDm()) return;
+  if (!canEditCharacterBuild()) return;
   sheetState.attacks.push({
     name: "", catalogKey: "", attackBonus: 0, damage: "", damageType: "", range: "", notes: "",
     attackMode: "melee", attackProficient: true, attackExtraBonus: 0,
@@ -4676,6 +4714,7 @@ function clearSheet() {
   elements.emptySheet.hidden = false;
   setSaveState("No sheet selected");
   renderSheetSnapshots();
+  renderPlayerEditAccess();
   unsubscribeRealtime();
 }
 
@@ -4695,7 +4734,7 @@ async function saveSheet() {
       updated_by: currentUser.id,
     })
     .eq("id", activeRecord.id)
-    .select("id, owner_id, player_name, character_name, data, updated_at, updated_by")
+    .select(SHEET_COLUMNS)
     .single();
 
   saving = false;
@@ -4756,6 +4795,43 @@ function subscribeToSheet(id) {
 let rosterProfiles = [];
 let rosterSheets = [];
 
+async function setPlayerFullEditAccess() {
+  if (!isDm() || !activeRecord) return;
+  const requested = elements.playerFullEditToggle.checked;
+  elements.playerFullEditToggle.disabled = true;
+
+  if (dirty) {
+    await saveSheet();
+    if (dirty) {
+      renderPlayerEditAccess();
+      notify("Save the current sheet before changing player editing access.");
+      return;
+    }
+  }
+
+  const { data, error } = await supabase
+    .from("character_sheets")
+    .update({ player_full_edit_enabled: requested, updated_by: currentUser.id })
+    .eq("id", activeRecord.id)
+    .select(SHEET_COLUMNS)
+    .single();
+
+  if (error) {
+    renderPlayerEditAccess();
+    notify("Player editing access could not be changed. Please try again.");
+    return;
+  }
+
+  activeRecord = data;
+  const rosterIndex = rosterSheets.findIndex((record) => record.id === data.id);
+  if (rosterIndex >= 0) rosterSheets[rosterIndex] = data;
+  renderRosterSelection();
+  applyRolePermissions();
+  notify(requested
+    ? `${data.character_name}'s player can now edit the full character sheet.`
+    : `${data.character_name}'s protected build fields are locked again.`);
+}
+
 function renderRosterSelection() {
   if (!currentProfile || currentProfile.role !== "dm") return;
   elements.rosterList.replaceChildren();
@@ -4770,7 +4846,9 @@ function renderRosterSelection() {
     const name = document.createElement("strong");
     name.textContent = record?.character_name || player.display_name;
     const caption = document.createElement("small");
-    caption.textContent = record ? player.display_name : "+ Create character sheet";
+    caption.textContent = record
+      ? `${player.display_name}${record.player_full_edit_enabled ? " · full editing enabled" : ""}`
+      : "+ Create character sheet";
     button.append(name, caption);
     button.addEventListener("click", async () => {
       if (record) await loadRecord(record, true);
@@ -4778,6 +4856,7 @@ function renderRosterSelection() {
     });
     elements.rosterList.append(button);
   }
+  renderPlayerEditAccess();
   if (partyBagAvailable) renderPartyBag();
 }
 
@@ -4792,7 +4871,7 @@ async function createSheetFor(player) {
       data: initialData,
       updated_by: currentUser.id,
     })
-    .select("id, owner_id, player_name, character_name, data, updated_at, updated_by")
+    .select(SHEET_COLUMNS)
     .single();
   if (error) {
     notify(friendlyError(error));
@@ -4833,7 +4912,7 @@ async function fetchPortalData() {
   if (profile.role === "dm") {
     const [profilesResult, sheetsResult] = await Promise.all([
       supabase.from("profiles").select("id, display_name, role").order("display_name"),
-      supabase.from("character_sheets").select("id, owner_id, player_name, character_name, data, updated_at, updated_by").order("character_name"),
+      supabase.from("character_sheets").select(SHEET_COLUMNS).order("character_name"),
     ]);
     if (profilesResult.error) throw profilesResult.error;
     if (sheetsResult.error) throw sheetsResult.error;
@@ -4845,7 +4924,7 @@ async function fetchPortalData() {
   } else {
     const { data: record, error } = await supabase
       .from("character_sheets")
-      .select("id, owner_id, player_name, character_name, data, updated_at, updated_by")
+      .select(SHEET_COLUMNS)
       .eq("owner_id", currentUser.id)
       .maybeSingle();
     if (error) throw error;
@@ -5085,8 +5164,9 @@ document.addEventListener("pointerdown", (event) => {
   }
 });
 elements.partyBagCarrier.addEventListener("change", assignPartyBagCarrier);
+elements.playerFullEditToggle.addEventListener("change", setPlayerFullEditAccess);
 elements.addCompanionButton.addEventListener("click", () => {
-  if (!isDm()) return;
+  if (!canEditCharacterBuild()) return;
   const companion = elements.companionPreset.value === "cat" ? catCompanion() : blankCompanion();
   sheetState.companions.push(normalizeCompanion(companion));
   renderCompanions();
@@ -5099,7 +5179,7 @@ elements.lifeLegendEntry.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") addLifeLegendEntry();
 });
 elements.addCustomFeature.addEventListener("click", () => {
-  if (!isDm()) return;
+  if (!canEditCharacterBuild()) return;
   sheetState.customFeatures.push({
     id: makeEntryId(), name: "New Custom Feature", source: "Tandora Homebrew", level: 0,
     uses: "", recharge: "", description: "",
@@ -5201,7 +5281,7 @@ elements.rollInspiration.addEventListener("click", () => {
 });
 
 elements.autoHitPoints.addEventListener("change", () => {
-  if (!isDm()) {
+  if (!canEditCharacterBuild()) {
     elements.autoHitPoints.checked = sheetState.settings.autoHitPoints === true;
     return;
   }
@@ -5215,7 +5295,7 @@ elements.autoHitPoints.addEventListener("change", () => {
 });
 
 elements.autoSpellSlots.addEventListener("change", () => {
-  if (!isDm()) {
+  if (!canEditCharacterBuild()) {
     elements.autoSpellSlots.checked = sheetState.settings.autoSpellSlots !== false;
     return;
   }
@@ -5230,7 +5310,7 @@ elements.autoSpellSlots.addEventListener("change", () => {
 
 elements.sheetForm.addEventListener("input", (event) => {
   const control = event.target;
-  if (control.matches("[data-dm-only]") && !isDm()) {
+  if (control.matches("[data-dm-only]") && !canEditCharacterBuild()) {
     hydrateSheet();
     notify("That character-building field can only be changed by the DM.");
     return;

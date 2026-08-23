@@ -88,6 +88,16 @@ eleventyExcludeFromCollections: true
       <span id="roster-count" class="count-chip">0 players</span>
     </div>
     <div id="roster-list" class="roster-list"></div>
+    <div id="player-edit-access" class="player-edit-access" hidden>
+      <div>
+        <strong id="player-edit-access-title">Player editing locked</strong>
+        <small id="player-edit-access-note">Select a character to manage full-sheet editing.</small>
+      </div>
+      <label class="player-edit-toggle">
+        <input id="player-full-edit-toggle" type="checkbox">
+        <span>Allow this player to edit the full character sheet</span>
+      </label>
+    </div>
   </div>
 
   <section id="empty-sheet" class="center-card" hidden>
@@ -367,7 +377,7 @@ eleventyExcludeFromCollections: true
           <section id="party-bag-panel" class="party-bag-panel" data-available="false">
             <div class="bag-heading">
               <div><p class="eyebrow">Party property</p><h3>Shared Bag of Holding</h3></div>
-              <label class="party-bag-carrier"><span>Current carrier</span><select id="party-bag-carrier" data-dm-only><option value="">Unassigned</option></select></label>
+              <label class="party-bag-carrier"><span>Current carrier</span><select id="party-bag-carrier" data-admin-only><option value="">Unassigned</option></select></label>
             </div>
             <p id="party-bag-carrier-note" class="party-bag-carrier-note">Loading the party bag…</p>
             <div id="party-bag-status" class="bag-of-holding-status"></div>

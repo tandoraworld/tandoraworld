@@ -6,13 +6,13 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 
 1. Create a project at Supabase.
 2. Open **SQL Editor**, paste the contents of `supabase/player-portal.sql`, and run it once.
-3. Paste the contents of `supabase/lock-character-build-fields.sql` into a new SQL query and run it once. This installs the server-side DM lock.
+3. Paste the contents of `supabase/lock-character-build-fields.sql` into a new SQL query and run it once. This installs the server-side DM lock and the per-character full-edit permission.
 4. Paste `supabase/character-sheet-snapshots.sql` into another query and run it once. This adds persistent named saves and version history.
 5. Paste `supabase/shared-dice-feed.sql` into another query and run it once. This adds the private live campaign dice feed.
 6. Paste `supabase/shared-party-bag.sql` into another query and run it once. This creates the one campaign-wide Bag of Holding without moving or exposing unrelated character data.
 7. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
 
-For an existing Tandora portal, run any upgrade script not already installed. `supabase/shared-party-bag.sql` is the only database script required specifically for the shared-bag update. The upgrade scripts are rerunnable and do not erase character data.
+For an existing Tandora portal, rerun `supabase/lock-character-build-fields.sql` before deploying the full-edit toggle. It safely adds the permission switch and updates the existing guard without erasing character data. Run `supabase/shared-party-bag.sql` too if the shared-bag update has not already been installed.
 
 To recover Creaigh's original spellbook, run `supabase/restore-creaigh-original-spellbook.sql` after the snapshot schema. It creates a protected **Original Obsidian spellbook** baseline, saves the current full sheet first, and adds only missing original spells. It does not remove newer spells or alter HP, weapons, notes, features, or any other field.
 
@@ -43,7 +43,7 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 
 ## What each role can do
 
-- **Player:** sign in, view and update only their assigned character sheet.
+- **Player:** sign in, view and update only their assigned character sheet. Protected build fields remain locked unless the DM temporarily enables full-sheet editing for that character.
 - **DM/admin:** view and update every character sheet and create a sheet for any player account.
 - **Signed-out visitor:** cannot read profiles or character data.
 
@@ -59,9 +59,9 @@ Updates save automatically, can be saved manually, and are broadcast live to ano
 - use **Restore full sheet** to make a saved version current; and
 - delete their own saves, while the DM may manage every non-protected save.
 
-The portal automatically creates a full **Safety save** immediately before every spell recovery or full restore. Original baselines are protected from editing and deletion. Player restores remain subject to the database's DM locks, so a player cannot use an old save to change level, ability scores, proficiencies, attack definitions, or other DM-controlled build data.
+The portal automatically creates a full **Safety save** immediately before every spell recovery or full restore. Original baselines are protected from editing and deletion. Player restores remain subject to the database's DM locks while full-sheet editing is disabled.
 
-Permanent character-building fields are DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attack definitions, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, companion definitions, magical-item effect definitions, Bag of Holding limits, automatic-slot settings, and spell-slot maximums. Players retain live control of current/temp HP, Inspiration, conditions and exhaustion, death saves, Normal/ADV/DIS settings, rolls, current charges on charge-enabled weapons and items, ordinary inventory, companion live state, expended spell slots, spells, notes, and their own Life & Legend entries.
+Permanent character-building fields are normally DM-controlled in both the interface and the database: identity and level, base vitals, maximum HP, ability scores, skill and saving-throw proficiencies, attack definitions, class/race choices, background, feats, tools, languages, armor/weapon training, custom features, companion definitions, magical-item effect definitions, automatic-slot settings, and spell-slot maximums. In the DM roster, **Allow this player to edit the full character sheet** grants that one character's owner temporary access to those same build controls. It does not make the player a DM, expose another character, permit campaign administration, or let the player change the permission switch. Turning it off immediately restores the normal locks. Players always retain live control of current/temp HP, Inspiration, conditions and exhaustion, death saves, Normal/ADV/DIS settings, rolls, current charges on charge-enabled weapons and items, ordinary inventory, companion live state, expended spell slots, spells, notes, and their own Life & Legend entries.
 
 The **Conditions** card provides all standard 2014 conditions as a searchable-at-a-glance checklist, including concise reminders of what each condition does. Active conditions become removable chips, custom campaign statuses can be added, and Exhaustion is tracked separately from level 0 through 6 with its cumulative effect displayed.
 

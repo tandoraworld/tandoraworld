@@ -54,6 +54,10 @@ The **Attacks & Weapons** card stores weapon name, attack bonus, damage dice, da
 
 The DM may enable **Track charges for this weapon** on an individual attack. Weapons without that option remain unchanged and show no charge interface to players. A charge-enabled weapon stores its maximum, current count, recharge rule, and optional homebrew reminder. Players and the DM can spend or restore one charge at a time. Weapons configured to refill on a long rest are restored by the portal's **Long rest** button; manual or dawn-based recharge rules remain under player/DM control.
 
+Charged weapons may also expose a **Confirm hit +1** control and any number of DM-configured release actions. Each release has its own charge cost, primary damage, damage type, number of secondary arcs, damage per arc, and notes. A release is disabled until enough charges are stored. Activating it spends the correct charges automatically and rolls the main and arc damage as separate packets.
+
+Every signed-in person has an independent **Digital / Physical dice** preference in the dashboard bar. Digital mode generates results on screen. Physical mode changes roll buttons into dice instructions while resource-changing actions still expend spell slots or weapon charges correctly. The preference is saved in that person's browser and does not alter the character sheet.
+
 ## Automatic 2014 character rules
 
 The portal reuses Tandora's D&D 5e 2014/legacy feature catalog. Enter a character's **Race**, **Subrace**, **Class**, **Subclass**, and **Level** at the top of the sheet. Matching racial, class, and subclass features appear automatically with short rules reminders and source labels. These derived features are not copied into Supabase, so changing level or identity updates them immediately without overwriting imported notes.

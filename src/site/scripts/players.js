@@ -21,6 +21,7 @@ const elements = {
   roleBadge: $("role-badge"),
   welcomeName: $("welcome-name"),
   permissionNote: $("sheet-permission-note"),
+  diceModeToggle: $("dice-mode-toggle"),
   saveState: $("save-state"),
   saveButton: $("save-button"),
   dmPanel: $("dm-panel"),
@@ -71,6 +72,7 @@ let saveTimer;
 let toastTimer;
 let realtimeChannel;
 let routeRevision = 0;
+let physicalDice = false;
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -295,8 +297,18 @@ function normalizeSheet(data, playerName = "") {
     if (typeof attack === "string") return {
       name: attack, attackBonus: 0, damage: "", damageType: "", notes: "",
       usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
+      gainChargeOnHit: false, chargeActions: [],
     };
     const maxCharges = Math.max(0, Math.floor(Number(attack?.maxCharges) || 0));
+    const chargeActions = Array.isArray(attack?.chargeActions) ? attack.chargeActions.map((action) => ({
+      name: String(action?.name || "").trim(),
+      cost: Math.max(1, Math.floor(Number(action?.cost) || 1)),
+      damage: String(action?.damage || "").trim(),
+      damageType: String(action?.damageType || attack?.damageType || "").trim(),
+      arcCount: Math.min(20, Math.max(0, Math.floor(Number(action?.arcCount) || 0))),
+      arcDamage: String(action?.arcDamage || "").trim(),
+      notes: String(action?.notes || "").trim(),
+    })) : [];
     return {
       name: String(attack?.name || "").trim(),
       attackBonus: Number(attack?.attackBonus) || 0,
@@ -308,6 +320,8 @@ function normalizeSheet(data, playerName = "") {
       maxCharges,
       recharge: attack?.recharge === "longRest" ? "longRest" : "manual",
       rechargeNotes: String(attack?.rechargeNotes || "").trim(),
+      gainChargeOnHit: attack?.gainChargeOnHit === true,
+      chargeActions,
     };
   });
   const legacySpellNames = normalized.features
@@ -354,6 +368,37 @@ function notify(message) {
   elements.toast.textContent = message;
   elements.toast.hidden = false;
   toastTimer = setTimeout(() => { elements.toast.hidden = true; }, 3800);
+}
+
+function dicePreferenceKey() {
+  return `tandora-dice-mode:${currentUser?.id || "signed-out"}`;
+}
+
+function renderDiceMode() {
+  elements.diceModeToggle.dataset.mode = physicalDice ? "physical" : "digital";
+  elements.diceModeToggle.setAttribute("aria-pressed", String(physicalDice));
+  elements.diceModeToggle.querySelector("strong").textContent = physicalDice ? "Physical" : "Digital";
+  elements.diceModeToggle.title = physicalDice
+    ? "Roll buttons show physical-dice instructions"
+    : "Roll buttons generate digital results";
+}
+
+function loadDicePreference() {
+  try {
+    physicalDice = localStorage.getItem(dicePreferenceKey()) === "physical";
+  } catch {
+    physicalDice = false;
+  }
+  renderDiceMode();
+}
+
+function saveDicePreference() {
+  try {
+    localStorage.setItem(dicePreferenceKey(), physicalDice ? "physical" : "digital");
+  } catch {
+    // The preference still works for this page when browser storage is unavailable.
+  }
+  renderDiceMode();
 }
 
 function friendlyError(error) {
@@ -607,6 +652,15 @@ function signedNumber(value) {
 }
 
 function rollCheck(label, modifier, mode) {
+  if (physicalDice) {
+    const dice = mode === "advantage"
+      ? "roll 2d20 and keep the higher die"
+      : mode === "disadvantage"
+        ? "roll 2d20 and keep the lower die"
+        : "roll 1d20";
+    notify(`${label}: ${dice}, then ${modifier >= 0 ? "add" : "subtract"} ${Math.abs(modifier)}.`);
+    return;
+  }
   const first = 1 + Math.floor(Math.random() * 20);
   const second = mode === "normal" ? null : 1 + Math.floor(Math.random() * 20);
   const die = mode === "advantage" ? Math.max(first, second) : mode === "disadvantage" ? Math.min(first, second) : first;
@@ -806,14 +860,71 @@ function createAttackField(labelText, value, placeholder, index, key, type = "te
   return label;
 }
 
-function rollDamage(expression) {
+function parseDamageExpression(expression) {
   const match = String(expression ?? "").match(/^\s*(\d*)d(\d+)(?:\s*([+-])\s*(\d+))?\s*$/i);
   if (!match) return null;
   const count = Math.min(20, Math.max(1, Number(match[1]) || 1));
   const sides = Math.min(1000, Math.max(2, Number(match[2]) || 0));
   const modifier = (match[3] === "-" ? -1 : 1) * (Number(match[4]) || 0);
+  return { count, sides, modifier };
+}
+
+function rollDamage(expression) {
+  const parsed = parseDamageExpression(expression);
+  if (!parsed) return null;
+  const { count, sides, modifier } = parsed;
   const dice = Array.from({ length: count }, () => 1 + Math.floor(Math.random() * sides));
   return { dice, modifier, total: Math.max(0, dice.reduce((sum, roll) => sum + roll, 0) + modifier) };
+}
+
+function formatDamageRoll(result) {
+  const modifier = result.modifier ? ` ${result.modifier > 0 ? "+" : "−"} ${Math.abs(result.modifier)}` : "";
+  return `[${result.dice.join(", ")}]${modifier} = ${result.total}`;
+}
+
+function releaseChargeAction(attack, action) {
+  const cost = Math.max(1, Number(action.cost) || 1);
+  if (attack.currentCharges < cost) {
+    notify(`${action.name || "Charge release"} needs ${cost} charge${cost === 1 ? "" : "s"}.`);
+    return;
+  }
+  if (!parseDamageExpression(action.damage)) {
+    notify("The DM needs to enter primary damage in dice format, such as 2d6.");
+    return;
+  }
+  const arcCount = Math.max(0, Number(action.arcCount) || 0);
+  if (arcCount > 0 && !parseDamageExpression(action.arcDamage)) {
+    notify("The DM needs to enter arc damage in dice format, such as 1d6.");
+    return;
+  }
+
+  if (physicalDice) {
+    attack.currentCharges -= cost;
+    const damageType = action.damageType ? ` ${action.damageType.toLowerCase()}` : "";
+    const instructions = [`roll ${action.damage}${damageType} for the main target`];
+    if (arcCount > 0) instructions.push(`roll ${action.arcDamage}${damageType} separately for each of ${arcCount} arc${arcCount === 1 ? "" : "s"}`);
+    const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
+    renderAttacks();
+    markDirty();
+    notify(`${action.name || "Charge release"}: ${instructions.join("; ")}. ${remaining}.`);
+    return;
+  }
+
+  const primary = rollDamage(action.damage);
+  const arcs = [];
+  for (let index = 0; index < arcCount; index += 1) {
+    const arc = rollDamage(action.arcDamage);
+    arcs.push(arc);
+  }
+
+  attack.currentCharges -= cost;
+  const damageType = action.damageType ? ` ${action.damageType.toLowerCase()}` : "";
+  const results = [`Main ${formatDamageRoll(primary)}${damageType}`];
+  arcs.forEach((arc, index) => results.push(`Arc ${index + 1} ${formatDamageRoll(arc)}${damageType}`));
+  const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
+  renderAttacks();
+  markDirty();
+  notify(`${action.name || "Charge release"}: ${results.join("; ")}. ${remaining}.`);
 }
 
 function renderAttacks() {
@@ -910,14 +1021,109 @@ function renderAttacks() {
         });
         ruleLabel.append(rule);
 
-        configuration.append(maximumLabel, rechargeLabel, ruleLabel);
+        const onHitLabel = document.createElement("label");
+        onHitLabel.className = "attack-charge-on-hit";
+        const onHit = document.createElement("input");
+        onHit.type = "checkbox";
+        onHit.checked = attack.gainChargeOnHit;
+        onHit.dataset.dmOnly = "";
+        const onHitText = document.createElement("span");
+        onHitText.textContent = "Show a Confirm hit button that gains 1 charge";
+        onHitLabel.append(onHit, onHitText);
+        onHit.addEventListener("change", () => {
+          attack.gainChargeOnHit = onHit.checked;
+          renderAttacks();
+          markDirty();
+        });
+
+        configuration.append(maximumLabel, rechargeLabel, ruleLabel, onHitLabel);
         chargeBuilder.append(configuration);
+
+        const actionBuilder = document.createElement("section");
+        actionBuilder.className = "charge-action-builder";
+        const actionHeading = document.createElement("div");
+        actionHeading.className = "charge-action-builder-heading";
+        const actionTitle = document.createElement("h4");
+        actionTitle.textContent = "Charge releases";
+        const addAction = document.createElement("button");
+        addAction.type = "button";
+        addAction.className = "button button--secondary";
+        addAction.dataset.dmOnly = "";
+        addAction.textContent = "Add release action";
+        addAction.addEventListener("click", () => {
+          attack.chargeActions.push({
+            name: "Charge Release", cost: 1, damage: "1d6", damageType: attack.damageType || "",
+            arcCount: 0, arcDamage: "1d6", notes: "",
+          });
+          renderAttacks();
+          markDirty();
+          const actionIndex = attack.chargeActions.length - 1;
+          elements.attacksList.querySelector(`[data-charge-attack-index="${index}"][data-charge-action-index="${actionIndex}"][data-charge-action-key="name"]`)?.focus();
+        });
+        actionHeading.append(actionTitle, addAction);
+        actionBuilder.append(actionHeading);
+
+        const actionEditors = document.createElement("div");
+        actionEditors.className = "charge-action-editors";
+        attack.chargeActions.forEach((action, actionIndex) => {
+          const editor = document.createElement("article");
+          editor.className = "charge-action-editor";
+          const makeActionInput = (labelText, key, placeholder, type = "text", minimum = "") => {
+            const label = document.createElement("label");
+            label.className = `charge-action-field charge-action-field--${key}`;
+            label.append(document.createTextNode(labelText));
+            const input = document.createElement("input");
+            input.type = type;
+            input.value = action[key] ?? "";
+            input.placeholder = placeholder;
+            input.dataset.dmOnly = "";
+            input.dataset.chargeAttackIndex = String(index);
+            input.dataset.chargeActionIndex = String(actionIndex);
+            input.dataset.chargeActionKey = key;
+            if (type === "number") {
+              input.min = minimum;
+              input.inputMode = "numeric";
+            }
+            input.addEventListener("input", () => {
+              action[key] = type === "number" ? Math.max(Number(minimum) || 0, Math.floor(Number(input.value) || 0)) : input.value;
+              markDirty();
+            });
+            input.addEventListener("change", renderAttacks);
+            label.append(input);
+            return label;
+          };
+          editor.append(
+            makeActionInput("Release name", "name", "Two-charge release"),
+            makeActionInput("Charge cost", "cost", "2", "number", "1"),
+            makeActionInput("Primary damage", "damage", "2d6"),
+            makeActionInput("Damage type", "damageType", "Lightning"),
+            makeActionInput("Number of arcs", "arcCount", "1", "number", "0"),
+            makeActionInput("Damage per arc", "arcDamage", "1d6"),
+            makeActionInput("Notes", "notes", "One nearby enemy is struck by an arc"),
+          );
+          const removeAction = document.createElement("button");
+          removeAction.type = "button";
+          removeAction.className = "charge-action-remove";
+          removeAction.dataset.dmOnly = "";
+          removeAction.textContent = "×";
+          removeAction.setAttribute("aria-label", `Remove ${action.name || "charge release"}`);
+          removeAction.addEventListener("click", () => {
+            attack.chargeActions.splice(actionIndex, 1);
+            renderAttacks();
+            markDirty();
+          });
+          editor.append(removeAction);
+          actionEditors.append(editor);
+        });
+        actionBuilder.append(actionEditors);
+        chargeBuilder.append(actionBuilder);
       }
 
       fields.append(chargeBuilder);
     }
 
     let chargePanel;
+    let chargeReleaseList;
     if (attack.usesCharges) {
       const maximum = Math.max(1, Number(attack.maxCharges) || 1);
       const current = Math.min(maximum, Math.max(0, Number(attack.currentCharges) || 0));
@@ -970,6 +1176,51 @@ function renderAttacks() {
       });
       chargeActions.append(spend, restore);
       chargePanel.append(chargeStatus, chargeRule, chargeActions);
+
+      if (attack.chargeActions.length) {
+        chargeReleaseList = document.createElement("section");
+        chargeReleaseList.className = "charge-release-list";
+        const releaseHeading = document.createElement("h4");
+        releaseHeading.textContent = "Charged attacks";
+        chargeReleaseList.append(releaseHeading);
+        for (const action of attack.chargeActions) {
+          const cost = Math.max(1, Number(action.cost) || 1);
+          const release = document.createElement("article");
+          release.className = "charge-release";
+          const identity = document.createElement("div");
+          identity.className = "charge-release-identity";
+          const name = document.createElement("strong");
+          name.textContent = action.name || "Charge Release";
+          const costLabel = document.createElement("span");
+          costLabel.textContent = `${cost} charge${cost === 1 ? "" : "s"}`;
+          identity.append(name, costLabel);
+
+          const mechanics = document.createElement("div");
+          mechanics.className = "charge-release-mechanics";
+          const primary = document.createElement("span");
+          primary.textContent = `${action.damage || "Damage not set"}${action.damageType ? ` ${action.damageType}` : ""}`;
+          mechanics.append(primary);
+          if (action.arcCount > 0) {
+            const arcs = document.createElement("span");
+            arcs.textContent = `${action.arcCount} arc${action.arcCount === 1 ? "" : "s"} × ${action.arcDamage || "damage not set"}`;
+            mechanics.append(arcs);
+          }
+          if (action.notes) {
+            const notes = document.createElement("small");
+            notes.textContent = action.notes;
+            mechanics.append(notes);
+          }
+
+          const releaseButton = document.createElement("button");
+          releaseButton.type = "button";
+          releaseButton.className = "button button--charge-release";
+          releaseButton.textContent = "Release";
+          releaseButton.disabled = current < cost;
+          releaseButton.addEventListener("click", () => releaseChargeAction(attack, action));
+          release.append(identity, mechanics, releaseButton);
+          chargeReleaseList.append(release);
+        }
+      }
     }
 
     const actions = document.createElement("div");
@@ -979,11 +1230,32 @@ function renderAttacks() {
     attackButton.className = "button button--attack-roll";
     attackButton.textContent = "Attack";
     attackButton.addEventListener("click", () => {
-      const natural = 1 + Math.floor(Math.random() * 20);
       const bonus = Number(attack.attackBonus) || 0;
+      if (physicalDice) {
+        notify(`${attack.name || "Attack"}: roll 1d20, then ${bonus >= 0 ? "add" : "subtract"} ${Math.abs(bonus)}.`);
+        return;
+      }
+      const natural = 1 + Math.floor(Math.random() * 20);
       const total = natural + bonus;
       const result = natural === 20 ? " · natural 20!" : natural === 1 ? " · natural 1" : "";
       notify(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total}${result}`);
+    });
+
+    const confirmHitButton = document.createElement("button");
+    confirmHitButton.type = "button";
+    confirmHitButton.className = "button button--confirm-hit";
+    confirmHitButton.textContent = "Confirm hit +1";
+    confirmHitButton.hidden = !(attack.usesCharges && attack.gainChargeOnHit);
+    confirmHitButton.disabled = attack.currentCharges >= attack.maxCharges;
+    confirmHitButton.addEventListener("click", () => {
+      if (!attack.usesCharges || !attack.gainChargeOnHit || attack.currentCharges >= attack.maxCharges) {
+        notify(`${attack.name || "Weapon"} is already at maximum charges.`);
+        return;
+      }
+      attack.currentCharges += 1;
+      renderAttacks();
+      markDirty();
+      notify(`${attack.name || "Weapon"} hit confirmed — ${attack.currentCharges}/${attack.maxCharges} charges stored.`);
     });
 
     const damageButton = document.createElement("button");
@@ -991,6 +1263,15 @@ function renderAttacks() {
     damageButton.className = "button button--damage-roll";
     damageButton.textContent = "Damage";
     damageButton.addEventListener("click", () => {
+      if (physicalDice) {
+        if (!parseDamageExpression(attack.damage)) {
+          notify("Enter damage in dice format, such as 1d8 + 3.");
+          return;
+        }
+        const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
+        notify(`${attack.name || "Attack"} damage: roll ${attack.damage}${type}.`);
+        return;
+      }
       const result = rollDamage(attack.damage);
       if (!result) {
         notify("Enter damage in dice format, such as 1d8 + 3.");
@@ -1017,9 +1298,10 @@ function renderAttacks() {
       notify(`${removedName} removed.`);
     });
 
-    actions.append(attackButton, damageButton, removeButton);
+    actions.append(attackButton, confirmHitButton, damageButton, removeButton);
     row.append(fields);
     if (chargePanel) row.append(chargePanel);
+    if (chargeReleaseList) row.append(chargeReleaseList);
     row.append(actions);
     elements.attacksList.append(row);
   });
@@ -1030,6 +1312,7 @@ function addAttack() {
   sheetState.attacks.push({
     name: "", attackBonus: 0, damage: "", damageType: "", notes: "",
     usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
+    gainChargeOnHit: false, chargeActions: [],
   });
   renderAttacks();
   markDirty();
@@ -1330,6 +1613,7 @@ async function fetchPortalData() {
   if (profileError) throw new Error("Your portal profile is missing. Ask the DM to finish setting up your account.");
 
   currentProfile = profile;
+  loadDicePreference();
   elements.welcomeName.textContent = profile.display_name;
   elements.roleBadge.textContent = profile.role === "dm" ? "DM / Admin" : "Player";
   elements.dmPanel.hidden = profile.role !== "dm";
@@ -1445,6 +1729,13 @@ elements.signOut.addEventListener("click", async () => {
   await supabase.auth.signOut();
 });
 elements.saveButton.addEventListener("click", saveSheet);
+elements.diceModeToggle.addEventListener("click", () => {
+  physicalDice = !physicalDice;
+  saveDicePreference();
+  notify(physicalDice
+    ? "Physical dice mode on — roll buttons now show dice instructions."
+    : "Digital dice mode on — roll buttons now generate results.");
+});
 elements.addAttackButton.addEventListener("click", addAttack);
 elements.addSpellButton.addEventListener("click", addSpell);
 elements.newSpellName.addEventListener("keydown", (event) => {

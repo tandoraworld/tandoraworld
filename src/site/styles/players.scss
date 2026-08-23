@@ -250,10 +250,12 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .health-controls .compact-field + .compact-field { margin-left: 0; }
 
 .abilities-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; }
-.ability-card { justify-items: center; padding: 14px 7px 10px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 44% 44% 12px 12px; background: rgba(0, 0, 0, 0.16); }
+.ability-card { display: grid; justify-items: center; gap: 5px; padding: 14px 7px 10px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 44% 44% 12px 12px; background: rgba(0, 0, 0, 0.16); }
 .ability-card > span { color: var(--gold); font-size: 0.56rem; letter-spacing: 0.08em; text-transform: uppercase; }
 .ability-card strong { font: 600 1.5rem "Cinzel", serif; color: var(--gold-bright); }
 .ability-card input { width: 52px; min-height: 30px; padding: 0 3px; text-align: center; }
+.ability-check-button { min-height: 26px; padding: 0 9px; border: 1px solid rgba(228, 201, 140, 0.3); border-radius: 7px; cursor: pointer; color: var(--gold); background: rgba(228, 201, 140, 0.08); font-size: 0.57rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.ability-check-button:hover { border-color: rgba(228, 201, 140, 0.58); background: rgba(228, 201, 140, 0.14); }
 
 .checks-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .checks-list--compact { grid-template-columns: 1fr; }
@@ -304,10 +306,12 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 
 .attacks-list { display: grid; gap: 10px; }
 .attack-row { display: grid; gap: 10px; padding: 14px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 11px; background: rgba(0, 0, 0, 0.16); }
-.attack-fields { display: grid; grid-template-columns: minmax(140px, 1.15fr) 92px 125px 105px minmax(145px, 1fr); gap: 9px; }
+.attack-fields { display: grid; grid-template-columns: minmax(140px, 1.15fr) 92px 125px 105px minmax(125px, 0.8fr); gap: 9px; }
 .attack-field { min-width: 0; gap: 5px; }
 .attack-field > span { color: var(--ink-muted); font-size: 0.57rem; letter-spacing: 0.07em; text-transform: uppercase; }
 .attack-field input { min-height: 36px; padding: 0 9px; }
+.attack-field--notes { grid-column: 1 / -1; }
+.attack-field textarea { min-height: 68px; padding: 9px; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 0.68rem; line-height: 1.45; }
 .attack-field--attackBonus input[readonly] { color: var(--gold-bright); background: rgba(228, 201, 140, 0.06); }
 .attack-calculation { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(180px, 1fr) minmax(145px, auto) 110px minmax(155px, 1fr); align-items: end; gap: 9px; padding: 10px 11px; border: 1px solid rgba(228, 201, 140, 0.13); border-radius: 9px; background: rgba(228, 201, 140, 0.035); }
 .attack-calculation > label { min-width: 0; gap: 5px; color: var(--ink-muted); font-size: 0.56rem; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -393,12 +397,39 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 
 .spellbook-add { display: grid; grid-template-columns: minmax(180px, 1fr) 140px auto; align-items: end; gap: 10px; margin-bottom: 16px; padding: 14px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(0, 0, 0, 0.14); }
 .spellbook-add .button { min-height: 42px; }
+.spell-custom-toggle { grid-column: 1; justify-self: start; }
+.spell-catalog-note { grid-column: 2 / -1; align-self: center; color: var(--ink-muted); font-size: 0.64rem; line-height: 1.4; }
+.spell-catalog-note[data-match="true"] { color: var(--heal); }
+.custom-spell-builder { margin: 0 0 16px; padding: 16px; border: 1px solid rgba(228, 201, 140, 0.2); border-radius: 11px; background: rgba(228, 201, 140, 0.045); }
+.custom-spell-builder-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.custom-spell-builder-heading h3 { margin: 0; color: var(--gold-bright); font: 600 0.95rem "Cinzel", serif; }
+.custom-spell-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 10px; }
+.custom-spell-fields label { min-width: 0; font-size: 0.64rem; }
+.custom-spell-fields input, .custom-spell-fields select { min-height: 36px; padding: 0 9px; font-size: 0.7rem; }
+.custom-spell-fields textarea { min-height: 84px; padding: 9px; font-size: 0.7rem; line-height: 1.45; }
+.custom-spell-wide { grid-column: 1 / -1; }
+.custom-spell-checkbox { display: inline-flex; grid-template-columns: none; flex-direction: row; align-items: center; gap: 8px; min-height: 36px; color: var(--gold); }
+.custom-spell-checkbox input { width: 16px; min-width: 16px; height: 16px; min-height: 16px; margin: 0; accent-color: var(--gold); }
+.custom-spell-builder > .button { min-height: 38px; margin-top: 12px; }
 .spellbook-list { display: grid; gap: 8px; }
-.spellbook-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(150px, 0.7fr) 76px 34px; align-items: center; gap: 9px; padding: 11px 12px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(0, 0, 0, 0.16); }
+.spellbook-row { display: grid; gap: 11px; padding: 13px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(0, 0, 0, 0.16); }
+.spellbook-main { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(150px, 0.7fr) 76px 34px; align-items: center; gap: 9px; }
 .spellbook-identity { min-width: 0; }
 .spellbook-identity strong, .spellbook-identity small { display: block; }
 .spellbook-identity strong { overflow: hidden; color: var(--gold-bright); font-family: "Cinzel", serif; text-overflow: ellipsis; white-space: nowrap; }
 .spellbook-identity small { margin-top: 3px; color: var(--ink-muted); font-size: 0.66rem; }
+.spellbook-metadata { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.spellbook-metadata > div { min-width: 0; padding: 8px 9px; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; background: rgba(255, 255, 255, 0.018); }
+.spellbook-metadata span, .spellbook-metadata strong { display: block; }
+.spellbook-metadata span { color: var(--gold); font-size: 0.52rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.spellbook-metadata strong { margin-top: 4px; overflow-wrap: anywhere; color: #ded6ca; font-size: 0.65rem; font-weight: 500; line-height: 1.4; }
+.spellbook-description, .custom-spell-editor { padding-top: 2px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.spellbook-description > summary, .custom-spell-editor > summary { padding-top: 9px; cursor: pointer; color: var(--gold); font-size: 0.65rem; font-weight: 700; }
+.spellbook-description p { margin: 10px 0 0; color: #d7d0c4; font-size: 0.69rem; line-height: 1.65; text-shadow: none; white-space: pre-line; }
+.spellbook-description p strong { color: var(--gold-bright); }
+.spellbook-description small { display: block; margin-top: 10px; color: var(--ink-muted); font-size: 0.61rem; line-height: 1.5; }
+.custom-spell-editor .custom-spell-fields { margin-top: 12px; padding: 12px; border: 1px solid rgba(228, 201, 140, 0.1); border-radius: 9px; background: rgba(228, 201, 140, 0.025); }
+.custom-spell-refresh { grid-column: 1 / -1; justify-self: start; min-height: 34px; }
 .spell-slot-select { min-height: 36px; font-size: 0.7rem; }
 .button--cast { min-height: 36px; color: #1a1710; background: linear-gradient(135deg, #f4ddb0, #caaa6d); }
 .spell-remove { display: grid; width: 32px; height: 32px; padding: 0; place-items: center; border: 1px solid rgba(239, 140, 126, 0.25); border-radius: 8px; cursor: pointer; color: #ffc2b8; background: rgba(139, 52, 42, 0.18); font-size: 1.15rem; }
@@ -577,8 +608,13 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
   .attack-actions .button { flex: 1 1 calc(50% - 5px); }
   .spellbook-add { grid-template-columns: 1fr 120px; }
   .spellbook-add .button { grid-column: 1 / -1; }
-  .spellbook-row { grid-template-columns: minmax(0, 1fr) 76px 34px; }
-  .spellbook-identity { grid-column: 1 / -1; }
+  .spell-custom-toggle, .spell-catalog-note { grid-column: 1 / -1; }
+  .spellbook-main { grid-template-columns: minmax(0, 1fr) 76px 34px; }
+  .spellbook-main .spellbook-identity { grid-column: 1 / -1; }
+  .spellbook-metadata { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .custom-spell-builder-heading { align-items: stretch; flex-direction: column; }
+  .custom-spell-fields { grid-template-columns: 1fr; }
+  .custom-spell-wide, .custom-spell-refresh { grid-column: auto; }
   .slot-heading { align-items: start; flex-direction: column; }
   .auto-rules-toggle { text-align: left; }
   .spell-grid, .sheet-column--side { grid-template-columns: 1fr; }

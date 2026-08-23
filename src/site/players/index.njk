@@ -151,11 +151,12 @@ eleventyExcludeFromCollections: true
           <div class="section-heading"><div><p class="eyebrow">Core traits</p><h2>Abilities</h2></div></div>
           <div class="abilities-grid">
             {% for ability in ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] %}
-            <label class="ability-card">
+            <div class="ability-card">
               <span>{{ ability }}</span>
               <strong data-modifier="abilities.{{ ability }}">+0</strong>
-              <input data-field="abilities.{{ ability }}" data-dm-only type="number" min="1" max="30" inputmode="numeric">
-            </label>
+              <label><span class="sr-only">{{ ability }} score</span><input data-field="abilities.{{ ability }}" data-dm-only type="number" min="1" max="30" inputmode="numeric"></label>
+              <button class="ability-check-button" data-ability-check="{{ ability }}" type="button">Check</button>
+            </div>
             {% endfor %}
           </div>
         </section>
@@ -200,7 +201,8 @@ eleventyExcludeFromCollections: true
           </div>
           <div id="attacks-list" class="attacks-list"></div>
           <p id="attacks-empty" class="attacks-empty">No attacks added yet.</p>
-          <p class="attack-help">Damage accepts entries such as <code>1d8 + 3</code>. Rolls are private to this screen.</p>
+          <datalist id="standard-weapon-options"></datalist>
+          <p class="attack-help">Enter a standard weapon name to prefill its editable damage, type, range, and properties. Damage accepts entries such as <code>1d8 + 3</code>.</p>
         </section>
 
         <section class="glass-card section-card">
@@ -210,15 +212,49 @@ eleventyExcludeFromCollections: true
           </div>
 
           <div class="spellbook-add" aria-label="Add a spell">
-            <label>Spell name <input id="new-spell-name" autocomplete="off" placeholder="Cure Wounds"></label>
+            <label>Spell name <input id="new-spell-name" list="spell-catalog-options" autocomplete="off" placeholder="Cure Wounds"></label>
             <label>Base level
               <select id="new-spell-level">
                 <option value="0">Cantrip</option>
                 {% for level in [1,2,3,4,5,6,7,8,9] %}<option value="{{ level }}">Level {{ level }}</option>{% endfor %}
               </select>
             </label>
-            <button id="add-spell-button" class="button button--secondary" type="button">Add spell</button>
+            <button id="add-spell-button" class="button button--secondary" type="button">Add from catalog</button>
+            <button id="custom-spell-toggle" class="text-button spell-custom-toggle" type="button">Create a custom spell</button>
+            <small id="spell-catalog-note" class="spell-catalog-note">Choose a spell from Tandora’s 2014/legacy spell database.</small>
+            <datalist id="spell-catalog-options"></datalist>
           </div>
+
+          <section id="custom-spell-builder" class="custom-spell-builder" hidden>
+            <div class="custom-spell-builder-heading">
+              <div><p class="eyebrow">Tandora homebrew</p><h3>New custom spell</h3></div>
+              <button id="custom-spell-cancel" class="text-button" type="button">Cancel</button>
+            </div>
+            <div class="custom-spell-fields">
+              <label>Spell name <input id="custom-spell-name" autocomplete="off" placeholder="Emberglass Ward"></label>
+              <label>Level
+                <select id="custom-spell-level">
+                  <option value="0">Cantrip</option>
+                  {% for level in [1,2,3,4,5,6,7,8,9] %}<option value="{{ level }}">Level {{ level }}</option>{% endfor %}
+                </select>
+              </label>
+              <label>School <input id="custom-spell-school" autocomplete="off" placeholder="Abjuration"></label>
+              <label>Casting time <input id="custom-spell-cast" autocomplete="off" placeholder="1 action"></label>
+              <label>Range <input id="custom-spell-range" autocomplete="off" placeholder="60 feet"></label>
+              <label>Duration <input id="custom-spell-duration" autocomplete="off" placeholder="Concentration, up to 1 minute"></label>
+              <label>Components <input id="custom-spell-components" autocomplete="off" placeholder="V, S, M"></label>
+              <label>Material component <input id="custom-spell-material" autocomplete="off" placeholder="A shard of amber"></label>
+              <label>Source / book <input id="custom-spell-book" autocomplete="off" placeholder="Tandora Homebrew"></label>
+              <label>Class lists <input id="custom-spell-classes" autocomplete="off" placeholder="Druid, Ranger"></label>
+              <label>Saving throw <input id="custom-spell-save" autocomplete="off" placeholder="DEX"></label>
+              <label>Spell attack <select id="custom-spell-attack"><option value="">None</option><option value="melee">Melee</option><option value="ranged">Ranged</option></select></label>
+              <label class="custom-spell-checkbox"><input id="custom-spell-concentration" type="checkbox"> Concentration</label>
+              <label class="custom-spell-checkbox"><input id="custom-spell-ritual" type="checkbox"> Ritual</label>
+              <label class="custom-spell-wide">Full description <textarea id="custom-spell-description" rows="5" placeholder="Describe the complete effect, targets, rolls, and limits."></textarea></label>
+              <label class="custom-spell-wide">At higher levels <textarea id="custom-spell-upcast" rows="3" placeholder="Describe how the spell changes when cast with a higher-level slot."></textarea></label>
+            </div>
+            <button id="custom-spell-add" class="button button--secondary" type="button">Add custom spell</button>
+          </section>
 
           <div id="spellbook-list" class="spellbook-list"></div>
           <p id="spellbook-empty" class="spellbook-empty">No spells added yet.</p>

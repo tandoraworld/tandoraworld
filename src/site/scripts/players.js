@@ -1,4 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm";
+import { SPELL_CATALOG, STANDARD_WEAPONS } from "./catalog2014.js";
 import { deriveCharacterFeatures } from "./rules2014.js";
 import { calculateSpellSlotProgression } from "./spellSlots2014.js";
 
@@ -65,6 +66,29 @@ const elements = {
   newSpellName: $("new-spell-name"),
   newSpellLevel: $("new-spell-level"),
   addSpellButton: $("add-spell-button"),
+  spellCatalogOptions: $("spell-catalog-options"),
+  spellCatalogNote: $("spell-catalog-note"),
+  standardWeaponOptions: $("standard-weapon-options"),
+  customSpellToggle: $("custom-spell-toggle"),
+  customSpellBuilder: $("custom-spell-builder"),
+  customSpellCancel: $("custom-spell-cancel"),
+  customSpellAdd: $("custom-spell-add"),
+  customSpellName: $("custom-spell-name"),
+  customSpellLevel: $("custom-spell-level"),
+  customSpellSchool: $("custom-spell-school"),
+  customSpellCast: $("custom-spell-cast"),
+  customSpellRange: $("custom-spell-range"),
+  customSpellDuration: $("custom-spell-duration"),
+  customSpellComponents: $("custom-spell-components"),
+  customSpellMaterial: $("custom-spell-material"),
+  customSpellBook: $("custom-spell-book"),
+  customSpellClasses: $("custom-spell-classes"),
+  customSpellSave: $("custom-spell-save"),
+  customSpellAttack: $("custom-spell-attack"),
+  customSpellConcentration: $("custom-spell-concentration"),
+  customSpellRitual: $("custom-spell-ritual"),
+  customSpellDescription: $("custom-spell-description"),
+  customSpellUpcast: $("custom-spell-upcast"),
   longRestButton: $("long-rest-button"),
   autoSpellSlots: $("auto-spell-slots"),
   slotRulesNote: $("slot-rules-note"),
@@ -95,6 +119,10 @@ let physicalDice = false;
 let rollHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
+
+const normalizeCatalogKey = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const SPELLS_BY_KEY = new Map(SPELL_CATALOG.map((spell) => [normalizeCatalogKey(spell.name), spell]));
+const WEAPONS_BY_KEY = new Map(Object.entries(STANDARD_WEAPONS).map(([name, weapon]) => [normalizeCatalogKey(name), { name, ...weapon }]));
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -203,6 +231,83 @@ const TRAINING_DEFINITIONS = [
   { key: "weapons", label: "Weapon training", options: WEAPON_OPTIONS, placeholder: "Custom weapon training" },
   { key: "other", label: "Other proficiencies", options: [], placeholder: "Skill, vehicle, game, or campaign training" },
 ];
+
+function catalogSpellFor(name) {
+  return SPELLS_BY_KEY.get(normalizeCatalogKey(name)) || null;
+}
+
+function standardWeaponFor(name) {
+  return WEAPONS_BY_KEY.get(normalizeCatalogKey(name)) || null;
+}
+
+function titleWords(value) {
+  return String(value || "").replace(/(^|[-\s])\w/g, (letter) => letter.toUpperCase());
+}
+
+function standardWeaponRange(weapon) {
+  if (!weapon) return "";
+  if (weapon.kind === "ranged") return weapon.range ? `${weapon.range} ft` : "";
+  const meleeRange = weapon.props?.includes("reach") ? "10 ft" : "5 ft";
+  return weapon.range ? `${meleeRange} · thrown ${weapon.range} ft` : meleeRange;
+}
+
+function standardWeaponNotes(weapon) {
+  if (!weapon) return "";
+  const notes = [`${titleWords(weapon.cat)} weapon`];
+  for (const property of weapon.props || []) notes.push(titleWords(property));
+  if (weapon.versatile) notes.push(`Versatile ${weapon.versatile}`);
+  return notes.join(" · ");
+}
+
+function standardWeaponMode(weapon) {
+  if (!weapon) return "custom";
+  if (weapon.props?.includes("finesse")) return "finesse";
+  return weapon.kind === "ranged" ? "ranged" : "melee";
+}
+
+function applyStandardWeapon(attack, weapon, { onlyMissing = false } = {}) {
+  if (!weapon) return attack;
+  const assign = (key, value) => {
+    if (!onlyMissing || attack[key] == null || attack[key] === "") attack[key] = value;
+  };
+  attack.catalogKey = normalizeCatalogKey(weapon.name);
+  assign("damage", weapon.die || "");
+  assign("damageType", titleWords(weapon.type));
+  assign("range", standardWeaponRange(weapon));
+  assign("notes", standardWeaponNotes(weapon));
+  if (!onlyMissing) {
+    attack.name = weapon.name;
+    attack.attackMode = standardWeaponMode(weapon);
+    attack.attackProficient = true;
+  }
+  return attack;
+}
+
+function normalizeSpellRecord(spell) {
+  const name = String(spell?.name || spell || "").trim();
+  const catalog = catalogSpellFor(name);
+  const isCustom = spell?.isCustom === true || !catalog;
+  const source = isCustom ? (typeof spell === "object" ? spell : { name }) : catalog;
+  return {
+    name: String(source?.name || name).trim(),
+    level: Math.min(9, Math.max(0, Number(source?.level) || 0)),
+    school: String(source?.school || "Unknown").trim(),
+    components: String(source?.components || "—").trim(),
+    cast: String(source?.cast || "1 action").trim(),
+    concentration: source?.concentration === true,
+    duration: String(source?.duration || "Instantaneous").trim(),
+    range: String(source?.range || "Self").trim(),
+    ritual: source?.ritual === true,
+    material: String(source?.material || "").trim(),
+    description: String(source?.description || "No description has been added yet.").trim(),
+    upcast: String(source?.upcast || "").trim(),
+    classes: Array.isArray(source?.classes) ? source.classes.map((item) => String(item).trim()).filter(Boolean) : [],
+    book: String(source?.book || (isCustom ? "Tandora Homebrew" : "2014/legacy rules")).trim(),
+    saves: Array.isArray(source?.saves) ? source.saves.map((item) => String(item).toUpperCase()).filter(Boolean) : [],
+    attack: ["melee", "ranged"].includes(source?.attack) ? source.attack : "",
+    isCustom,
+  };
+}
 
 function defaultSheet(playerName = "") {
   return {
@@ -328,12 +433,8 @@ function normalizeSheet(data, playerName = "") {
     : [];
   const sourceAttacks = Array.isArray(normalized.attacks) ? normalized.attacks : [];
   normalized.attacks = sourceAttacks.map((attack) => {
-    if (typeof attack === "string") return {
-      name: attack, attackBonus: 0, damage: "", damageType: "", notes: "",
-      attackMode: "custom", attackProficient: false, attackExtraBonus: 0,
-      usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
-      gainChargeOnHit: false, chargeActions: [], hitEffects: [],
-    };
+    if (typeof attack === "string") attack = { name: attack };
+    const standardWeapon = standardWeaponFor(attack?.name);
     const maxCharges = Math.max(0, Math.floor(Number(attack?.maxCharges) || 0));
     const chargeActions = Array.isArray(attack?.chargeActions) ? attack.chargeActions.map((action) => ({
       name: String(action?.name || "").trim(),
@@ -360,15 +461,19 @@ function normalizeSheet(data, playerName = "") {
         notes: String(effect?.notes || "").trim(),
       };
     }) : [];
-    return {
+    const normalizedAttack = {
       name: String(attack?.name || "").trim(),
+      catalogKey: String(attack?.catalogKey || (standardWeapon ? normalizeCatalogKey(standardWeapon.name) : "")),
       attackBonus: Number(attack?.attackBonus) || 0,
-      attackMode: ["melee", "ranged", "finesse", "spell", "custom"].includes(attack?.attackMode) ? attack.attackMode : "custom",
-      attackProficient: attack?.attackProficient === true,
+      attackMode: ["melee", "ranged", "finesse", "spell", "custom"].includes(attack?.attackMode)
+        ? attack.attackMode
+        : standardWeaponMode(standardWeapon),
+      attackProficient: attack?.attackProficient == null ? Boolean(standardWeapon) : attack.attackProficient === true,
       attackExtraBonus: Number(attack?.attackExtraBonus) || 0,
       damage: String(attack?.damage || "").trim(),
       damageType: String(attack?.damageType || attack?.type || "").trim(),
-      notes: String(attack?.notes || attack?.range || "").trim(),
+      range: String(attack?.range || "").trim(),
+      notes: String(attack?.notes || "").trim(),
       usesCharges: attack?.usesCharges === true,
       currentCharges: Math.min(maxCharges, Math.max(0, Math.floor(Number(attack?.currentCharges) || 0))),
       maxCharges,
@@ -378,6 +483,7 @@ function normalizeSheet(data, playerName = "") {
       chargeActions,
       hitEffects,
     };
+    return applyStandardWeapon(normalizedAttack, standardWeapon, { onlyMissing: true });
   });
   const legacySpellNames = normalized.features
     .filter((feature) => /^spell:\s*/i.test(String(feature)))
@@ -385,12 +491,9 @@ function normalizeSheet(data, playerName = "") {
     .filter(Boolean);
   const sourceSpells = Array.isArray(normalized.spells) && normalized.spells.length
     ? normalized.spells
-    : legacySpellNames.map((name) => ({ name, level: knownSpellLevels[name.toLowerCase()] ?? 0 }));
+    : legacySpellNames.map((name) => ({ name, level: catalogSpellFor(name)?.level ?? knownSpellLevels[name.toLowerCase()] ?? 0 }));
   normalized.spells = sourceSpells
-    .map((spell) => ({
-      name: String(spell?.name || "").trim(),
-      level: Math.min(9, Math.max(0, Number(spell?.level) || 0)),
-    }))
+    .map(normalizeSpellRecord)
     .filter((spell) => spell.name)
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   normalized.features = normalized.features.filter((feature) => !/^spell:\s*/i.test(String(feature)));
@@ -687,7 +790,7 @@ async function recoverSnapshotSpells(snapshot) {
   const currentNames = new Set((sheetState.spells || []).map((spell) => String(spell.name).trim().toLowerCase()));
   const missing = sourceSpells
     .filter((spell) => spell?.name && !currentNames.has(String(spell.name).trim().toLowerCase()))
-    .map((spell) => ({ name: String(spell.name).trim(), level: Math.min(9, Math.max(0, Number(spell.level) || 0)) }));
+    .map(normalizeSpellRecord);
   if (!missing.length) {
     notify(`No spells are missing compared with “${snapshot.label}”.`);
     return;
@@ -1393,10 +1496,50 @@ function createAttackField(labelText, value, placeholder, index, key, type = "te
   input.dataset.attackKey = key;
   input.dataset.dmOnly = "";
   input.disabled = !isDm();
+  if (key === "name") input.setAttribute("list", "standard-weapon-options");
   if (type === "number") input.inputMode = "numeric";
   input.addEventListener("input", () => {
     if (!isDm()) return;
     sheetState.attacks[index][key] = type === "number" ? Number(input.value) || 0 : input.value;
+    markDirty();
+  });
+  if (key === "name") {
+    input.addEventListener("change", () => {
+      if (!isDm()) return;
+      const attack = sheetState.attacks[index];
+      const weapon = standardWeaponFor(input.value);
+      if (!weapon) {
+        attack.catalogKey = "";
+        return;
+      }
+      if (attack.catalogKey === normalizeCatalogKey(weapon.name) && attack.name === weapon.name) return;
+      applyStandardWeapon(attack, weapon);
+      renderAttacks();
+      markDirty();
+      notify(`${weapon.name} defaults filled in. Every field remains editable.`);
+    });
+  }
+  label.append(caption, input);
+  return label;
+}
+
+function createAttackTextarea(labelText, value, placeholder, index, key) {
+  const label = document.createElement("label");
+  label.className = `attack-field attack-field--${key}`;
+  const caption = document.createElement("span");
+  caption.textContent = labelText;
+  const input = document.createElement("textarea");
+  input.value = value ?? "";
+  input.placeholder = placeholder;
+  input.rows = 2;
+  input.wrap = "soft";
+  input.dataset.attackIndex = String(index);
+  input.dataset.attackKey = key;
+  input.dataset.dmOnly = "";
+  input.disabled = !isDm();
+  input.addEventListener("input", () => {
+    if (!isDm()) return;
+    sheetState.attacks[index][key] = input.value;
     markDirty();
   });
   label.append(caption, input);
@@ -1577,7 +1720,8 @@ function renderAttacks() {
       createAttackBonusField(attack, index),
       createAttackField("Damage", attack.damage, "1d8 + 3", index, "damage"),
       createAttackField("Type", attack.damageType, "Slashing", index, "damageType"),
-      createAttackField("Range / notes", attack.notes, "5 ft · versatile", index, "notes"),
+      createAttackField("Range", attack.range, "5 ft", index, "range"),
+      createAttackTextarea("Notes / properties", attack.notes, "Simple weapon · Versatile 1d10 · special rules…", index, "notes"),
     );
 
     if (isDm()) {
@@ -2197,7 +2341,7 @@ function renderAttacks() {
 function addAttack() {
   if (!isDm()) return;
   sheetState.attacks.push({
-    name: "", attackBonus: 0, damage: "", damageType: "", notes: "",
+    name: "", catalogKey: "", attackBonus: 0, damage: "", damageType: "", range: "", notes: "",
     attackMode: "melee", attackProficient: true, attackExtraBonus: 0,
     usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
     gainChargeOnHit: false, chargeActions: [], hitEffects: [],
@@ -2209,6 +2353,116 @@ function addAttack() {
 
 function spellLevelLabel(level) {
   return level === 0 ? "Cantrip" : `Level ${level}`;
+}
+
+function spellListContains(name) {
+  const key = normalizeCatalogKey(name);
+  return sheetState.spells.some((spell) => normalizeCatalogKey(spell.name) === key);
+}
+
+function spellMetaItem(label, value) {
+  const item = document.createElement("div");
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = value || "—";
+  item.append(caption, content);
+  return item;
+}
+
+function customSpellEditField(spell, labelText, key, { type = "text", wide = false, options = null } = {}) {
+  const label = document.createElement("label");
+  if (wide) label.classList.add("custom-spell-wide");
+  label.append(document.createTextNode(labelText));
+  let control;
+  if (type === "textarea") {
+    control = document.createElement("textarea");
+    control.rows = key === "description" ? 5 : 3;
+  } else if (options) {
+    control = document.createElement("select");
+    for (const [value, text] of options) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      control.append(option);
+    }
+  } else {
+    control = document.createElement("input");
+    control.type = type;
+    if (type === "number") {
+      control.min = "0";
+      control.max = "9";
+      control.inputMode = "numeric";
+    }
+  }
+  const value = key === "classes"
+    ? spell.classes.join(", ")
+    : key === "saves"
+      ? spell.saves.join(", ")
+      : spell[key] ?? "";
+  control.value = value;
+  control.addEventListener("input", () => {
+    if (key === "classes") spell.classes = control.value.split(",").map((item) => item.trim()).filter(Boolean);
+    else if (key === "saves") spell.saves = control.value.toUpperCase().split(/[,/ ]+/).filter(Boolean);
+    else if (type === "number") spell[key] = Math.min(9, Math.max(0, Number(control.value) || 0));
+    else spell[key] = control.value;
+    markDirty();
+  });
+  label.append(control);
+  return label;
+}
+
+function renderCustomSpellEditor(spell, index) {
+  const editor = document.createElement("details");
+  editor.className = "custom-spell-editor";
+  const summary = document.createElement("summary");
+  summary.textContent = "Edit custom spell details";
+  const fields = document.createElement("div");
+  fields.className = "custom-spell-fields";
+  fields.append(
+    customSpellEditField(spell, "Spell name", "name"),
+    customSpellEditField(spell, "Level", "level", { type: "number" }),
+    customSpellEditField(spell, "School", "school"),
+    customSpellEditField(spell, "Casting time", "cast"),
+    customSpellEditField(spell, "Range", "range"),
+    customSpellEditField(spell, "Duration", "duration"),
+    customSpellEditField(spell, "Components", "components"),
+    customSpellEditField(spell, "Material component", "material"),
+    customSpellEditField(spell, "Source / book", "book"),
+    customSpellEditField(spell, "Class lists", "classes"),
+    customSpellEditField(spell, "Saving throw", "saves"),
+    customSpellEditField(spell, "Spell attack", "attack", { options: [["", "None"], ["melee", "Melee"], ["ranged", "Ranged"]] }),
+    customSpellEditField(spell, "Full description", "description", { type: "textarea", wide: true }),
+    customSpellEditField(spell, "At higher levels", "upcast", { type: "textarea", wide: true }),
+  );
+
+  for (const [key, labelText] of [["concentration", "Concentration"], ["ritual", "Ritual"]]) {
+    const label = document.createElement("label");
+    label.className = "custom-spell-checkbox";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = spell[key] === true;
+    input.addEventListener("change", () => {
+      spell[key] = input.checked;
+      markDirty();
+    });
+    label.append(input, document.createTextNode(` ${labelText}`));
+    fields.append(label);
+  }
+
+  const refresh = document.createElement("button");
+  refresh.type = "button";
+  refresh.className = "button button--secondary custom-spell-refresh";
+  refresh.textContent = "Apply edits to card";
+  refresh.addEventListener("click", () => {
+    sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+    renderSpellbook();
+    notify(`${spell.name || "Custom spell"} details updated.`);
+  });
+  fields.append(refresh);
+  editor.append(summary, fields);
+  editor.dataset.spellIndex = String(index);
+  return editor;
 }
 
 function castSpell(spell, slotLevel) {
@@ -2235,15 +2489,19 @@ function renderSpellbook() {
   elements.spellbookEmpty.hidden = spells.length > 0;
 
   spells.forEach((spell, index) => {
-    const row = document.createElement("div");
+    const row = document.createElement("article");
     row.className = "spellbook-row";
+
+    const main = document.createElement("div");
+    main.className = "spellbook-main";
 
     const identity = document.createElement("div");
     identity.className = "spellbook-identity";
     const name = document.createElement("strong");
     name.textContent = spell.name;
     const baseLevel = document.createElement("small");
-    baseLevel.textContent = spellLevelLabel(spell.level);
+    const identityBits = [spellLevelLabel(spell.level), spell.school, spell.isCustom ? "Custom" : spell.book].filter(Boolean);
+    baseLevel.textContent = identityBits.join(" · ");
     identity.append(name, baseLevel);
 
     const slotSelect = document.createElement("select");
@@ -2294,7 +2552,43 @@ function renderSpellbook() {
       notify(`${spell.name} removed from the spellbook.`);
     });
 
-    row.append(identity, slotSelect, castButton, removeButton);
+    main.append(identity, slotSelect, castButton, removeButton);
+
+    const metadata = document.createElement("div");
+    metadata.className = "spellbook-metadata";
+    const componentText = spell.material ? `${spell.components} (${spell.material})` : spell.components;
+    const durationBits = [spell.concentration ? "Concentration" : "", spell.duration].filter(Boolean);
+    metadata.append(
+      spellMetaItem("Casting time", spell.cast),
+      spellMetaItem("Range", spell.range),
+      spellMetaItem("Components", componentText),
+      spellMetaItem("Duration", durationBits.join(" · ")),
+    );
+
+    const description = document.createElement("details");
+    description.className = "spellbook-description";
+    const descriptionSummary = document.createElement("summary");
+    const tags = ["Full description", spell.ritual ? "Ritual" : "", spell.saves.length ? `${spell.saves.join("/")} save` : "", spell.attack ? `${titleWords(spell.attack)} spell attack` : ""].filter(Boolean);
+    descriptionSummary.textContent = tags.join(" · ");
+    const descriptionText = document.createElement("p");
+    descriptionText.textContent = spell.description || "No description has been added yet.";
+    description.append(descriptionSummary, descriptionText);
+    if (spell.upcast) {
+      const upcast = document.createElement("p");
+      const label = document.createElement("strong");
+      label.textContent = "At higher levels: ";
+      upcast.append(label, document.createTextNode(spell.upcast));
+      description.append(upcast);
+    }
+    const sourceBits = [spell.classes.length ? `Classes: ${spell.classes.join(", ")}` : "", spell.book ? `Source: ${spell.book}` : ""].filter(Boolean);
+    if (sourceBits.length) {
+      const source = document.createElement("small");
+      source.textContent = sourceBits.join(" · ");
+      description.append(source);
+    }
+
+    row.append(main, metadata, description);
+    if (spell.isCustom) row.append(renderCustomSpellEditor(spell, index));
     elements.spellbookList.append(row);
   });
 }
@@ -2306,16 +2600,114 @@ function addSpell() {
     notify("Enter a spell name first.");
     return;
   }
-  if (sheetState.spells.some((spell) => spell.name.toLowerCase() === name.toLowerCase())) {
+  const catalog = catalogSpellFor(name);
+  if (!catalog) {
+    notify(`${name} is not an exact catalog match. Choose it from the list or use “Create a custom spell.”`);
+    elements.newSpellName.focus();
+    return;
+  }
+  if (spellListContains(catalog.name)) {
     notify(`${name} is already in this spellbook.`);
     return;
   }
-  sheetState.spells.push({ name, level: Number(elements.newSpellLevel.value) || 0 });
+  const spell = normalizeSpellRecord(catalog);
+  sheetState.spells.push(spell);
   sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   elements.newSpellName.value = "";
+  elements.newSpellLevel.value = "0";
+  syncSpellCatalogMatch();
   renderSpellbook();
   markDirty();
-  notify(`${name} added to the spellbook.`);
+  notify(`${spell.name} added with its complete Tandora spell record.`);
+}
+
+function customSpellFromBuilder() {
+  return normalizeSpellRecord({
+    name: elements.customSpellName.value.trim(),
+    level: Number(elements.customSpellLevel.value) || 0,
+    school: elements.customSpellSchool.value.trim() || "Unknown",
+    cast: elements.customSpellCast.value.trim() || "1 action",
+    range: elements.customSpellRange.value.trim() || "Self",
+    duration: elements.customSpellDuration.value.trim() || "Instantaneous",
+    components: elements.customSpellComponents.value.trim() || "—",
+    material: elements.customSpellMaterial.value.trim(),
+    book: elements.customSpellBook.value.trim() || "Tandora Homebrew",
+    classes: elements.customSpellClasses.value.split(",").map((item) => item.trim()).filter(Boolean),
+    saves: elements.customSpellSave.value.toUpperCase().split(/[,/ ]+/).filter(Boolean),
+    attack: elements.customSpellAttack.value,
+    concentration: elements.customSpellConcentration.checked,
+    ritual: elements.customSpellRitual.checked,
+    description: elements.customSpellDescription.value.trim(),
+    upcast: elements.customSpellUpcast.value.trim(),
+    isCustom: true,
+  });
+}
+
+function resetCustomSpellBuilder() {
+  for (const control of elements.customSpellBuilder.querySelectorAll("input, textarea")) {
+    if (control.type === "checkbox") control.checked = false;
+    else control.value = "";
+  }
+  elements.customSpellLevel.value = "0";
+  elements.customSpellAttack.value = "";
+}
+
+function addCustomSpell() {
+  const spell = customSpellFromBuilder();
+  if (!spell.name) {
+    notify("Give the custom spell a name first.");
+    elements.customSpellName.focus();
+    return;
+  }
+  if (!elements.customSpellDescription.value.trim()) {
+    notify("Add the custom spell’s full description before saving it.");
+    elements.customSpellDescription.focus();
+    return;
+  }
+  if (spellListContains(spell.name)) {
+    notify(`${spell.name} is already in this spellbook.`);
+    return;
+  }
+  sheetState.spells.push(spell);
+  sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  resetCustomSpellBuilder();
+  elements.customSpellBuilder.hidden = true;
+  elements.customSpellToggle.textContent = "Create a custom spell";
+  renderSpellbook();
+  markDirty();
+  notify(`${spell.name} added as a fully editable custom spell.`);
+}
+
+function syncSpellCatalogMatch() {
+  const catalog = catalogSpellFor(elements.newSpellName.value);
+  if (catalog) {
+    elements.newSpellLevel.value = String(catalog.level);
+    elements.spellCatalogNote.textContent = `${catalog.school} · ${spellLevelLabel(catalog.level)} · complete details available`;
+    elements.spellCatalogNote.dataset.match = "true";
+  } else {
+    elements.spellCatalogNote.textContent = elements.newSpellName.value.trim()
+      ? "No exact catalog match yet. Choose a suggestion or create a custom spell."
+      : "Choose a spell from Tandora’s 2014/legacy spell database.";
+    elements.spellCatalogNote.dataset.match = "false";
+  }
+}
+
+function populatePortalCatalogs() {
+  if (!elements.standardWeaponOptions.childElementCount) {
+    for (const name of Object.keys(STANDARD_WEAPONS).sort((a, b) => a.localeCompare(b))) {
+      const option = document.createElement("option");
+      option.value = name;
+      elements.standardWeaponOptions.append(option);
+    }
+  }
+  if (!elements.spellCatalogOptions.childElementCount) {
+    for (const spell of [...SPELL_CATALOG].sort((a, b) => a.name.localeCompare(b.name))) {
+      const option = document.createElement("option");
+      option.value = spell.name;
+      option.label = `${spellLevelLabel(spell.level)} · ${spell.school}`;
+      elements.spellCatalogOptions.append(option);
+    }
+  }
 }
 
 function renderDeathPips(kind) {
@@ -2685,11 +3077,22 @@ elements.addCustomFeature.addEventListener("click", () => {
   elements.customFeatureEditors.querySelector(".custom-feature-editor:last-child input")?.focus();
 });
 elements.addSpellButton.addEventListener("click", addSpell);
+elements.newSpellName.addEventListener("input", syncSpellCatalogMatch);
 elements.newSpellName.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();
   addSpell();
 });
+elements.customSpellToggle.addEventListener("click", () => {
+  elements.customSpellBuilder.hidden = !elements.customSpellBuilder.hidden;
+  elements.customSpellToggle.textContent = elements.customSpellBuilder.hidden ? "Create a custom spell" : "Hide custom spell builder";
+  if (!elements.customSpellBuilder.hidden) elements.customSpellName.focus();
+});
+elements.customSpellCancel.addEventListener("click", () => {
+  elements.customSpellBuilder.hidden = true;
+  elements.customSpellToggle.textContent = "Create a custom spell";
+});
+elements.customSpellAdd.addEventListener("click", addCustomSpell);
 elements.longRestButton.addEventListener("click", () => {
   const expended = sheetState.spellSlots.some((slot) => (Number(slot.used) || 0) > 0);
   const expendedWeaponCharges = sheetState.attacks.some((attack) => (
@@ -2774,6 +3177,13 @@ for (const button of document.querySelectorAll("[data-hp-action]")) {
   });
 }
 
+for (const button of document.querySelectorAll("[data-ability-check]")) {
+  button.addEventListener("click", () => {
+    const ability = button.dataset.abilityCheck;
+    rollCheck(`${ABILITY_LABELS[ability]} ability check`, abilityModifier(ability), "normal");
+  });
+}
+
 $("reset-death-saves").addEventListener("click", () => {
   sheetState.deathSaves = { successes: 0, failures: 0 };
   renderDerivedValues();
@@ -2807,4 +3217,6 @@ async function boot() {
   await handleSession(session);
 }
 
+populatePortalCatalogs();
+syncSpellCatalogMatch();
 boot();

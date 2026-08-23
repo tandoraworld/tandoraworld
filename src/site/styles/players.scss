@@ -611,6 +611,7 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .inventory-list { display: grid; gap: 9px; }
 .inventory-item { padding: 11px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(0, 0, 0, 0.14); }
 .inventory-item--enchanted { border-color: rgba(173, 126, 198, 0.28); background: linear-gradient(135deg, rgba(93, 54, 113, 0.12), rgba(0, 0, 0, 0.12)); }
+.inventory-item--stored { border-style: dashed; border-color: rgba(228, 201, 140, 0.32); box-shadow: inset 3px 0 0 rgba(228, 201, 140, 0.17); }
 .inventory-item-top { display: grid; grid-template-columns: minmax(0, 1fr) 64px auto; align-items: end; gap: 7px; }
 .inventory-field { min-width: 0; gap: 4px; font-size: 0.54rem; letter-spacing: 0.05em; text-transform: uppercase; }
 .inventory-field input, .inventory-field select { min-height: 33px; padding: 0 7px; font-size: 0.64rem; }
@@ -645,13 +646,14 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .inventory-effect-row-editor .inventory-field:nth-of-type(4) { grid-column: 1 / -1; }
 .inventory-effect-row-remove { grid-column: 4; grid-row: 1; width: 28px; height: 32px; padding: 0; border: 1px solid rgba(239, 140, 126, 0.24); border-radius: 6px; cursor: pointer; color: #ffc2b8; background: rgba(139, 52, 42, 0.16); }
 .inventory-remove { display: block; min-height: 29px; margin: 10px 0 0 auto; padding: 0 9px; border: 1px solid rgba(239, 140, 126, 0.22); border-radius: 7px; cursor: pointer; color: #ffc2b8; background: rgba(139, 52, 42, 0.14); font-size: 0.58rem; }
-.bag-of-holding-panel { margin-top: 13px; padding: 11px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(0, 0, 0, 0.12); }
-.bag-of-holding-panel.is-enabled { border-color: rgba(228, 201, 140, 0.22); background: linear-gradient(135deg, rgba(112, 86, 40, 0.1), rgba(0, 0, 0, 0.1)); }
+.party-bag-panel { margin-top: 13px; padding: 13px; border: 1px solid rgba(228, 201, 140, 0.22); border-radius: 10px; background: linear-gradient(135deg, rgba(112, 86, 40, 0.1), rgba(0, 0, 0, 0.1)); }
+.party-bag-panel[data-available="false"] { border-color: rgba(255, 255, 255, 0.08); background: rgba(0, 0, 0, 0.12); }
 .bag-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bag-heading .eyebrow { margin-bottom: 3px; }
 .bag-heading h3 { margin: 0; color: var(--gold-bright); font: 600 0.75rem "Cinzel", serif; }
-.bag-toggle { display: inline-flex; grid-template-columns: none; flex-direction: row; align-items: center; gap: 6px; color: var(--gold); font-size: 0.58rem; }
-.bag-toggle input { width: 15px; min-width: 15px; height: 15px; min-height: 15px; margin: 0; accent-color: var(--gold); }
+.party-bag-carrier { display: grid; min-width: 180px; gap: 4px; color: var(--gold); font-size: 0.54rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.party-bag-carrier select { min-height: 34px; padding: 0 8px; font-size: 0.62rem; text-transform: none; }
+.party-bag-carrier-note { margin: 9px 0 0; color: #d9d0c3; font-size: 0.61rem; line-height: 1.5; text-shadow: none; }
 .bag-of-holding-status { display: grid; gap: 8px; margin-top: 10px; }
 .bag-of-holding-status > p { margin: 0; color: var(--ink-muted); font-size: 0.59rem; line-height: 1.45; text-shadow: none; }
 .bag-meter > div:first-child { display: flex; justify-content: space-between; gap: 8px; color: var(--ink-muted); font-size: 0.57rem; }
@@ -660,6 +662,20 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .bag-meter-track span { display: block; height: 100%; background: linear-gradient(90deg, #9c763d, var(--gold-bright)); }
 .bag-meter.is-over strong { color: #ffc2b8; }
 .bag-meter.is-over .bag-meter-track span { background: var(--danger); }
+.party-bag-count { color: var(--gold) !important; }
+.party-bag-list { display: grid; gap: 8px; margin-top: 11px; }
+.party-bag-item { padding: 10px 11px; border: 1px solid rgba(228, 201, 140, 0.15); border-radius: 9px; background: rgba(0, 0, 0, 0.13); }
+.party-bag-item--enchanted { border-color: rgba(173, 126, 198, 0.28); background: linear-gradient(135deg, rgba(93, 54, 113, 0.11), rgba(0, 0, 0, 0.12)); }
+.party-bag-item-header { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.party-bag-item-header > div { min-width: 0; }
+.party-bag-item-header strong, .party-bag-item-header small { display: block; }
+.party-bag-item-header strong { color: #f3eadb; overflow-wrap: anywhere; font-size: 0.68rem; }
+.party-bag-item-header small { margin-top: 3px; color: var(--ink-muted); font-size: 0.54rem; line-height: 1.35; }
+.party-bag-item-header > span { flex: none; padding: 3px 7px; border: 1px solid rgba(228, 201, 140, 0.18); border-radius: 999px; color: var(--gold-bright); font-size: 0.58rem; }
+.party-bag-item-meta { margin-top: 7px; color: var(--gold); font-size: 0.56rem; }
+.party-bag-item-notes { margin: 7px 0 0; color: #d9d0c3; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 0.59rem; line-height: 1.5; text-shadow: none; }
+.party-bag-item-effects { margin-top: 8px; }
+.party-bag-item-effects > summary { cursor: pointer; color: #dac2e8; font-size: 0.59rem; font-weight: 700; }
 .bag-rules { margin: 10px 0 0; color: var(--ink-muted); font-size: 0.55rem; line-height: 1.45; text-shadow: none; }
 
 .roll-history-panel { position: fixed; top: 18px; right: 18px; bottom: 18px; z-index: 45; display: grid; width: min(440px, calc(100vw - 36px)); grid-template-rows: auto minmax(0, 1fr) auto; padding: 18px; background: rgba(14, 20, 27, 0.97); }
@@ -840,6 +856,8 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
   .inventory-catalog-results { max-height: min(340px, 52vh); }
   .inventory-catalog-option { align-items: start; grid-template-columns: 1fr; gap: 3px; }
   .inventory-catalog-option-meta { text-align: left; }
+  .bag-heading { align-items: stretch; flex-direction: column; }
+  .party-bag-carrier { width: 100%; min-width: 0; }
   .companion-card-header { align-items: flex-start; flex-direction: column; }
   .companion-live-stats, .companion-definition-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .companion-abilities { grid-template-columns: repeat(3, minmax(0, 1fr)); }

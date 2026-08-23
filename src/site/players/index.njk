@@ -364,15 +364,18 @@ eleventyExcludeFromCollections: true
           <div id="inventory-summary" class="inventory-summary"></div>
           <div id="inventory-list" class="inventory-list"></div>
           <p id="inventory-empty" class="inventory-empty">No inventory items added yet.</p>
-          <section id="bag-of-holding-panel" class="bag-of-holding-panel">
+          <section id="party-bag-panel" class="party-bag-panel" data-available="false">
             <div class="bag-heading">
-              <div><p class="eyebrow">Wondrous storage</p><h3>Bag of Holding</h3></div>
-              <label class="bag-toggle" data-dm-only><input id="bag-of-holding-toggle" data-dm-only type="checkbox"> Enable</label>
+              <div><p class="eyebrow">Party property</p><h3>Shared Bag of Holding</h3></div>
+              <label class="party-bag-carrier"><span>Current carrier</span><select id="party-bag-carrier" data-dm-only><option value="">Unassigned</option></select></label>
             </div>
-            <div id="bag-of-holding-status" class="bag-of-holding-status"></div>
-            <p class="bag-rules">A standard bag holds up to 500 lb and 64 cubic feet, while weighing 15 lb from the outside.</p>
+            <p id="party-bag-carrier-note" class="party-bag-carrier-note">Loading the party bag…</p>
+            <div id="party-bag-status" class="bag-of-holding-status"></div>
+            <div id="party-bag-list" class="party-bag-list"></div>
+            <p id="party-bag-empty" class="inventory-empty" hidden>The shared bag is empty.</p>
+            <p class="bag-rules">A standard bag holds up to 500 lb and 64 cubic feet, while weighing 15 lb from the outside. Items are edited from their owner's inventory card.</p>
           </section>
-          <p class="inventory-help">Quantities, notes, and locations are live. Magical effect controls remain hidden until the DM enables them for an item.</p>
+          <p class="inventory-help">Every item remains on its owner's inventory. Choose <strong>Shared Bag of Holding</strong> as its location to also list it in the party bag. Magical effect controls remain hidden until the DM enables them for an item.</p>
         </section>
 
         <section class="glass-card section-card">

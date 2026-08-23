@@ -9,9 +9,10 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 3. Paste the contents of `supabase/lock-character-build-fields.sql` into a new SQL query and run it once. This installs the server-side DM lock.
 4. Paste `supabase/character-sheet-snapshots.sql` into another query and run it once. This adds persistent named saves and version history.
 5. Paste `supabase/shared-dice-feed.sql` into another query and run it once. This adds the private live campaign dice feed.
-6. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
+6. Paste `supabase/shared-party-bag.sql` into another query and run it once. This creates the one campaign-wide Bag of Holding without moving or exposing unrelated character data.
+7. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
 
-For an existing Tandora portal, run any upgrade script not already installed. `supabase/shared-dice-feed.sql` is the only database script required specifically for the live-roll update. The upgrade scripts are rerunnable and do not erase character data.
+For an existing Tandora portal, run any upgrade script not already installed. `supabase/shared-party-bag.sql` is the only database script required specifically for the shared-bag update. The upgrade scripts are rerunnable and do not erase character data.
 
 To recover Creaigh's original spellbook, run `supabase/restore-creaigh-original-spellbook.sql` after the snapshot schema. It creates a protected **Original Obsidian spellbook** baseline, saves the current full sheet first, and adds only missing original spells. It does not remove newer spells or alter HP, weapons, notes, features, or any other field.
 
@@ -92,7 +93,7 @@ Inventory is quantity-based and shared live. Players and the DM may add ordinary
 
 The DM can turn on a hidden **rollable effect** for any individual loot item. An enchanted item may use a configurable d4, d6, d8, d10, d12, d20, or d100 table with named result ranges and complete descriptions. Each use can spend nothing, one item, or one charge; charged items may recharge manually or on a long rest. Players see a single use button and the finished effect table, while the database protects the DM-authored rules. The inventory preset menu includes Creaigh's **Tankard of the Last Call** with its complete d4 table and one-per-long-rest charge already configured; ordinary items remain the default.
 
-The optional **Bag of Holding** panel follows the standard 2014 limits: 500 lb of contents, 64 cubic feet of volume, and 15 lb exterior weight. When the DM enables it, every item gains a Bag of Holding location and the portal shows separate weight and volume meters with over-capacity warnings. An old `Bag of Holding` inventory line enables the tracker automatically during migration.
+The campaign has one **Shared Bag of Holding** using the standard 2014 limits: 500 lb of contents, 64 cubic feet of volume, and 15 lb exterior weight. The DM assigns its current carrier, and that exterior weight is included in the carrier's personal carried total. Every inventory item has a **Shared Bag of Holding** location. Selecting it does not transfer ownership or remove the item from its character: Arshes's Flying Carpet, for example, remains visible and editable in Arshes's inventory while also appearing in the shared party-bag list. All signed-in players may see the shared contents, weights, volumes, notes, owners, and completed magical-effect descriptions; unrelated sheet data remains private. The shared panel aggregates capacity across every character and updates live with a mobile-safe polling fallback.
 
 **Companions & Familiars** supports multiple persistent companion cards. The DM defines the stat block, abilities, attacks, traits, senses, and description. Players and the DM may manage current and temporary HP, conditions, party availability, and shared notes. A **Cat familiar** preset is included with Donus as the starter name; it may be renamed or adjusted for any character.
 

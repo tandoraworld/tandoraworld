@@ -95,9 +95,12 @@ const elements = {
   inventoryCatalogResults: $("inventory-catalog-results"),
   inventoryCatalogNote: $("inventory-catalog-note"),
   addInventoryItem: $("add-inventory-item"),
-  bagOfHoldingPanel: $("bag-of-holding-panel"),
-  bagOfHoldingToggle: $("bag-of-holding-toggle"),
-  bagOfHoldingStatus: $("bag-of-holding-status"),
+  partyBagPanel: $("party-bag-panel"),
+  partyBagCarrier: $("party-bag-carrier"),
+  partyBagCarrierNote: $("party-bag-carrier-note"),
+  partyBagStatus: $("party-bag-status"),
+  partyBagList: $("party-bag-list"),
+  partyBagEmpty: $("party-bag-empty"),
   spellbookList: $("spellbook-list"),
   spellbookEmpty: $("spellbook-empty"),
   newSpellName: $("new-spell-name"),
@@ -171,6 +174,12 @@ let sharedRollsEnabled = false;
 let rollFeedRealtimeReady = false;
 let rollFeedSyncInFlight = false;
 let latestSharedRollTimestamp = "";
+let partyBagRecord = null;
+let partyBagContents = [];
+let partyBagAvailable = false;
+let partyBagChannel;
+let partyBagPollTimer;
+let partyBagRefreshInFlight = false;
 let messageHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
@@ -650,12 +659,9 @@ function addInventoryCatalogItem({ useFirstMatch = false } = {}) {
   }
 
   if (entry?.kind === "bag") {
-    if (!isDm()) return;
-    sheetState.bagOfHolding.enabled = true;
-    renderInventory();
-    markDirty();
     resetInventoryCatalogPicker();
-    notify("Bag of Holding added with its 500 lb / 64 ft³ capacity tracker.");
+    elements.partyBagPanel.scrollIntoView({ behavior: "smooth", block: "center" });
+    notify("The campaign uses one shared Bag of Holding. Assign its carrier and place any item inside with that item's Location control.");
     return;
   }
 
@@ -833,9 +839,6 @@ function normalizeSheet(data, playerName = "") {
     maxVolume: Math.max(1, Number(normalized.bagOfHolding.maxVolume) || 64),
     exteriorWeight: Math.max(0, Number(normalized.bagOfHolding.exteriorWeight) || 15),
   };
-  if (!normalized.bagOfHolding.enabled) {
-    for (const item of normalized.inventory) item.location = "carried";
-  }
   normalized.companions = Array.isArray(normalized.companions) ? normalized.companions.map(normalizeCompanion) : [];
   normalized.features = Array.isArray(normalized.features) ? normalized.features : [];
   normalized.choices = normalized.choices && typeof normalized.choices === "object" && !Array.isArray(normalized.choices)
@@ -1880,19 +1883,21 @@ function renderConditions() {
 }
 
 function inventoryTotals() {
-  const totals = { carriedWeight: 0, bagWeight: 0, bagVolume: 0 };
+  const totals = { carriedWeight: 0, storedWeight: 0, storedVolume: 0 };
   for (const item of sheetState.inventory) {
     const quantity = Math.max(0, Number(item.quantity) || 0);
     const weight = quantity * Math.max(0, Number(item.unitWeight) || 0);
     const volume = quantity * Math.max(0, Number(item.unitVolume) || 0);
-    if (item.location === "bag" && sheetState.bagOfHolding.enabled) {
-      totals.bagWeight += weight;
-      totals.bagVolume += volume;
+    if (item.location === "bag") {
+      totals.storedWeight += weight;
+      totals.storedVolume += volume;
     } else {
       totals.carriedWeight += weight;
     }
   }
-  if (sheetState.bagOfHolding.enabled) totals.carriedWeight += sheetState.bagOfHolding.exteriorWeight;
+  if (partyBagRecord?.carrier_sheet_id && partyBagRecord.carrier_sheet_id === activeRecord?.id) {
+    totals.carriedWeight += Math.max(0, Number(partyBagRecord.exterior_weight) || 15);
+  }
   return totals;
 }
 
@@ -2078,7 +2083,7 @@ function renderInventory() {
 
   sheetState.inventory.forEach((item, index) => {
     const card = document.createElement("article");
-    card.className = `inventory-item${item.effectEnabled ? " inventory-item--enchanted" : ""}`;
+    card.className = `inventory-item${item.effectEnabled ? " inventory-item--enchanted" : ""}${item.location === "bag" ? " inventory-item--stored" : ""}`;
     const top = document.createElement("div");
     top.className = "inventory-item-top";
     const name = makeInventoryField("Item", item.name, (value) => { item.name = value; markDirty(); });
@@ -2089,9 +2094,9 @@ function renderInventory() {
     locationLabel.className = "inventory-field inventory-field--location";
     locationLabel.textContent = "Location";
     const location = document.createElement("select");
-    location.innerHTML = '<option value="carried">Carried</option><option value="bag">Bag of Holding</option>';
+    location.innerHTML = '<option value="carried">Carried by this character</option><option value="bag">Shared Bag of Holding</option>';
     location.value = item.location;
-    location.querySelector('[value="bag"]').disabled = !sheetState.bagOfHolding.enabled;
+    location.querySelector('[value="bag"]').disabled = !partyBagAvailable;
     location.addEventListener("change", () => { item.location = location.value; renderInventory(); markDirty(); });
     locationLabel.append(location);
     const quantityButtons = document.createElement("div");
@@ -2180,22 +2185,251 @@ function renderInventory() {
     elements.inventoryList.append(card);
   });
 
-  elements.bagOfHoldingToggle.checked = sheetState.bagOfHolding.enabled;
-  elements.bagOfHoldingPanel.classList.toggle("is-enabled", sheetState.bagOfHolding.enabled);
-  elements.bagOfHoldingStatus.replaceChildren();
-  if (sheetState.bagOfHolding.enabled) {
-    const weightPercent = Math.min(100, (totals.bagWeight / sheetState.bagOfHolding.maxWeight) * 100);
-    const volumePercent = Math.min(100, (totals.bagVolume / sheetState.bagOfHolding.maxVolume) * 100);
-    [["Weight", totals.bagWeight, sheetState.bagOfHolding.maxWeight, "lb", weightPercent], ["Volume", totals.bagVolume, sheetState.bagOfHolding.maxVolume, "ft³", volumePercent]].forEach(([label, used, max, unit, percent]) => {
-      const meter = document.createElement("div");
-      meter.className = `bag-meter${used > max ? " is-over" : ""}`;
-      meter.innerHTML = `<div><span>${label}</span><strong>${compactNumber(used)} / ${compactNumber(max)} ${unit}</strong></div><div class="bag-meter-track"><span style="width:${percent}%"></span></div>`;
-      elements.bagOfHoldingStatus.append(meter);
-    });
-  } else {
-    elements.bagOfHoldingStatus.innerHTML = "<p>Enable this when the character receives a Bag of Holding. Bag location controls will then appear on every item.</p>";
-  }
   applyRolePermissions();
+}
+
+function partyBagItemTotals() {
+  return partyBagContents.reduce((totals, entry) => {
+    const quantity = Math.max(0, Number(entry.item.quantity) || 0);
+    totals.units += quantity;
+    totals.weight += quantity * Math.max(0, Number(entry.item.unitWeight) || 0);
+    totals.volume += quantity * Math.max(0, Number(entry.item.unitVolume) || 0);
+    return totals;
+  }, { units: 0, weight: 0, volume: 0 });
+}
+
+function renderPartyBagCarrierOptions() {
+  elements.partyBagCarrier.replaceChildren();
+  if (!partyBagAvailable) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "Setup required";
+    elements.partyBagCarrier.append(option);
+    elements.partyBagCarrier.dataset.calculationDisabled = "true";
+    elements.partyBagCarrier.disabled = true;
+    return;
+  }
+
+  elements.partyBagCarrier.dataset.calculationDisabled = "false";
+
+  if (isDm()) {
+    const unassigned = document.createElement("option");
+    unassigned.value = "";
+    unassigned.textContent = "Unassigned";
+    elements.partyBagCarrier.append(unassigned);
+    for (const record of [...rosterSheets].sort((a, b) => a.character_name.localeCompare(b.character_name))) {
+      const option = document.createElement("option");
+      option.value = record.id;
+      option.textContent = record.character_name || record.player_name || "Unnamed character";
+      elements.partyBagCarrier.append(option);
+    }
+  } else {
+    const option = document.createElement("option");
+    option.value = partyBagRecord?.carrier_sheet_id || "";
+    option.textContent = partyBagRecord?.carrier_character_name || "Unassigned";
+    elements.partyBagCarrier.append(option);
+  }
+  elements.partyBagCarrier.value = partyBagRecord?.carrier_sheet_id || "";
+  elements.partyBagCarrier.disabled = !isDm();
+}
+
+function renderPartyBag() {
+  elements.partyBagPanel.dataset.available = String(partyBagAvailable);
+  renderPartyBagCarrierOptions();
+  elements.partyBagStatus.replaceChildren();
+  elements.partyBagList.replaceChildren();
+
+  if (!partyBagAvailable) {
+    elements.partyBagCarrierNote.textContent = "Run the shared-party-bag.sql upgrade to connect the campaign's shared storage.";
+    elements.partyBagStatus.innerHTML = "<p>Character inventories remain safe and continue working while party storage is unavailable.</p>";
+    elements.partyBagEmpty.hidden = true;
+    return;
+  }
+
+  const carrierName = partyBagRecord?.carrier_character_name || "Unassigned";
+  if (!partyBagRecord?.carrier_sheet_id) {
+    elements.partyBagCarrierNote.textContent = isDm()
+      ? "Choose which character is physically carrying the bag."
+      : "The DM has not assigned the bag to a carrier yet.";
+  } else if (partyBagRecord.carrier_owner_id === currentUser?.id) {
+    elements.partyBagCarrierNote.textContent = `You are carrying the party bag as ${carrierName}. Its 15 lb exterior weight is included in your carried total.`;
+  } else {
+    elements.partyBagCarrierNote.textContent = `${carrierName} is currently carrying the party bag.`;
+  }
+
+  const totals = partyBagItemTotals();
+  const maxWeight = Math.max(1, Number(partyBagRecord?.max_weight) || 500);
+  const maxVolume = Math.max(1, Number(partyBagRecord?.max_volume) || 64);
+  const weightPercent = Math.min(100, (totals.weight / maxWeight) * 100);
+  const volumePercent = Math.min(100, (totals.volume / maxVolume) * 100);
+  [["Weight", totals.weight, maxWeight, "lb", weightPercent], ["Volume", totals.volume, maxVolume, "ft³", volumePercent]].forEach(([label, used, max, unit, percent]) => {
+    const meter = document.createElement("div");
+    meter.className = `bag-meter${used > max ? " is-over" : ""}`;
+    meter.innerHTML = `<div><span>${label}</span><strong>${compactNumber(used)} / ${compactNumber(max)} ${unit}</strong></div><div class="bag-meter-track"><span style="width:${percent}%"></span></div>`;
+    elements.partyBagStatus.append(meter);
+  });
+
+  const count = document.createElement("p");
+  count.className = "party-bag-count";
+  count.textContent = `${compactNumber(totals.units)} total unit${totals.units === 1 ? "" : "s"} · ${partyBagContents.length} distinct item${partyBagContents.length === 1 ? "" : "s"}`;
+  elements.partyBagStatus.append(count);
+  elements.partyBagEmpty.hidden = partyBagContents.length > 0;
+
+  for (const entry of partyBagContents) {
+    const item = entry.item;
+    const card = document.createElement("article");
+    card.className = `party-bag-item${item.effectEnabled ? " party-bag-item--enchanted" : ""}`;
+    const header = document.createElement("div");
+    header.className = "party-bag-item-header";
+    const identity = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = item.name || "Unnamed item";
+    const owner = document.createElement("small");
+    owner.textContent = entry.owner_id === currentUser?.id
+      ? `Owned by ${entry.character_name} · also shown in your inventory`
+      : `Owned by ${entry.character_name}`;
+    identity.append(name, owner);
+    const quantity = document.createElement("span");
+    quantity.textContent = `× ${compactNumber(item.quantity)}`;
+    header.append(identity, quantity);
+
+    const metadata = document.createElement("div");
+    metadata.className = "party-bag-item-meta";
+    const totalWeight = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitWeight) || 0);
+    const totalVolume = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitVolume) || 0);
+    metadata.textContent = `${compactNumber(totalWeight)} lb · ${compactNumber(totalVolume)} ft³`;
+    card.append(header, metadata);
+
+    if (item.notes) {
+      const notes = document.createElement("p");
+      notes.className = "party-bag-item-notes";
+      notes.textContent = item.notes;
+      card.append(notes);
+    }
+
+    if (item.effectEnabled && item.effectRows.length) {
+      const details = document.createElement("details");
+      details.className = "party-bag-item-effects";
+      const summary = document.createElement("summary");
+      summary.textContent = "Magical effects";
+      const table = document.createElement("div");
+      table.className = "inventory-effect-table";
+      for (const row of item.effectRows) {
+        const effect = document.createElement("div");
+        const label = document.createElement("strong");
+        label.textContent = effectRowLabel(row);
+        const description = document.createElement("p");
+        description.textContent = row.description || "No description entered.";
+        effect.append(label, description);
+        table.append(effect);
+      }
+      details.append(summary, table);
+      card.append(details);
+    }
+    elements.partyBagList.append(card);
+  }
+}
+
+async function refreshPartyBag() {
+  if (!currentUser || partyBagRefreshInFlight) return partyBagAvailable;
+  partyBagRefreshInFlight = true;
+  const refreshUserId = currentUser.id;
+  try {
+    const [stateResult, contentsResult] = await Promise.all([
+      supabase
+        .from("party_bag_of_holding")
+        .select("id, carrier_sheet_id, carrier_owner_id, carrier_character_name, max_weight, max_volume, exterior_weight, updated_at, updated_by")
+        .eq("id", "party")
+        .maybeSingle(),
+      supabase.rpc("get_party_bag_contents"),
+    ]);
+    if (currentUser?.id !== refreshUserId) return false;
+    if (stateResult.error || contentsResult.error || !stateResult.data) {
+      partyBagAvailable = false;
+      partyBagRecord = null;
+      partyBagContents = [];
+      renderPartyBag();
+      return false;
+    }
+
+    const previousCarrier = partyBagRecord?.carrier_sheet_id || "";
+    partyBagAvailable = true;
+    partyBagRecord = stateResult.data;
+    partyBagContents = (contentsResult.data || []).map((entry) => ({
+      sheet_id: entry.sheet_id,
+      owner_id: entry.owner_id,
+      character_name: String(entry.character_name || "Unknown character"),
+      item_id: String(entry.item_id || ""),
+      item: normalizeInventoryItem({ ...(entry.item || {}), id: entry.item_id || entry.item?.id }),
+    }));
+    renderPartyBag();
+    if (sheetState && previousCarrier !== (partyBagRecord.carrier_sheet_id || "")) renderInventory();
+    return true;
+  } catch {
+    if (currentUser?.id === refreshUserId) {
+      partyBagAvailable = false;
+      partyBagRecord = null;
+      partyBagContents = [];
+      renderPartyBag();
+    }
+    return false;
+  } finally {
+    partyBagRefreshInFlight = false;
+  }
+}
+
+function stopPartyBagSync() {
+  clearInterval(partyBagPollTimer);
+  partyBagPollTimer = null;
+}
+
+function unsubscribePartyBag() {
+  if (partyBagChannel && supabase) supabase.removeChannel(partyBagChannel);
+  partyBagChannel = null;
+  stopPartyBagSync();
+}
+
+function subscribeToPartyBag() {
+  unsubscribePartyBag();
+  if (!partyBagAvailable) return;
+  partyBagChannel = supabase
+    .channel("party-bag-of-holding")
+    .on("postgres_changes", {
+      event: "UPDATE",
+      schema: "public",
+      table: "party_bag_of_holding",
+      filter: "id=eq.party",
+    }, () => void refreshPartyBag())
+    .subscribe();
+  partyBagPollTimer = window.setInterval(() => {
+    if (!document.hidden) void refreshPartyBag();
+  }, 5000);
+}
+
+async function loadPartyBag() {
+  const available = await refreshPartyBag();
+  if (available) subscribeToPartyBag();
+}
+
+async function assignPartyBagCarrier() {
+  if (!isDm() || !partyBagAvailable) return;
+  elements.partyBagCarrier.disabled = true;
+  const carrierSheetId = elements.partyBagCarrier.value || null;
+  const { data, error } = await supabase
+    .from("party_bag_of_holding")
+    .update({ carrier_sheet_id: carrierSheetId })
+    .eq("id", "party")
+    .select("id, carrier_sheet_id, carrier_owner_id, carrier_character_name, max_weight, max_volume, exterior_weight, updated_at, updated_by")
+    .single();
+  if (error) {
+    renderPartyBag();
+    notify("The party bag carrier could not be changed. Please try again.");
+    return;
+  }
+  partyBagRecord = data;
+  renderPartyBag();
+  if (sheetState) renderInventory();
+  notify(data.carrier_sheet_id ? `${data.carrier_character_name} is now carrying the party Bag of Holding.` : "The party Bag of Holding is now unassigned.");
 }
 
 function makeCompanionField(labelText, value, onInput, { type = "text", dmOnly = false, textarea = false, rerenderOnChange = false } = {}) {
@@ -4483,6 +4717,7 @@ async function saveSheet() {
     saveTimer = setTimeout(saveSheet, 500);
   }
   renderRosterSelection();
+  void refreshPartyBag();
 }
 
 function unsubscribeRealtime() {
@@ -4511,6 +4746,7 @@ function subscribeToSheet(id) {
       if (rosterIndex >= 0) rosterSheets[rosterIndex] = updated;
       sheetState = normalizeSheet(updated.data, updated.player_name || "");
       hydrateSheet();
+      void refreshPartyBag();
       setSaveState("Live update received");
       notify("The sheet was updated live.");
     })
@@ -4542,6 +4778,7 @@ function renderRosterSelection() {
     });
     elements.rosterList.append(button);
   }
+  if (partyBagAvailable) renderPartyBag();
 }
 
 async function createSheetFor(player) {
@@ -4578,6 +4815,7 @@ async function fetchPortalData() {
   if (profileError) throw new Error("Your portal profile is missing. Ask the DM to finish setting up your account.");
 
   currentProfile = profile;
+  await loadPartyBag();
   loadDicePreference();
   loadRollHistory();
   await loadSharedRollHistory();
@@ -4641,8 +4879,12 @@ async function handleSession(session, event = "") {
     rosterSheets = [];
     unsubscribeRealtime();
     unsubscribeRollFeed();
+    unsubscribePartyBag();
     sharedRollsEnabled = false;
     latestSharedRollTimestamp = "";
+    partyBagRecord = null;
+    partyBagContents = [];
+    partyBagAvailable = false;
     elements.signOut.hidden = true;
     setConnection("Secure sign-in");
     showView("login-view");
@@ -4842,16 +5084,7 @@ document.addEventListener("pointerdown", (event) => {
     renderInventoryCatalogResults(false);
   }
 });
-elements.bagOfHoldingToggle.addEventListener("change", () => {
-  if (!isDm()) { renderInventory(); return; }
-  sheetState.bagOfHolding.enabled = elements.bagOfHoldingToggle.checked;
-  if (!sheetState.bagOfHolding.enabled) {
-    for (const item of sheetState.inventory) item.location = "carried";
-  }
-  renderInventory();
-  markDirty();
-  notify(sheetState.bagOfHolding.enabled ? "Bag of Holding capacity tracking enabled." : "Bag of Holding disabled; its contents moved to carried inventory.");
-});
+elements.partyBagCarrier.addEventListener("change", assignPartyBagCarrier);
 elements.addCompanionButton.addEventListener("click", () => {
   if (!isDm()) return;
   const companion = elements.companionPreset.value === "cat" ? catCompanion() : blankCompanion();
@@ -5083,13 +5316,17 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden || !sharedRollsEnabled) return;
-  if (rollFeedRealtimeReady) void syncMissedSharedRolls();
-  else subscribeToRollFeed();
+  if (document.hidden) return;
+  if (sharedRollsEnabled) {
+    if (rollFeedRealtimeReady) void syncMissedSharedRolls();
+    else subscribeToRollFeed();
+  }
+  if (partyBagAvailable) void refreshPartyBag();
 });
 
 window.addEventListener("online", () => {
   if (sharedRollsEnabled) subscribeToRollFeed();
+  if (partyBagAvailable) void refreshPartyBag();
 });
 
 async function boot() {

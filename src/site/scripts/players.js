@@ -104,6 +104,17 @@ const elements = {
   addSpellButton: $("add-spell-button"),
   spellCatalogOptions: $("spell-catalog-options"),
   spellCatalogNote: $("spell-catalog-note"),
+  spellBrowserOpen: $("spell-browser-open"),
+  spellBrowserBackdrop: $("spell-browser-backdrop"),
+  spellBrowserPanel: $("spell-browser-panel"),
+  spellBrowserClose: $("spell-browser-close"),
+  spellBrowserSearch: $("spell-browser-search"),
+  spellBrowserLevel: $("spell-browser-level"),
+  spellBrowserClass: $("spell-browser-class"),
+  spellBrowserSchool: $("spell-browser-school"),
+  spellBrowserResultsCount: $("spell-browser-results-count"),
+  spellBrowserResults: $("spell-browser-results"),
+  spellBrowserDetail: $("spell-browser-detail"),
   standardWeaponOptions: $("standard-weapon-options"),
   customSpellToggle: $("custom-spell-toggle"),
   customSpellBuilder: $("custom-spell-builder"),
@@ -158,6 +169,8 @@ let sheetSnapshots = [];
 let snapshotLoadError = "";
 let inventoryCatalogSelectedId = "";
 let inventoryCatalogResultIds = [];
+let selectedCatalogSpellKey = "";
+const pendingCriticalAttacks = new WeakSet();
 
 const normalizeCatalogKey = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const SPELLS_BY_KEY = new Map(SPELL_CATALOG.map((spell) => [normalizeCatalogKey(spell.name), spell]));
@@ -988,10 +1001,11 @@ function showError(element, message) {
   element.hidden = !message;
 }
 
-function notify(message, { duration = 3800, roll = false, record = true } = {}) {
+function notify(message, { duration = 3800, roll = false, record = true, rollKind = "" } = {}) {
   if (record && !roll && isDm()) recordPortalMessage(message);
   const card = document.createElement("div");
   card.className = `toast${roll ? " toast--roll" : ""}`;
+  if (rollKind === "critical-success" || rollKind === "critical-failure") card.classList.add(`toast--${rollKind}`);
   card.setAttribute("role", "status");
   const text = document.createElement("span");
   text.textContent = message;
@@ -1030,6 +1044,9 @@ function renderRollHistory() {
   for (const entry of rollHistory) {
     const item = document.createElement("article");
     item.className = "roll-history-item";
+    if (entry.critical === "critical-success" || entry.critical === "critical-failure") {
+      item.classList.add(`roll-history-item--${entry.critical}`);
+    }
     const meta = document.createElement("div");
     const mode = document.createElement("span");
     const character = entry.character || "Previous roll";
@@ -1339,18 +1356,19 @@ async function restoreFullSnapshot(snapshot) {
   notify(`Restored “${snapshot.label}”.`);
 }
 
-function notifyRoll(message) {
+function notifyRoll(message, { critical = "" } = {}) {
   const character = String(sheetState?.identity?.name || activeRecord?.character_name || currentProfile?.display_name || "Character");
   rollHistory.unshift({
     message,
     character,
     timestamp: new Date().toISOString(),
     mode: physicalDice ? "physical" : "digital",
+    critical,
   });
   rollHistory = rollHistory.slice(0, 100);
   saveRollHistory();
   renderRollHistory();
-  notify(`${character} · ${message}`, { duration: 10000, roll: true });
+  notify(`${character} · ${message}`, { duration: 10000, roll: true, rollKind: critical });
 }
 
 function dicePreferenceKey() {
@@ -2340,7 +2358,13 @@ function rollCheck(label, modifier, mode) {
   const total = die + modifier;
   const diceText = second == null ? String(first) : `[${first}, ${second}] → ${die}`;
   const modeText = mode === "advantage" ? " with advantage" : mode === "disadvantage" ? " with disadvantage" : "";
-  notifyRoll(`${label}${modeText}: ${diceText} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total}.`);
+  const critical = die === 20 ? "critical-success" : die === 1 ? "critical-failure" : "";
+  const specialResult = die === 20
+    ? " · NATURAL 20 — exceptional result; the DM decides the outcome"
+    : die === 1
+      ? " · NATURAL 1 — serious complication; the DM decides the outcome"
+      : "";
+  notifyRoll(`${label}${modeText}: ${diceText} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total}${specialResult}.`, { critical });
 }
 
 function renderChecks(container, definitions, stateMap, allowExpertise) {
@@ -2720,17 +2744,48 @@ function parseDamageExpression(expression) {
   return { count, sides, modifier };
 }
 
-function rollDamage(expression) {
+function rollDamage(expression, { critical = false } = {}) {
   const parsed = parseDamageExpression(expression);
   if (!parsed) return null;
   const { count, sides, modifier } = parsed;
-  const dice = Array.from({ length: count }, () => 1 + Math.floor(Math.random() * sides));
+  const diceCount = count * (critical ? 2 : 1);
+  const dice = Array.from({ length: diceCount }, () => 1 + Math.floor(Math.random() * sides));
   return { dice, modifier, total: Math.max(0, dice.reduce((sum, roll) => sum + roll, 0) + modifier) };
 }
 
 function formatDamageRoll(result) {
   const modifier = result.modifier ? ` ${result.modifier > 0 ? "+" : "−"} ${Math.abs(result.modifier)}` : "";
   return `[${result.dice.join(", ")}]${modifier} = ${result.total}`;
+}
+
+function damageRollFormula(parsed, { critical = false } = {}) {
+  const diceCount = parsed.count * (critical ? 2 : 1);
+  const modifier = parsed.modifier ? ` ${parsed.modifier > 0 ? "+" : "−"} ${Math.abs(parsed.modifier)}` : "";
+  return `${diceCount}d${parsed.sides}${modifier}`;
+}
+
+function rollAttackDamage(attack, { critical = false } = {}) {
+  const parsed = parseDamageExpression(attack.damage);
+  if (!parsed) {
+    notify("Enter damage in dice format, such as 1d8 + 3.");
+    return false;
+  }
+  const name = attack.name || "Attack";
+  const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
+  if (physicalDice) {
+    const criticalNote = critical ? " (damage dice doubled; modifier added once)" : "";
+    notifyRoll(`${name}${critical ? " critical" : ""} damage: roll ${damageRollFormula(parsed, { critical })}${type}${criticalNote}.`, {
+      critical: critical ? "critical-success" : "",
+    });
+    return true;
+  }
+  const result = rollDamage(attack.damage, { critical });
+  const modifier = result.modifier ? ` ${result.modifier > 0 ? "+" : "−"} ${Math.abs(result.modifier)}` : "";
+  const criticalNote = critical ? " · CRITICAL — damage dice rolled twice" : "";
+  notifyRoll(`${name}${critical ? " critical" : ""} damage: [${result.dice.join(", ")}]${modifier} = ${result.total}${type}${criticalNote}.`, {
+    critical: critical ? "critical-success" : "",
+  });
+  return true;
 }
 
 function resolveChargeBacklash(action) {
@@ -3508,13 +3563,26 @@ function renderAttacks() {
     attackButton.addEventListener("click", () => {
       const bonus = calculatedAttackBonus(attack);
       if (physicalDice) {
-        notifyRoll(`${attack.name || "Attack"}: roll 1d20, then ${bonus >= 0 ? "add" : "subtract"} ${Math.abs(bonus)}.`);
+        notifyRoll(`${attack.name || "Attack"}: roll 1d20, then ${bonus >= 0 ? "add" : "subtract"} ${Math.abs(bonus)}. A natural 20 is a critical hit; use Critical damage. A natural 1 automatically misses.`);
         return;
       }
       const natural = 1 + Math.floor(Math.random() * 20);
       const total = natural + bonus;
-      const result = natural === 20 ? " · natural 20!" : natural === 1 ? " · natural 1" : "";
-      notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total}${result}`);
+      if (natural === 20) {
+        pendingCriticalAttacks.add(attack);
+        damageButton.textContent = "Critical damage";
+        damageButton.classList.add("is-critical-ready");
+        notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total} · NATURAL 20 — CRITICAL HIT! Damage dice are primed to roll twice.`, { critical: "critical-success" });
+        return;
+      }
+      pendingCriticalAttacks.delete(attack);
+      damageButton.textContent = "Damage";
+      damageButton.classList.remove("is-critical-ready");
+      if (natural === 1) {
+        notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total} · NATURAL 1 — automatic miss.`, { critical: "critical-failure" });
+        return;
+      }
+      notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total}.`);
     });
 
     const confirmHitButton = document.createElement("button");
@@ -3537,25 +3605,26 @@ function renderAttacks() {
     const damageButton = document.createElement("button");
     damageButton.type = "button";
     damageButton.className = "button button--damage-roll";
-    damageButton.textContent = "Damage";
+    damageButton.textContent = pendingCriticalAttacks.has(attack) ? "Critical damage" : "Damage";
+    damageButton.classList.toggle("is-critical-ready", pendingCriticalAttacks.has(attack));
     damageButton.addEventListener("click", () => {
-      if (physicalDice) {
-        if (!parseDamageExpression(attack.damage)) {
-          notify("Enter damage in dice format, such as 1d8 + 3.");
-          return;
-        }
-        const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
-        notifyRoll(`${attack.name || "Attack"} damage: roll ${attack.damage}${type}.`);
-        return;
-      }
-      const result = rollDamage(attack.damage);
-      if (!result) {
-        notify("Enter damage in dice format, such as 1d8 + 3.");
-        return;
-      }
-      const modifier = result.modifier ? ` ${result.modifier > 0 ? "+" : "−"} ${Math.abs(result.modifier)}` : "";
-      const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
-      notifyRoll(`${attack.name || "Attack"} damage: [${result.dice.join(", ")}]${modifier} = ${result.total}${type}.`);
+      const critical = pendingCriticalAttacks.has(attack);
+      if (!rollAttackDamage(attack, { critical })) return;
+      pendingCriticalAttacks.delete(attack);
+      damageButton.textContent = "Damage";
+      damageButton.classList.remove("is-critical-ready");
+    });
+
+    const criticalDamageButton = document.createElement("button");
+    criticalDamageButton.type = "button";
+    criticalDamageButton.className = "button button--critical-damage";
+    criticalDamageButton.textContent = "Critical damage";
+    criticalDamageButton.title = "Roll the attack's damage dice twice and add its modifier once";
+    criticalDamageButton.addEventListener("click", () => {
+      if (!rollAttackDamage(attack, { critical: true })) return;
+      pendingCriticalAttacks.delete(attack);
+      damageButton.textContent = "Damage";
+      damageButton.classList.remove("is-critical-ready");
     });
 
     const removeButton = document.createElement("button");
@@ -3574,7 +3643,7 @@ function renderAttacks() {
       notify(`${removedName} removed.`);
     });
 
-    actions.append(attackButton, confirmHitButton, damageButton, removeButton);
+    actions.append(attackButton, confirmHitButton, damageButton, criticalDamageButton, removeButton);
     row.append(fields);
     if (chargePanel) row.append(chargePanel);
     if (chargeReleaseList) row.append(chargeReleaseList);
@@ -3839,6 +3908,206 @@ function renderSpellbook() {
   });
 }
 
+function spellBrowserMetaItem(labelText, value) {
+  const item = document.createElement("div");
+  const label = document.createElement("span");
+  label.textContent = labelText;
+  const detail = document.createElement("strong");
+  detail.textContent = value || "—";
+  item.append(label, detail);
+  return item;
+}
+
+function catalogSpellSearchText(spell) {
+  return [
+    spell.name,
+    spell.school,
+    spell.cast,
+    spell.range,
+    spell.duration,
+    spell.components,
+    spell.material,
+    spell.description,
+    spell.upcast,
+    spell.book,
+    ...(Array.isArray(spell.classes) ? spell.classes : []),
+    ...(Array.isArray(spell.saves) ? spell.saves : []),
+  ].filter(Boolean).join(" ").toLowerCase();
+}
+
+function filteredCatalogSpells() {
+  const query = elements.spellBrowserSearch.value.trim().toLowerCase();
+  const level = elements.spellBrowserLevel.value;
+  const className = elements.spellBrowserClass.value;
+  const school = elements.spellBrowserSchool.value;
+  return [...SPELL_CATALOG]
+    .filter((spell) => level === "" || String(spell.level) === level)
+    .filter((spell) => !className || (spell.classes || []).includes(className))
+    .filter((spell) => !school || spell.school === school)
+    .filter((spell) => !query || catalogSpellSearchText(spell).includes(query))
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+}
+
+function renderSpellBrowserDetail(spell) {
+  elements.spellBrowserDetail.replaceChildren();
+  if (!spell) {
+    const empty = document.createElement("p");
+    empty.className = "spell-browser-placeholder";
+    empty.textContent = "No spell matches these filters. Try a broader search.";
+    elements.spellBrowserDetail.append(empty);
+    return;
+  }
+
+  const header = document.createElement("header");
+  const identity = document.createElement("div");
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = [spellLevelLabel(spell.level), spell.school, spell.ritual ? "Ritual" : ""].filter(Boolean).join(" · ");
+  const name = document.createElement("h3");
+  name.textContent = spell.name;
+  identity.append(eyebrow, name);
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "button button--primary spell-browser-add";
+  const alreadyAdded = spellListContains(spell.name);
+  add.disabled = alreadyAdded;
+  add.textContent = alreadyAdded ? "Already on sheet" : "Add to spellbook";
+  add.addEventListener("click", () => addCatalogSpellToSheet(spell));
+  header.append(identity, add);
+
+  const metadata = document.createElement("div");
+  metadata.className = "spell-browser-metadata";
+  const componentText = spell.material ? `${spell.components} (${spell.material})` : spell.components;
+  const durationText = [spell.concentration ? "Concentration" : "", spell.duration].filter(Boolean).join(" · ");
+  metadata.append(
+    spellBrowserMetaItem("Casting time", spell.cast),
+    spellBrowserMetaItem("Range", spell.range),
+    spellBrowserMetaItem("Components", componentText),
+    spellBrowserMetaItem("Duration", durationText),
+  );
+
+  const rules = document.createElement("section");
+  rules.className = "spell-browser-rules";
+  const rulesHeading = document.createElement("h4");
+  rulesHeading.textContent = "Spell effect";
+  const description = document.createElement("p");
+  description.textContent = spell.description || "No description has been added yet.";
+  rules.append(rulesHeading, description);
+  if (spell.upcast) {
+    const upcastHeading = document.createElement("h4");
+    upcastHeading.textContent = "At higher levels";
+    const upcast = document.createElement("p");
+    upcast.textContent = spell.upcast;
+    rules.append(upcastHeading, upcast);
+  }
+
+  const tags = document.createElement("div");
+  tags.className = "spell-browser-tags";
+  const tagValues = [
+    ...(spell.classes || []).map((value) => `Class: ${value}`),
+    ...(spell.saves || []).map((value) => `${value} save`),
+    spell.attack ? `${titleWords(spell.attack)} spell attack` : "",
+    spell.book ? `Source: ${spell.book}` : "",
+  ].filter(Boolean);
+  for (const value of tagValues) {
+    const tag = document.createElement("span");
+    tag.textContent = value;
+    tags.append(tag);
+  }
+
+  elements.spellBrowserDetail.append(header, metadata, rules, tags);
+}
+
+function renderSpellBrowser() {
+  const spells = filteredCatalogSpells();
+  elements.spellBrowserResultsCount.textContent = `${spells.length} found`;
+  elements.spellBrowserResults.replaceChildren();
+
+  if (!spells.some((spell) => normalizeCatalogKey(spell.name) === selectedCatalogSpellKey)) {
+    selectedCatalogSpellKey = spells.length ? normalizeCatalogKey(spells[0].name) : "";
+  }
+
+  for (const spell of spells) {
+    const key = normalizeCatalogKey(spell.name);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "spell-browser-result";
+    button.classList.toggle("is-selected", key === selectedCatalogSpellKey);
+    button.setAttribute("aria-pressed", String(key === selectedCatalogSpellKey));
+    const name = document.createElement("strong");
+    name.textContent = spell.name;
+    const meta = document.createElement("small");
+    meta.textContent = [spellLevelLabel(spell.level), spell.school, (spell.classes || []).join(", ")].filter(Boolean).join(" · ");
+    button.append(name, meta);
+    button.addEventListener("click", () => {
+      selectedCatalogSpellKey = key;
+      for (const result of elements.spellBrowserResults.querySelectorAll(".spell-browser-result")) {
+        const selected = result === button;
+        result.classList.toggle("is-selected", selected);
+        result.setAttribute("aria-pressed", String(selected));
+      }
+      renderSpellBrowserDetail(spell);
+      elements.spellBrowserDetail.scrollTop = 0;
+    });
+    elements.spellBrowserResults.append(button);
+  }
+
+  renderSpellBrowserDetail(SPELLS_BY_KEY.get(selectedCatalogSpellKey));
+}
+
+function populateSpellBrowserFilters() {
+  if (elements.spellBrowserClass.options.length === 1) {
+    const classes = [...new Set(SPELL_CATALOG.flatMap((spell) => spell.classes || []))].sort((a, b) => a.localeCompare(b));
+    for (const value of classes) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      elements.spellBrowserClass.append(option);
+    }
+  }
+  if (elements.spellBrowserSchool.options.length === 1) {
+    const schools = [...new Set(SPELL_CATALOG.map((spell) => spell.school).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    for (const value of schools) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      elements.spellBrowserSchool.append(option);
+    }
+  }
+}
+
+function openSpellBrowser() {
+  populateSpellBrowserFilters();
+  elements.spellBrowserBackdrop.hidden = false;
+  elements.spellBrowserPanel.hidden = false;
+  document.body.classList.add("has-portal-modal");
+  renderSpellBrowser();
+  elements.spellBrowserSearch.focus();
+}
+
+function closeSpellBrowser() {
+  elements.spellBrowserBackdrop.hidden = true;
+  elements.spellBrowserPanel.hidden = true;
+  document.body.classList.remove("has-portal-modal");
+  elements.spellBrowserOpen.focus();
+}
+
+function addCatalogSpellToSheet(catalog) {
+  if (spellListContains(catalog.name)) {
+    notify(`${catalog.name} is already in this spellbook.`);
+    renderSpellBrowserDetail(catalog);
+    return false;
+  }
+  const spell = normalizeSpellRecord(catalog);
+  sheetState.spells.push(spell);
+  sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  renderSpellbook();
+  markDirty();
+  notify(`${spell.name} added with its complete Tandora spell record.`);
+  if (!elements.spellBrowserPanel.hidden) renderSpellBrowserDetail(catalog);
+  return true;
+}
+
 function addSpell() {
   const name = elements.newSpellName.value.trim();
   if (!name) {
@@ -3852,19 +4121,10 @@ function addSpell() {
     elements.newSpellName.focus();
     return;
   }
-  if (spellListContains(catalog.name)) {
-    notify(`${name} is already in this spellbook.`);
-    return;
-  }
-  const spell = normalizeSpellRecord(catalog);
-  sheetState.spells.push(spell);
-  sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  if (!addCatalogSpellToSheet(catalog)) return;
   elements.newSpellName.value = "";
   elements.newSpellLevel.value = "0";
   syncSpellCatalogMatch();
-  renderSpellbook();
-  markDirty();
-  notify(`${spell.name} added with its complete Tandora spell record.`);
 }
 
 function customSpellFromBuilder() {
@@ -4423,6 +4683,16 @@ elements.newSpellName.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();
   addSpell();
+});
+elements.spellBrowserOpen.addEventListener("click", openSpellBrowser);
+elements.spellBrowserClose.addEventListener("click", closeSpellBrowser);
+elements.spellBrowserBackdrop.addEventListener("click", closeSpellBrowser);
+elements.spellBrowserSearch.addEventListener("input", renderSpellBrowser);
+for (const filter of [elements.spellBrowserLevel, elements.spellBrowserClass, elements.spellBrowserSchool]) {
+  filter.addEventListener("change", renderSpellBrowser);
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !elements.spellBrowserPanel.hidden) closeSpellBrowser();
 });
 elements.customSpellToggle.addEventListener("click", () => {
   elements.customSpellBuilder.hidden = !elements.customSpellBuilder.hidden;

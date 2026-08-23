@@ -237,7 +237,10 @@ eleventyExcludeFromCollections: true
         <section class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
-            <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
+            <div class="spellbook-heading-actions">
+              <button id="spell-browser-open" class="button button--secondary" type="button">Browse all spells</button>
+              <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
+            </div>
           </div>
 
           <div class="spellbook-add" aria-label="Add a spell">
@@ -401,6 +404,48 @@ eleventyExcludeFromCollections: true
       </aside>
     </div>
   </form>
+
+  <div id="spell-browser-backdrop" class="portal-modal-backdrop" hidden></div>
+  <aside id="spell-browser-panel" class="spell-browser-panel glass-card" role="dialog" aria-modal="true" aria-labelledby="spell-browser-title" hidden>
+    <header>
+      <div>
+        <p class="eyebrow">Tandora arcana</p>
+        <h2 id="spell-browser-title">Spell compendium</h2>
+        <small>Read the complete spell before adding it to this character.</small>
+      </div>
+      <button id="spell-browser-close" class="spell-browser-close" type="button" aria-label="Close spell compendium">×</button>
+    </header>
+    <div class="spell-browser-filters">
+      <label class="spell-browser-search">Search
+        <input id="spell-browser-search" type="search" autocomplete="off" placeholder="Name, effect, component, source…">
+      </label>
+      <label>Level
+        <select id="spell-browser-level">
+          <option value="">All levels</option>
+          <option value="0">Cantrips</option>
+          {% for level in [1,2,3,4,5,6,7,8,9] %}<option value="{{ level }}">Level {{ level }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Class
+        <select id="spell-browser-class"><option value="">All classes</option></select>
+      </label>
+      <label>School
+        <select id="spell-browser-school"><option value="">All schools</option></select>
+      </label>
+    </div>
+    <div class="spell-browser-layout">
+      <section class="spell-browser-results-pane" aria-label="Spell results">
+        <div class="spell-browser-results-heading">
+          <strong>Spells</strong>
+          <span id="spell-browser-results-count">0 found</span>
+        </div>
+        <div id="spell-browser-results" class="spell-browser-results"></div>
+      </section>
+      <article id="spell-browser-detail" class="spell-browser-detail" aria-live="polite">
+        <p class="spell-browser-placeholder">Select a spell to read its complete entry.</p>
+      </article>
+    </div>
+  </aside>
 
   <aside id="roll-history-panel" class="roll-history-panel glass-card" aria-label="Dice roll history" hidden>
     <header>

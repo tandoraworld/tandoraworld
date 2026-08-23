@@ -51,12 +51,19 @@ const elements = {
   hpAmount: $("hp-amount"),
   conditionChips: $("condition-chips"),
   conditionsEmpty: $("conditions-empty"),
+  activeConditionDescriptions: $("active-condition-descriptions"),
   conditionOptions: $("condition-options"),
   customCondition: $("custom-condition"),
   addCustomCondition: $("add-custom-condition"),
   exhaustionLevel: $("exhaustion-level"),
   exhaustionDescription: $("exhaustion-description"),
+  inspirationTile: $("inspiration-tile"),
   inspirationToggle: $("inspiration-toggle"),
+  inspirationDie: $("inspiration-die"),
+  rollInspiration: $("roll-inspiration"),
+  autoHitPoints: $("auto-hit-points"),
+  hitPointAdjustment: $("hp-adjustment"),
+  hitPointRulesNote: $("hp-rules-note"),
   skillsList: $("skills-list"),
   savingThrowsList: $("saving-throws-list"),
   backgroundOptions: $("background-options"),
@@ -162,6 +169,23 @@ const INVENTORY_CATALOG_ENTRIES = [
   })),
 ];
 const INVENTORY_CATALOG_BY_ID = new Map(INVENTORY_CATALOG_ENTRIES.map((entry) => [entry.id, entry]));
+const HIT_DIE_BY_CLASS = {
+  artificer: 8,
+  barbarian: 12,
+  bard: 8,
+  bloodhunter: 10,
+  cleric: 8,
+  druid: 8,
+  fighter: 10,
+  monk: 8,
+  paladin: 10,
+  ranger: 10,
+  rogue: 8,
+  sorcerer: 6,
+  warlock: 8,
+  wizard: 6,
+};
+const INSPIRATION_DICE = new Set([0, 4, 6, 8, 10, 12, 20]);
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -733,7 +757,7 @@ function defaultSheet(playerName = "") {
     },
     bioEntries: [],
     notes: "",
-    settings: { autoSpellSlots: true },
+    settings: { autoSpellSlots: true, autoHitPoints: false, hitPointAdjustment: 0, inspirationDie: 0 },
   };
 }
 
@@ -756,6 +780,9 @@ function normalizeSheet(data, playerName = "") {
   }
   normalized.settings = normalized.settings && typeof normalized.settings === "object" ? normalized.settings : {};
   normalized.settings.autoSpellSlots = normalized.settings.autoSpellSlots !== false;
+  normalized.settings.autoHitPoints = normalized.settings.autoHitPoints === true;
+  normalized.settings.hitPointAdjustment = Math.round(Number(normalized.settings.hitPointAdjustment) || 0);
+  normalized.settings.inspirationDie = INSPIRATION_DICE.has(Number(normalized.settings.inspirationDie)) ? Number(normalized.settings.inspirationDie) : 0;
   normalized.conditions = Array.isArray(normalized.conditions)
     ? [...new Set(normalized.conditions.map((condition) => String(condition).trim()).filter(Boolean))]
     : [];
@@ -1338,6 +1365,7 @@ function applyRolePermissions() {
   elements.customFeatureBuilder.hidden = !dm;
   renderInventoryCatalogResults(false);
   syncAutomaticSlotControls();
+  syncAutomaticHitPointControls();
 }
 
 function applyAutomaticSpellSlots(target = sheetState) {
@@ -1371,8 +1399,65 @@ function syncAutomaticSlotControls(result = null) {
   else elements.slotRulesNote.textContent = "No automatic progression for this class · Maximums remain editable";
 }
 
+function calculateHitPointProgression(target = sheetState) {
+  const className = String(target?.identity?.className || "").trim();
+  const classKey = normalizeCatalogKey(className);
+  const hitDie = HIT_DIE_BY_CLASS[classKey];
+  if (!hitDie) return null;
+  const level = Math.min(20, Math.max(1, Math.floor(Number(target?.identity?.level) || 1)));
+  const constitutionScore = Math.max(1, Math.floor(Number(target?.abilities?.constitution) || 10));
+  const constitutionModifier = Math.floor((constitutionScore - 10) / 2);
+  const fixedAverage = Math.floor(hitDie / 2) + 1;
+  const firstLevelHitPoints = Math.max(1, hitDie + constitutionModifier);
+  const laterLevelHitPoints = Math.max(1, fixedAverage + constitutionModifier);
+  const adjustment = Math.round(Number(target?.settings?.hitPointAdjustment) || 0);
+  const maximum = Math.max(1, firstLevelHitPoints + ((level - 1) * laterLevelHitPoints) + adjustment);
+  return {
+    className,
+    level,
+    hitDie,
+    fixedAverage,
+    constitutionModifier,
+    firstLevelHitPoints,
+    laterLevelHitPoints,
+    adjustment,
+    maximum,
+  };
+}
+
+function applyAutomaticHitPoints(target = sheetState) {
+  if (target?.settings?.autoHitPoints !== true) return null;
+  const calculation = calculateHitPointProgression(target);
+  if (!calculation) return null;
+  target.vitals.maxHp = calculation.maximum;
+  target.vitals.currentHp = Math.min(calculation.maximum, Math.max(0, Number(target.vitals.currentHp) || 0));
+  return calculation;
+}
+
+function syncAutomaticHitPointControls(result = null) {
+  const automatic = sheetState?.settings?.autoHitPoints === true;
+  const calculation = result || (automatic ? calculateHitPointProgression(sheetState) : null);
+  elements.autoHitPoints.checked = automatic;
+  elements.autoHitPoints.disabled = !isDm();
+  elements.hitPointAdjustment.value = String(Math.round(Number(sheetState?.settings?.hitPointAdjustment) || 0));
+  elements.hitPointAdjustment.disabled = !isDm() || !automatic || !calculation;
+  const maximumControl = elements.sheetForm.querySelector('[data-field="vitals.maxHp"]');
+  maximumControl.dataset.calculationDisabled = String(automatic && Boolean(calculation));
+  maximumControl.disabled = !isDm() || (automatic && Boolean(calculation));
+  if (!automatic) {
+    elements.hitPointRulesNote.textContent = "Manual maximum HP enabled";
+  } else if (!calculation) {
+    elements.hitPointRulesNote.textContent = "This class has no automatic HP rule · Maximum HP remains editable";
+  } else {
+    const con = signedNumber(calculation.constitutionModifier);
+    const adjustment = signedNumber(calculation.adjustment);
+    elements.hitPointRulesNote.textContent = `${calculation.className} d${calculation.hitDie} · Level 1: ${calculation.firstLevelHitPoints} · Later levels: ${calculation.fixedAverage} ${con} CON (minimum 1) · Adjustment ${adjustment} · Maximum ${calculation.maximum}`;
+  }
+}
+
 function hydrateSheet() {
   const automaticSlotResult = applyAutomaticSpellSlots();
+  const automaticHitPointResult = applyAutomaticHitPoints();
   for (const control of elements.sheetForm.querySelectorAll("[data-field]")) {
     const value = getPath(sheetState, control.dataset.field);
     control.value = value ?? "";
@@ -1384,6 +1469,7 @@ function hydrateSheet() {
     control.value = (getPath(sheetState, control.dataset.linesField) || []).join("\n");
   }
   syncAutomaticSlotControls(automaticSlotResult);
+  syncAutomaticHitPointControls(automaticHitPointResult);
   renderDerivedValues();
   applyRolePermissions();
 }
@@ -1424,7 +1510,7 @@ function renderDerivedValues() {
 }
 
 function conditionDescription(name) {
-  return CONDITION_DEFINITIONS.find((condition) => condition.name.toLowerCase() === String(name).toLowerCase())?.description || "Custom campaign status.";
+  return CONDITION_DEFINITIONS.find((condition) => condition.name.toLowerCase() === String(name).toLowerCase())?.description || "Custom campaign status. Ask the DM for its specific effects.";
 }
 
 function renderConditions() {
@@ -1450,6 +1536,17 @@ function renderConditions() {
     elements.conditionChips.append(chip);
   }
   elements.conditionsEmpty.hidden = active.length > 0;
+  elements.activeConditionDescriptions.replaceChildren();
+  for (const condition of active) {
+    const card = document.createElement("article");
+    card.className = "active-condition-description";
+    const name = document.createElement("strong");
+    name.textContent = condition;
+    const description = document.createElement("p");
+    description.textContent = conditionDescription(condition);
+    card.append(name, description);
+    elements.activeConditionDescriptions.append(card);
+  }
 
   elements.conditionOptions.replaceChildren();
   for (const definition of CONDITION_DEFINITIONS) {
@@ -1477,9 +1574,27 @@ function renderConditions() {
     elements.conditionOptions.append(label);
   }
 
-  elements.exhaustionLevel.value = String(sheetState.exhaustion || 0);
-  elements.exhaustionDescription.textContent = EXHAUSTION_DESCRIPTIONS[sheetState.exhaustion || 0];
-  elements.exhaustionDescription.dataset.level = String(sheetState.exhaustion || 0);
+  const exhaustionLevel = Math.min(6, Math.max(0, Number(sheetState.exhaustion) || 0));
+  elements.exhaustionLevel.value = String(exhaustionLevel);
+  elements.exhaustionDescription.replaceChildren();
+  elements.exhaustionDescription.dataset.level = String(exhaustionLevel);
+  if (!exhaustionLevel) {
+    const clear = document.createElement("p");
+    clear.className = "exhaustion-clear";
+    clear.textContent = EXHAUSTION_DESCRIPTIONS[0];
+    elements.exhaustionDescription.append(clear);
+  } else {
+    for (let level = 1; level <= exhaustionLevel; level += 1) {
+      const effect = document.createElement("article");
+      effect.className = `exhaustion-effect${level === exhaustionLevel ? " is-current" : ""}`;
+      const label = document.createElement("strong");
+      label.textContent = `Level ${level}`;
+      const description = document.createElement("p");
+      description.textContent = EXHAUSTION_DESCRIPTIONS[level].replace(/ \(plus all lower-level effects\)\.$/, ".");
+      effect.append(label, description);
+      elements.exhaustionDescription.append(effect);
+    }
+  }
 }
 
 function inventoryTotals() {
@@ -2213,9 +2328,14 @@ function renderChecks(container, definitions, stateMap, allowExpertise) {
 
 function renderInspiration() {
   const active = sheetState?.inspiration === true;
-  elements.inspirationToggle.classList.toggle("is-active", active);
+  const die = INSPIRATION_DICE.has(Number(sheetState?.settings?.inspirationDie)) ? Number(sheetState.settings.inspirationDie) : 0;
+  elements.inspirationTile.classList.toggle("is-active", active);
   elements.inspirationToggle.setAttribute("aria-pressed", String(active));
-  elements.inspirationToggle.querySelector("small").textContent = active ? "Ready to spend" : "Not held";
+  elements.inspirationToggle.querySelector("small").textContent = active ? (die ? `d${die} ready` : "Ready to spend") : "Not held";
+  elements.inspirationDie.value = String(die);
+  elements.rollInspiration.hidden = die === 0;
+  elements.rollInspiration.disabled = !active;
+  elements.rollInspiration.textContent = die ? `Roll d${die}` : "Roll";
 }
 
 function renderTraining() {
@@ -4227,6 +4347,38 @@ elements.inspirationToggle.addEventListener("click", () => {
   notify(sheetState.inspiration ? "Inspiration gained." : "Inspiration spent.");
 });
 
+elements.rollInspiration.addEventListener("click", () => {
+  const die = Number(sheetState?.settings?.inspirationDie) || 0;
+  if (!sheetState.inspiration) {
+    notify("This character does not currently hold Inspiration.");
+    return;
+  }
+  if (!INSPIRATION_DICE.has(die) || die === 0) {
+    notify("This character uses standard Inspiration: spend it to gain advantage.");
+    return;
+  }
+  if (physicalDice) {
+    notifyRoll(`Inspiration: roll 1d${die} and add it to the chosen roll. Inspiration remains held until you spend it.`);
+    return;
+  }
+  const result = 1 + Math.floor(Math.random() * die);
+  notifyRoll(`Inspiration d${die}: ${result}. Add ${result} to the chosen roll. Inspiration remains held until you spend it.`);
+});
+
+elements.autoHitPoints.addEventListener("change", () => {
+  if (!isDm()) {
+    elements.autoHitPoints.checked = sheetState.settings.autoHitPoints === true;
+    return;
+  }
+  sheetState.settings.autoHitPoints = elements.autoHitPoints.checked;
+  const calculation = applyAutomaticHitPoints();
+  hydrateSheet();
+  markDirty();
+  if (elements.autoHitPoints.checked && calculation) notify(`Maximum HP now follows ${calculation.className}, level, and Constitution automatically.`);
+  else if (elements.autoHitPoints.checked) notify("This class has no automatic HP rule, so Maximum HP remains editable.");
+  else notify("Automatic HP is off. Maximum HP can now be edited manually.");
+});
+
 elements.autoSpellSlots.addEventListener("change", () => {
   if (!isDm()) {
     elements.autoSpellSlots.checked = sheetState.settings.autoSpellSlots !== false;
@@ -4260,6 +4412,13 @@ elements.sheetForm.addEventListener("input", (event) => {
       slotControl.value = getPath(sheetState, slotControl.dataset.field) ?? "";
     }
     syncAutomaticSlotControls(calculation);
+  }
+  if (["identity.className", "identity.level", "abilities.constitution", "settings.hitPointAdjustment"].includes(control.dataset.field)) {
+    const calculation = applyAutomaticHitPoints();
+    for (const hpControl of elements.sheetForm.querySelectorAll('[data-field="vitals.maxHp"], [data-field="vitals.currentHp"]')) {
+      hpControl.value = getPath(sheetState, hpControl.dataset.field) ?? "";
+    }
+    syncAutomaticHitPointControls(calculation);
   }
   renderDerivedValues();
   markDirty();

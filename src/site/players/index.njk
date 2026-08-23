@@ -128,7 +128,13 @@ eleventyExcludeFromCollections: true
             <label class="stat-tile"><span>Initiative</span><input data-field="vitals.initiative" data-dm-only type="number" inputmode="numeric"></label>
             <label class="stat-tile"><span>Passive perception</span><input data-field="vitals.passivePerception" data-dm-only type="number" inputmode="numeric"></label>
             <label class="stat-tile"><span>Proficiency</span><div class="input-prefix"><small>+</small><input data-field="vitals.proficiencyBonus" data-dm-only type="number" inputmode="numeric"></div></label>
-            <button id="inspiration-toggle" class="stat-tile inspiration-toggle" type="button" aria-pressed="false"><span>Inspiration</span><strong aria-hidden="true">✦</strong><small>Available</small></button>
+            <div id="inspiration-tile" class="stat-tile inspiration-tile">
+              <button id="inspiration-toggle" class="inspiration-toggle" type="button" aria-pressed="false"><span>Inspiration</span><strong aria-hidden="true">✦</strong><small>Available</small></button>
+              <div class="inspiration-die-controls">
+                <label><span class="sr-only">Inspiration die</span><select id="inspiration-die" data-field="settings.inspirationDie" data-dm-only aria-label="Inspiration die"><option value="0">Advantage</option>{% for die in [4,6,8,10,12,20] %}<option value="{{ die }}">d{{ die }}</option>{% endfor %}</select></label>
+                <button id="roll-inspiration" type="button">Roll</button>
+              </div>
+            </div>
           </div>
 
           <div class="health-panel">
@@ -143,6 +149,11 @@ eleventyExcludeFromCollections: true
               <button class="button button--heal" data-hp-action="heal" type="button">Heal</button>
               <label class="compact-field">Current <input data-field="vitals.currentHp" type="number" min="0" inputmode="numeric"></label>
               <label class="compact-field">Maximum <input data-field="vitals.maxHp" data-dm-only type="number" min="1" inputmode="numeric"></label>
+            </div>
+            <div class="hp-calculation-controls">
+              <label class="auto-rules-toggle"><input id="auto-hit-points" data-dm-only type="checkbox"> Auto-calculate maximum HP from class, level, and CON</label>
+              <label class="hp-adjustment">Adjustment <input id="hp-adjustment" data-field="settings.hitPointAdjustment" data-dm-only type="number" step="1" inputmode="numeric" value="0"></label>
+              <small id="hp-rules-note">Manual maximum HP enabled</small>
             </div>
           </div>
         </section>
@@ -303,6 +314,7 @@ eleventyExcludeFromCollections: true
           <div class="section-heading"><div><p class="eyebrow">Status</p><h2>Conditions</h2></div></div>
           <div id="condition-chips" class="condition-chips"></div>
           <p id="conditions-empty" class="conditions-empty">No active conditions.</p>
+          <div id="active-condition-descriptions" class="active-condition-descriptions"></div>
           <details class="condition-picker">
             <summary>Add or remove conditions</summary>
             <div id="condition-options" class="condition-options"></div>
@@ -316,7 +328,7 @@ eleventyExcludeFromCollections: true
               {% for level in [0,1,2,3,4,5,6] %}<option value="{{ level }}">{% if level == 0 %}None{% else %}Level {{ level }}{% endif %}</option>{% endfor %}
             </select>
           </label>
-          <p id="exhaustion-description" class="exhaustion-description"></p>
+          <div id="exhaustion-description" class="exhaustion-description"></div>
         </section>
 
         <section class="glass-card section-card">

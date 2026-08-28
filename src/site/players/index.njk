@@ -70,6 +70,7 @@ eleventyExcludeFromCollections: true
       <span id="sheet-permission-note" class="permission-note"></span>
     </div>
     <div class="save-cluster">
+      <button id="helper-mode-toggle" class="button helper-mode-toggle" type="button" aria-pressed="false"><span>Guide</span><strong>Off</strong></button>
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
       <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
       <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
@@ -78,6 +79,21 @@ eleventyExcludeFromCollections: true
       <button id="save-button" class="button button--secondary" type="button">Save now</button>
     </div>
   </div>
+
+  <section id="helper-mode-panel" class="helper-mode-panel glass-card" hidden aria-label="New player guide">
+    <div class="helper-mode-copy">
+      <p class="eyebrow">New-player guide</p>
+      <strong id="helper-mode-tip">What are you trying to do?</strong>
+      <small>Choose an action and the portal will take you to the right controls.</small>
+    </div>
+    <div class="helper-mode-actions">
+      <button type="button" data-helper-target="attacks-card">Make an attack</button>
+      <button type="button" data-helper-target="spellbook-card">Cast a spell</button>
+      <button type="button" data-helper-target="skills-card">Make a skill check</button>
+      <button type="button" data-helper-target="vitals-card">Change HP</button>
+      <button type="button" data-helper-target="inventory-card">Use an item</button>
+    </div>
+  </section>
 
   <div id="dm-panel" class="dm-panel glass-card" hidden>
     <div class="section-heading">
@@ -113,11 +129,11 @@ eleventyExcludeFromCollections: true
         <label class="field-label" for="character-name">Character</label>
         <input id="character-name" class="title-input" data-field="identity.name" data-dm-only autocomplete="off" aria-label="Character name">
         <div class="identity-line">
-          <input data-field="identity.race" data-dm-only placeholder="Race" aria-label="Race">
-          <input data-field="identity.subrace" data-dm-only placeholder="Subrace" aria-label="Subrace">
+          <select id="identity-race" data-field="identity.race" data-dm-only aria-label="Race"><option value="">Choose race</option></select>
+          <select id="identity-subrace" data-field="identity.subrace" data-dm-only aria-label="Subrace"><option value="">Choose subrace</option></select>
           <span aria-hidden="true">•</span>
-          <input data-field="identity.className" data-dm-only placeholder="Class" aria-label="Class">
-          <input data-field="identity.subclass" data-dm-only placeholder="Subclass" aria-label="Subclass">
+          <select id="identity-class" data-field="identity.className" data-dm-only aria-label="Class"><option value="">Choose class</option></select>
+          <select id="identity-subclass" data-field="identity.subclass" data-dm-only aria-label="Subclass"><option value="">Choose subclass</option></select>
           <label class="level-field">Level <input data-field="identity.level" data-dm-only type="number" min="1" max="20" inputmode="numeric"></label>
         </div>
       </div>
@@ -129,7 +145,7 @@ eleventyExcludeFromCollections: true
 
     <div class="sheet-grid">
       <div class="sheet-column sheet-column--main">
-        <section class="glass-card section-card">
+        <section id="vitals-card" class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">At a glance</p><h2>Vitals</h2></div>
           </div>
@@ -184,7 +200,7 @@ eleventyExcludeFromCollections: true
           </div>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="skills-card" class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">Core traits</p><h2>Skills</h2></div>
             <small>DM sets proficiency · Everyone can set advantage</small>
@@ -217,7 +233,7 @@ eleventyExcludeFromCollections: true
           </section>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="attacks-card" class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">Combat</p><h2>Attacks &amp; Weapons</h2></div>
             <button id="add-attack-button" class="button button--secondary" data-dm-only type="button">Add attack</button>
@@ -244,10 +260,11 @@ eleventyExcludeFromCollections: true
           <p class="companion-help">The DM defines each companion. Players can manage its live HP, temporary HP, conditions, availability, and field notes.</p>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="spellbook-card" class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
             <div class="spellbook-heading-actions">
+              <span id="spells-known-count" class="count-chip">0 known</span>
               <button id="spell-browser-open" class="button button--secondary" type="button">Browse all spells</button>
               <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
             </div>
@@ -290,6 +307,9 @@ eleventyExcludeFromCollections: true
               <label>Class lists <input id="custom-spell-classes" autocomplete="off" placeholder="Druid, Ranger"></label>
               <label>Saving throw <input id="custom-spell-save" autocomplete="off" placeholder="DEX"></label>
               <label>Spell attack <select id="custom-spell-attack"><option value="">None</option><option value="melee">Melee</option><option value="ranged">Ranged</option></select></label>
+              <label>Damage dice <input id="custom-spell-damage" autocomplete="off" placeholder="3d8"></label>
+              <label>Damage type <input id="custom-spell-damage-type" autocomplete="off" placeholder="Radiant"></label>
+              <label>Successful save <select id="custom-spell-save-damage"><option value="none">No damage</option><option value="half">Half damage</option><option value="full">Full damage</option></select></label>
               <label class="custom-spell-checkbox"><input id="custom-spell-concentration" type="checkbox"> Concentration</label>
               <label class="custom-spell-checkbox"><input id="custom-spell-ritual" type="checkbox"> Ritual</label>
               <label class="custom-spell-wide">Full description <textarea id="custom-spell-description" rows="5" placeholder="Describe the complete effect, targets, rolls, and limits."></textarea></label>
@@ -358,7 +378,7 @@ eleventyExcludeFromCollections: true
           <button id="reset-death-saves" class="text-button" type="button">Reset death saves</button>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="inventory-card" class="glass-card section-card">
           <div class="section-heading inventory-section-heading">
             <div><p class="eyebrow">Carried</p><h2>Inventory</h2></div>
             <div class="inventory-heading-actions">

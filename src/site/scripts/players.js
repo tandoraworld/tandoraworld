@@ -24,6 +24,9 @@ const elements = {
   roleBadge: $("role-badge"),
   welcomeName: $("welcome-name"),
   permissionNote: $("sheet-permission-note"),
+  helperModeToggle: $("helper-mode-toggle"),
+  helperModePanel: $("helper-mode-panel"),
+  helperModeTip: $("helper-mode-tip"),
   diceModeToggle: $("dice-mode-toggle"),
   rollHistoryToggle: $("roll-history-toggle"),
   rollHistoryCount: $("roll-history-count"),
@@ -57,6 +60,10 @@ const elements = {
   emptySheet: $("empty-sheet"),
   sheetForm: $("sheet-form"),
   monogram: $("character-monogram"),
+  identityRace: $("identity-race"),
+  identitySubrace: $("identity-subrace"),
+  identityClass: $("identity-class"),
+  identitySubclass: $("identity-subclass"),
   hpCurrent: $("hp-current-display"),
   hpMax: $("hp-max-display"),
   healthFill: $("health-fill"),
@@ -108,6 +115,7 @@ const elements = {
   partyBagEmpty: $("party-bag-empty"),
   spellbookList: $("spellbook-list"),
   spellbookEmpty: $("spellbook-empty"),
+  spellsKnownCount: $("spells-known-count"),
   newSpellName: $("new-spell-name"),
   newSpellLevel: $("new-spell-level"),
   addSpellButton: $("add-spell-button"),
@@ -141,6 +149,9 @@ const elements = {
   customSpellClasses: $("custom-spell-classes"),
   customSpellSave: $("custom-spell-save"),
   customSpellAttack: $("custom-spell-attack"),
+  customSpellDamage: $("custom-spell-damage"),
+  customSpellDamageType: $("custom-spell-damage-type"),
+  customSpellSaveDamage: $("custom-spell-save-damage"),
   customSpellConcentration: $("custom-spell-concentration"),
   customSpellRitual: $("custom-spell-ritual"),
   customSpellDescription: $("custom-spell-description"),
@@ -191,10 +202,18 @@ let snapshotLoadError = "";
 let inventoryCatalogSelectedId = "";
 let inventoryCatalogResultIds = [];
 let selectedCatalogSpellKey = "";
+let campaignSpells = [];
+let campaignSpellChannel;
+let campaignSpellPollTimer;
+let campaignSpellRefreshInFlight = false;
+let campaignSpellbookAvailable = false;
+let helperMode = false;
 const pendingCriticalAttacks = new WeakSet();
+const pendingCriticalSpells = new WeakSet();
 
 const normalizeCatalogKey = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const SPELLS_BY_KEY = new Map(SPELL_CATALOG.map((spell) => [normalizeCatalogKey(spell.name), spell]));
+const CHARACTER_OPTIONS = deriveCharacterFeatures({}).options;
 const WEAPONS_BY_KEY = new Map(Object.entries(STANDARD_WEAPONS).map(([name, weapon]) => [normalizeCatalogKey(name), { name, ...weapon }]));
 const INVENTORY_CATALOG_ENTRIES = [
   ...INVENTORY_CATALOG,
@@ -371,7 +390,41 @@ const TRAINING_DEFINITIONS = [
 ];
 
 function catalogSpellFor(name) {
-  return SPELLS_BY_KEY.get(normalizeCatalogKey(name)) || null;
+  const key = normalizeCatalogKey(name);
+  const standard = SPELLS_BY_KEY.get(key);
+  if (standard) return standard;
+  const campaign = campaignSpells.find((record) => record.approved && normalizeCatalogKey(record.data?.name) === key);
+  return campaign ? campaignSpellFromRecord(campaign) : null;
+}
+
+function campaignSpellFromRecord(record) {
+  return {
+    ...(record?.data || {}),
+    isCustom: true,
+    campaignSpellId: record?.id || "",
+    campaignCreatedBy: record?.created_by || "",
+    campaignCreatedBySheetId: record?.created_by_sheet_id || "",
+    campaignApproved: record?.approved === true,
+    campaignApprovedAt: record?.approved_at || "",
+  };
+}
+
+function allSpellCatalogEntries() {
+  return [
+    ...SPELL_CATALOG,
+    ...campaignSpells.map(campaignSpellFromRecord),
+  ];
+}
+
+function spellBrowserKey(spell) {
+  return spell?.campaignSpellId
+    ? `campaign:${spell.campaignSpellId}`
+    : `catalog:${normalizeCatalogKey(spell?.name)}`;
+}
+
+function campaignSpellRecordFor(spell) {
+  if (!spell?.campaignSpellId) return null;
+  return campaignSpells.find((record) => record.id === spell.campaignSpellId) || null;
 }
 
 function standardWeaponFor(name) {
@@ -443,8 +496,36 @@ function normalizeSpellRecord(spell) {
     book: String(source?.book || (isCustom ? "Tandora Homebrew" : "2014/legacy rules")).trim(),
     saves: Array.isArray(source?.saves) ? source.saves.map((item) => String(item).toUpperCase()).filter(Boolean) : [],
     attack: ["melee", "ranged"].includes(source?.attack) ? source.attack : "",
+    damageFormula: String(source?.damageFormula || inferredSpellDamage(source)?.formula || "").trim(),
+    damageType: String(source?.damageType || inferredSpellDamage(source)?.type || "").trim(),
+    saveDamage: ["none", "half", "full"].includes(source?.saveDamage) ? source.saveDamage : inferredSpellSaveDamage(source),
     isCustom,
+    campaignSpellId: String(source?.campaignSpellId || ""),
+    campaignCreatedBy: String(source?.campaignCreatedBy || ""),
+    campaignCreatedBySheetId: String(source?.campaignCreatedBySheetId || ""),
+    campaignApproved: source?.campaignApproved === true,
+    campaignApprovedAt: String(source?.campaignApprovedAt || ""),
   };
+}
+
+function inferredSpellDamage(spell) {
+  const text = `${spell?.description || ""} ${spell?.upcast || ""}`;
+  const typed = text.match(/\b(\d+d\d+(?:\s*[+-]\s*\d+)?)\s+(acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)\s+damage\b/i);
+  if (typed) return { formula: typed[1].replace(/\s+/g, " "), type: titleWords(typed[2]) };
+  const damageThenDice = text.match(/\b(acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)\s+damage\s+(?:equal\s+to\s+)?(\d+d\d+(?:\s*[+-]\s*(?:\d+|(?:your\s+)?spellcasting ability modifier))?)/i);
+  if (damageThenDice) return { formula: damageThenDice[2].replace(/\s+/g, " "), type: titleWords(damageThenDice[1]) };
+  const multiType = text.match(/\b(\d+d\d+(?:\s*[+-]\s*\d+)?)\s+(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)(?:\s*(?:,|or)\s*(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder))+\s+damage\b/i);
+  if (multiType) return { formula: multiType[1].replace(/\s+/g, " "), type: "Chosen type" };
+  const untyped = text.match(/\b(\d+d\d+(?:\s*[+-]\s*(?:\d+|(?:your\s+)?spellcasting ability modifier))?)\s+(?:extra\s+)?damage\b/i)
+    || text.match(/\b(?:base\s+)?damage\s+(?:is|equals?)\s+(\d+d\d+(?:\s*[+-]\s*\d+)?)/i);
+  return untyped ? { formula: untyped[1].replace(/\s+/g, " "), type: "Varies" } : { formula: "", type: "" };
+}
+
+function inferredSpellSaveDamage(spell) {
+  const description = String(spell?.description || "");
+  if (/half\s+(?:as\s+much\s+)?damage\s+on\s+a\s+successful/i.test(description)
+      || /successful\s+(?:saving throw|save)[^.]{0,80}half\s+(?:as\s+much\s+)?damage/i.test(description)) return "half";
+  return "none";
 }
 
 function legacyInventoryParts(value) {
@@ -849,6 +930,12 @@ function normalizeSheet(data, playerName = "") {
   normalized.choices = normalized.choices && typeof normalized.choices === "object" && !Array.isArray(normalized.choices)
     ? normalized.choices
     : {};
+  if (/dragonborn/i.test(String(normalized.identity.race || "")) && !String(normalized.identity.subrace || "").trim()) {
+    const ancestryChoice = String(normalized.choices.draconic_ancestry || normalized.choices.dragon_ancestor || "").trim().toLowerCase();
+    const color = ["black", "blue", "brass", "bronze", "copper", "gold", "green", "red", "silver", "white"]
+      .find((candidate) => ancestryChoice.includes(candidate));
+    if (color) normalized.identity.subrace = `${titleWords(color)} Dragonborn (PHB)`;
+  }
   normalized.inspiration = normalized.inspiration === true;
   normalized.skills = Object.fromEntries(SKILL_DEFINITIONS.map(({ key }) => {
     const existing = normalized.skills?.[key] || {};
@@ -1585,11 +1672,179 @@ function saveDicePreference() {
   renderDiceMode();
 }
 
+function helperPreferenceKey() {
+  return `tandora-helper-mode:${currentUser?.id || "signed-out"}`;
+}
+
+function renderHelperMode() {
+  elements.helperModeToggle.setAttribute("aria-pressed", String(helperMode));
+  elements.helperModeToggle.dataset.enabled = String(helperMode);
+  elements.helperModeToggle.querySelector("strong").textContent = helperMode ? "On" : "Off";
+  elements.helperModePanel.hidden = !helperMode;
+  if (!helperMode) document.querySelectorAll(".helper-focus").forEach((element) => element.classList.remove("helper-focus"));
+}
+
+function loadHelperPreference() {
+  try {
+    helperMode = localStorage.getItem(helperPreferenceKey()) === "on";
+  } catch {
+    helperMode = false;
+  }
+  renderHelperMode();
+}
+
+function saveHelperPreference() {
+  try {
+    localStorage.setItem(helperPreferenceKey(), helperMode ? "on" : "off");
+  } catch {
+    // The guide still works for this page when browser storage is unavailable.
+  }
+  renderHelperMode();
+}
+
+function campaignSpellPayload(spell) {
+  const payload = structuredClone(spell);
+  for (const key of ["campaignSpellId", "campaignCreatedBy", "campaignCreatedBySheetId", "campaignApproved", "campaignApprovedAt"]) delete payload[key];
+  payload.isCustom = true;
+  return payload;
+}
+
+async function loadCampaignSpellbook({ quiet = false } = {}) {
+  if (!supabase || campaignSpellRefreshInFlight) return;
+  campaignSpellRefreshInFlight = true;
+  const { data, error } = await supabase
+    .from("campaign_spells")
+    .select("id, created_by, created_by_sheet_id, name, data, approved, approved_by, approved_at, created_at, updated_at")
+    .order("name");
+  campaignSpellRefreshInFlight = false;
+  if (error) {
+    campaignSpellbookAvailable = false;
+    if (!quiet && !/campaign_spells|schema cache|does not exist/i.test(error.message || "")) notify(friendlyError(error));
+    return;
+  }
+  campaignSpellbookAvailable = true;
+  campaignSpells = (data || []).map((record) => ({ ...record, data: normalizeSpellRecord({ ...(record.data || {}), isCustom: true }) }));
+  for (const spell of sheetState?.spells || []) {
+    const record = campaignSpells.find((item) => item.id === spell.campaignSpellId);
+    if (!record) continue;
+    spell.campaignApproved = record.approved === true;
+    spell.campaignApprovedAt = record.approved_at || "";
+    spell.campaignCreatedBy = record.created_by || "";
+    spell.campaignCreatedBySheetId = record.created_by_sheet_id || "";
+  }
+  populatePortalCatalogs();
+  if (!elements.spellBrowserPanel.hidden) {
+    populateSpellBrowserFilters(true);
+    renderSpellBrowser();
+  }
+  if (sheetState) renderSpellbook();
+}
+
+function unsubscribeCampaignSpellbook() {
+  if (campaignSpellChannel && supabase) supabase.removeChannel(campaignSpellChannel);
+  campaignSpellChannel = null;
+  clearInterval(campaignSpellPollTimer);
+  campaignSpellPollTimer = null;
+}
+
+function subscribeToCampaignSpellbook() {
+  unsubscribeCampaignSpellbook();
+  if (!campaignSpellbookAvailable || !supabase) return;
+  campaignSpellChannel = supabase
+    .channel("campaign-spellbook")
+    .on("postgres_changes", { event: "*", schema: "public", table: "campaign_spells" }, () => {
+      void loadCampaignSpellbook({ quiet: true });
+    })
+    .subscribe();
+  campaignSpellPollTimer = window.setInterval(() => {
+    if (!document.hidden) void loadCampaignSpellbook({ quiet: true });
+  }, 10000);
+}
+
+async function saveCampaignSpell(spell, { quiet = false } = {}) {
+  if (!campaignSpellbookAvailable || !activeRecord) {
+    if (!quiet) notify("The shared spellbook needs the Supabase campaign-spellbook upgrade before this spell can be shared.");
+    return null;
+  }
+  const existing = campaignSpellRecordFor(spell);
+  const sourceSheetId = existing?.created_by_sheet_id || spell.campaignCreatedBySheetId || activeRecord.id;
+  const { data, error } = await supabase.rpc("save_campaign_spell", {
+    p_spell_id: spell.campaignSpellId || null,
+    p_sheet_id: sourceSheetId,
+    p_data: campaignSpellPayload(spell),
+  });
+  if (error) {
+    if (!quiet) notify(friendlyError(error));
+    return null;
+  }
+  const record = Array.isArray(data) ? data[0] : data;
+  if (!record) return null;
+  spell.campaignSpellId = record.id;
+  spell.campaignCreatedBy = record.created_by;
+  spell.campaignCreatedBySheetId = record.created_by_sheet_id;
+  spell.campaignApproved = record.approved === true;
+  spell.campaignApprovedAt = record.approved_at || "";
+  const index = campaignSpells.findIndex((item) => item.id === record.id);
+  const normalizedRecord = { ...record, data: normalizeSpellRecord({ ...(record.data || {}), isCustom: true }) };
+  if (index >= 0) campaignSpells[index] = normalizedRecord;
+  else campaignSpells.push(normalizedRecord);
+  campaignSpells.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  markDirty();
+  populatePortalCatalogs();
+  return record;
+}
+
+async function setCampaignSpellApproval(spell, approved) {
+  if (!isDm() || !spell?.campaignSpellId) return;
+  const { data, error } = await supabase.rpc("set_campaign_spell_approval", {
+    p_spell_id: spell.campaignSpellId,
+    p_approved: approved,
+  });
+  if (error) {
+    notify(friendlyError(error));
+    renderSpellbook();
+    return;
+  }
+  const record = Array.isArray(data) ? data[0] : data;
+  spell.campaignApproved = record?.approved === true;
+  spell.campaignApprovedAt = record?.approved_at || "";
+  await loadCampaignSpellbook({ quiet: true });
+  notify(spell.campaignApproved ? `${spell.name} is now available to the whole party.` : `${spell.name} remains visible but cannot be selected by other players.`);
+}
+
+async function migrateCustomSpellsToCampaign() {
+  if (!campaignSpellbookAvailable || !sheetState || !activeRecord) return;
+  const pending = sheetState.spells.filter((spell) => spell.isCustom && !spell.campaignSpellId);
+  for (const spell of pending) await saveCampaignSpell(spell, { quiet: true });
+  if (pending.length) {
+    renderSpellbook();
+    await saveSheet();
+  }
+}
+
+function activateHelperTarget(targetId) {
+  const messages = {
+    "attacks-card": "Choose a weapon, press Attack, then roll Damage after the DM confirms the hit.",
+    "spellbook-card": "Choose the casting level, press Cast to spend the slot, then use the spell’s Attack, Save DC, or Damage control.",
+    "skills-card": "Find the skill, choose Normal, ADV, or DIS, then press Roll.",
+    "vitals-card": "Enter an amount, then choose Damage or Heal. Temporary HP has its own field.",
+    "inventory-card": "Find the item in Inventory. Change its quantity, spend a charge, or use its effect from that card.",
+  };
+  document.querySelectorAll(".helper-focus").forEach((element) => element.classList.remove("helper-focus"));
+  const target = document.getElementById(targetId);
+  if (!target) return;
+  target.classList.add("helper-focus");
+  elements.helperModeTip.textContent = messages[targetId] || "The guide has highlighted the controls you need.";
+  target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  window.setTimeout(() => target.classList.remove("helper-focus"), 8000);
+}
+
 function friendlyError(error) {
   const message = error?.message || "Something went wrong.";
   if (/invalid login credentials/i.test(message)) return "That email and password do not match.";
   if (/email not confirmed/i.test(message)) return "Please confirm your email before signing in.";
   if (/failed to fetch/i.test(message)) return "The portal could not reach its secure data service. Check your connection and try again.";
+  if (/campaign_spells|save_campaign_spell|set_campaign_spell_approval/i.test(message)) return "The campaign spellbook needs its Supabase upgrade before shared custom spells can be used.";
   if (/character_sheet_snapshots|schema cache|does not exist/i.test(message)) return "Sheet saves need the Supabase snapshot upgrade before they can be used.";
   return message;
 }
@@ -1673,6 +1928,8 @@ function applyRolePermissions() {
   for (const control of elements.sheetForm.querySelectorAll("[data-admin-only]")) {
     control.disabled = !dm || control.dataset.calculationDisabled === "true";
   }
+  elements.identitySubrace.disabled = !canBuild || !characterOptionKey(CHARACTER_OPTIONS.races, sheetState?.identity?.race);
+  elements.identitySubclass.disabled = !canBuild || !characterOptionKey(CHARACTER_OPTIONS.classes, sheetState?.identity?.className);
   elements.permissionNote.textContent = dm
     ? "Character builder unlocked"
     : canBuild ? "Full-sheet editing granted by the DM" : "Build fields locked by the DM";
@@ -1771,9 +2028,59 @@ function syncAutomaticHitPointControls(result = null) {
   }
 }
 
+function characterOptionKey(options, value) {
+  const target = normalizeCatalogKey(value);
+  return options.find((option) => normalizeCatalogKey(option.key) === target || normalizeCatalogKey(option.name) === target)?.key || "";
+}
+
+function populateCharacterSelect(control, options, value, placeholder) {
+  control.replaceChildren();
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = placeholder;
+  control.append(empty);
+  for (const item of options) {
+    const option = document.createElement("option");
+    option.value = item.name;
+    option.textContent = item.source ? `${item.name} · ${item.source}` : item.name;
+    control.append(option);
+  }
+  if (value && ![...control.options].some((option) => option.value === value)) {
+    const legacy = document.createElement("option");
+    legacy.value = value;
+    legacy.textContent = `${value} · saved value`;
+    control.append(legacy);
+  }
+  control.value = value || "";
+}
+
+function populateIdentitySelectors({ resetInvalid = false } = {}) {
+  if (!sheetState) return;
+  const identity = sheetState.identity || {};
+  const raceKey = characterOptionKey(CHARACTER_OPTIONS.races, identity.race);
+  const classKey = characterOptionKey(CHARACTER_OPTIONS.classes, identity.className);
+  const subraces = raceKey ? CHARACTER_OPTIONS.subraces.filter((option) => normalizeCatalogKey(option.parent) === normalizeCatalogKey(raceKey)) : [];
+  const subclasses = classKey ? CHARACTER_OPTIONS.subclasses.filter((option) => normalizeCatalogKey(option.parent) === normalizeCatalogKey(classKey)) : [];
+
+  if (resetInvalid && identity.subrace && !subraces.some((option) => normalizeCatalogKey(option.name) === normalizeCatalogKey(identity.subrace))) {
+    identity.subrace = "";
+  }
+  if (resetInvalid && identity.subclass && !subclasses.some((option) => normalizeCatalogKey(option.name) === normalizeCatalogKey(identity.subclass))) {
+    identity.subclass = "";
+  }
+
+  populateCharacterSelect(elements.identityRace, CHARACTER_OPTIONS.races, identity.race, "Choose race");
+  populateCharacterSelect(elements.identitySubrace, subraces, identity.subrace, raceKey ? "Choose subrace" : "Choose race first");
+  populateCharacterSelect(elements.identityClass, CHARACTER_OPTIONS.classes, identity.className, "Choose class");
+  populateCharacterSelect(elements.identitySubclass, subclasses, identity.subclass, classKey ? "Choose subclass" : "Choose class first");
+  elements.identitySubrace.disabled = !canEditCharacterBuild() || !raceKey;
+  elements.identitySubclass.disabled = !canEditCharacterBuild() || !classKey;
+}
+
 function hydrateSheet() {
   const automaticSlotResult = applyAutomaticSpellSlots();
   const automaticHitPointResult = applyAutomaticHitPoints();
+  populateIdentitySelectors();
   for (const control of elements.sheetForm.querySelectorAll("[data-field]")) {
     const value = getPath(sheetState, control.dataset.field);
     control.value = value ?? "";
@@ -2797,7 +3104,7 @@ function rollCheck(label, modifier, mode) {
         ? "roll 2d20 and keep the lower die"
         : "roll 1d20";
     notifyRoll(`${label}: ${dice}, then ${modifier >= 0 ? "add" : "subtract"} ${Math.abs(modifier)}.`);
-    return;
+    return null;
   }
   const first = 1 + Math.floor(Math.random() * 20);
   const second = mode === "normal" ? null : 1 + Math.floor(Math.random() * 20);
@@ -2812,6 +3119,7 @@ function rollCheck(label, modifier, mode) {
       ? " · NATURAL 1 — serious complication; the DM decides the outcome"
       : "";
   notifyRoll(`${label}${modeText}: ${diceText} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total}${specialResult}.`, { critical });
+  return { die, total, critical };
 }
 
 function renderChecks(container, definitions, stateMap, allowExpertise) {
@@ -3130,6 +3438,58 @@ function spellcastingAbility() {
   if (/cleric|druid|ranger|monk/.test(className)) return "wisdom";
   if (/bard|paladin|sorcerer|warlock/.test(className)) return "charisma";
   return "intelligence";
+}
+
+function spellAttackBonus() {
+  return abilityModifier(spellcastingAbility()) + (Number(sheetState?.vitals?.proficiencyBonus) || 0);
+}
+
+function spellSaveDc() {
+  return 8 + spellAttackBonus();
+}
+
+function spellDamageFormula(spell, castLevel = spell.level) {
+  const spellcastingModifier = abilityModifier(spellcastingAbility());
+  const resolvedFormula = String(spell.damageFormula || "").replace(
+    /\+\s*(?:your\s+)?spellcasting ability modifier/i,
+    spellcastingModifier >= 0 ? `+ ${spellcastingModifier}` : `- ${Math.abs(spellcastingModifier)}`,
+  );
+  const parsed = parseDamageExpression(resolvedFormula);
+  if (!parsed) return "";
+  let count = parsed.count;
+  if (spell.level === 0 && /\b(5th|11th|17th)\s+level\b/i.test(`${spell.description} ${spell.upcast}`)) {
+    const characterLevel = Math.max(1, Number(sheetState?.identity?.level) || 1);
+    count += [5, 11, 17].filter((level) => characterLevel >= level).length * parsed.count;
+  } else if (castLevel > spell.level && spell.upcast) {
+    const increase = spell.upcast.match(/(?:damage|healing)\s+increases?\s+by\s+(\d*)d(\d+).*?(?:each|every)\s+slot\s+level/i);
+    if (increase && Number(increase[2]) === parsed.sides) {
+      count += (Number(increase[1]) || 1) * (castLevel - spell.level);
+    }
+  }
+  const modifier = parsed.modifier ? ` ${parsed.modifier > 0 ? "+" : "−"} ${Math.abs(parsed.modifier)}` : "";
+  return `${count}d${parsed.sides}${modifier}`;
+}
+
+function rollSpellDamage(spell, castLevel, { critical = false } = {}) {
+  const formula = spellDamageFormula(spell, castLevel);
+  const parsed = parseDamageExpression(formula);
+  if (!parsed) {
+    notify("This spell needs damage dice in a format such as 3d8 before it can roll damage.");
+    return false;
+  }
+  const type = spell.damageType ? ` ${spell.damageType.toLowerCase()}` : "";
+  const castText = spell.level > 0 && castLevel > spell.level ? ` at level ${castLevel}` : "";
+  if (physicalDice) {
+    notifyRoll(`${spell.name}${castText}${critical ? " critical" : ""} damage: roll ${damageRollFormula(parsed, { critical })}${type}${critical ? " (damage dice doubled)" : ""}.`, {
+      critical: critical ? "critical-success" : "",
+    });
+    return true;
+  }
+  const result = rollDamage(formula, { critical });
+  notifyRoll(`${spell.name}${castText}${critical ? " critical" : ""} damage: ${formatDamageRoll(result)}${type}${critical ? " · CRITICAL — damage dice rolled twice" : ""}.`, {
+    critical: critical ? "critical-success" : "",
+  });
+  return true;
 }
 
 function calculatedAttackBonus(attack) {
@@ -4174,6 +4534,12 @@ function customSpellEditField(spell, labelText, key, { type = "text", wide = fal
   return label;
 }
 
+function canEditCustomSpell(spell) {
+  if (isDm()) return true;
+  if (spell.campaignSpellId) return spell.campaignCreatedBySheetId === activeRecord?.id && activeRecord?.owner_id === currentUser?.id;
+  return activeRecord?.owner_id === currentUser?.id;
+}
+
 function renderCustomSpellEditor(spell, index) {
   const editor = document.createElement("details");
   editor.className = "custom-spell-editor";
@@ -4194,6 +4560,9 @@ function renderCustomSpellEditor(spell, index) {
     customSpellEditField(spell, "Class lists", "classes"),
     customSpellEditField(spell, "Saving throw", "saves"),
     customSpellEditField(spell, "Spell attack", "attack", { options: [["", "None"], ["melee", "Melee"], ["ranged", "Ranged"]] }),
+    customSpellEditField(spell, "Damage dice", "damageFormula"),
+    customSpellEditField(spell, "Damage type", "damageType"),
+    customSpellEditField(spell, "Successful save", "saveDamage", { options: [["none", "No damage"], ["half", "Half damage"], ["full", "Full damage"]] }),
     customSpellEditField(spell, "Full description", "description", { type: "textarea", wide: true }),
     customSpellEditField(spell, "At higher levels", "upcast", { type: "textarea", wide: true }),
   );
@@ -4216,10 +4585,13 @@ function renderCustomSpellEditor(spell, index) {
   refresh.type = "button";
   refresh.className = "button button--secondary custom-spell-refresh";
   refresh.textContent = "Apply edits to card";
-  refresh.addEventListener("click", () => {
+  refresh.addEventListener("click", async () => {
     sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+    const shared = await saveCampaignSpell(spell);
     renderSpellbook();
-    notify(`${spell.name || "Custom spell"} details updated.`);
+    notify(shared
+      ? `${spell.name || "Custom spell"} updated in the campaign spellbook and is awaiting DM approval.`
+      : `${spell.name || "Custom spell"} details updated on this sheet.`);
   });
   fields.append(refresh);
   editor.append(summary, fields);
@@ -4249,6 +4621,8 @@ function renderSpellbook() {
   elements.spellbookList.replaceChildren();
   const spells = sheetState?.spells || [];
   elements.spellbookEmpty.hidden = spells.length > 0;
+  const cantrips = spells.filter((spell) => spell.level === 0).length;
+  elements.spellsKnownCount.textContent = `${spells.length} known${cantrips ? ` · ${cantrips} cantrip${cantrips === 1 ? "" : "s"}` : ""}`;
 
   spells.forEach((spell, index) => {
     const row = document.createElement("article");
@@ -4316,6 +4690,51 @@ function renderSpellbook() {
 
     main.append(identity, slotSelect, castButton, removeButton);
 
+    const spellActions = document.createElement("div");
+    spellActions.className = "spell-actions";
+    const updateDamageButton = (button) => {
+      const formula = spellDamageFormula(spell, Number(slotSelect.value) || spell.level);
+      const critical = pendingCriticalSpells.has(spell);
+      button.textContent = critical ? `Critical damage · ${formula}` : `Damage · ${formula}`;
+      button.classList.toggle("is-critical-ready", critical);
+    };
+    if (spell.attack) {
+      const attackButton = document.createElement("button");
+      attackButton.type = "button";
+      attackButton.className = "button button--spell-attack";
+      attackButton.textContent = `${titleWords(spell.attack)} spell attack ${signedNumber(spellAttackBonus())}`;
+      attackButton.addEventListener("click", () => {
+        const result = rollCheck(`${spell.name} spell attack`, spellAttackBonus(), "normal");
+        if (result?.die === 20 && spellDamageFormula(spell, Number(slotSelect.value) || spell.level)) pendingCriticalSpells.add(spell);
+        else pendingCriticalSpells.delete(spell);
+        renderSpellbook();
+      });
+      spellActions.append(attackButton);
+    }
+    if (spell.saves.length) {
+      const saveButton = document.createElement("button");
+      saveButton.type = "button";
+      saveButton.className = "button button--spell-save";
+      saveButton.textContent = `${spell.saves.join("/")} save · DC ${spellSaveDc()}`;
+      saveButton.addEventListener("click", () => notifyRoll(`${spell.name}: target makes a DC ${spellSaveDc()} ${spell.saves.join("/")} saving throw${spell.saveDamage === "half" ? "; half damage on a success" : spell.saveDamage === "full" ? "; full damage on a success" : "; no damage on a success"}.`));
+      spellActions.append(saveButton);
+    }
+    if (spellDamageFormula(spell, Number(slotSelect.value) || spell.level)) {
+      const damageButton = document.createElement("button");
+      damageButton.type = "button";
+      damageButton.className = "button button--spell-damage";
+      updateDamageButton(damageButton);
+      slotSelect.addEventListener("change", () => updateDamageButton(damageButton));
+      damageButton.addEventListener("click", () => {
+        const critical = pendingCriticalSpells.has(spell);
+        if (rollSpellDamage(spell, Number(slotSelect.value) || spell.level, { critical })) {
+          pendingCriticalSpells.delete(spell);
+          updateDamageButton(damageButton);
+        }
+      });
+      spellActions.append(damageButton);
+    }
+
     const metadata = document.createElement("div");
     metadata.className = "spellbook-metadata";
     const componentText = spell.material ? `${spell.components} (${spell.material})` : spell.components;
@@ -4349,8 +4768,29 @@ function renderSpellbook() {
       description.append(source);
     }
 
-    row.append(main, metadata, description);
-    if (spell.isCustom) row.append(renderCustomSpellEditor(spell, index));
+    row.append(main);
+    if (spellActions.childElementCount) row.append(spellActions);
+    row.append(metadata, description);
+    if (spell.isCustom && canEditCustomSpell(spell)) row.append(renderCustomSpellEditor(spell, index));
+    if (spell.isCustom) {
+      const sharing = document.createElement("div");
+      sharing.className = `campaign-spell-status${spell.campaignApproved ? " is-approved" : " is-pending"}`;
+      const status = document.createElement("span");
+      status.textContent = spell.campaignSpellId
+        ? spell.campaignApproved ? "Shared with the party" : "Visible in the campaign spellbook · awaiting DM approval"
+        : "Saved on this sheet only · shared spellbook upgrade needed";
+      sharing.append(status);
+      if (isDm() && spell.campaignSpellId) {
+        const label = document.createElement("label");
+        const approval = document.createElement("input");
+        approval.type = "checkbox";
+        approval.checked = spell.campaignApproved;
+        approval.addEventListener("change", () => void setCampaignSpellApproval(spell, approval.checked));
+        label.append(approval, document.createTextNode(" Party may select this spell"));
+        sharing.append(label);
+      }
+      row.append(sharing);
+    }
     elements.spellbookList.append(row);
   });
 }
@@ -4387,7 +4827,7 @@ function filteredCatalogSpells() {
   const level = elements.spellBrowserLevel.value;
   const className = elements.spellBrowserClass.value;
   const school = elements.spellBrowserSchool.value;
-  return [...SPELL_CATALOG]
+  return allSpellCatalogEntries()
     .filter((spell) => level === "" || String(spell.level) === level)
     .filter((spell) => !className || (spell.classes || []).includes(className))
     .filter((spell) => !school || spell.school === school)
@@ -4417,10 +4857,24 @@ function renderSpellBrowserDetail(spell) {
   add.type = "button";
   add.className = "button button--primary spell-browser-add";
   const alreadyAdded = spellListContains(spell.name);
-  add.disabled = alreadyAdded;
-  add.textContent = alreadyAdded ? "Already on sheet" : "Add to spellbook";
+  const approvalRequired = Boolean(spell.campaignSpellId && !spell.campaignApproved);
+  add.disabled = alreadyAdded || approvalRequired;
+  add.textContent = alreadyAdded ? "Already on sheet" : approvalRequired ? "Awaiting DM approval" : "Add to spellbook";
   add.addEventListener("click", () => addCatalogSpellToSheet(spell));
-  header.append(identity, add);
+  const headerActions = document.createElement("div");
+  headerActions.className = "spell-browser-detail-actions";
+  headerActions.append(add);
+  if (spell.campaignSpellId && isDm()) {
+    const approvalLabel = document.createElement("label");
+    approvalLabel.className = "campaign-spell-approval";
+    const approval = document.createElement("input");
+    approval.type = "checkbox";
+    approval.checked = spell.campaignApproved === true;
+    approval.addEventListener("change", () => void setCampaignSpellApproval(spell, approval.checked));
+    approvalLabel.append(approval, document.createTextNode(" Party may select"));
+    headerActions.append(approvalLabel);
+  }
+  header.append(identity, headerActions);
 
   const metadata = document.createElement("div");
   metadata.className = "spell-browser-metadata";
@@ -4454,6 +4908,8 @@ function renderSpellBrowserDetail(spell) {
     ...(spell.classes || []).map((value) => `Class: ${value}`),
     ...(spell.saves || []).map((value) => `${value} save`),
     spell.attack ? `${titleWords(spell.attack)} spell attack` : "",
+    spell.damageFormula ? `Damage: ${spell.damageFormula}${spell.damageType ? ` ${spell.damageType}` : ""}` : "",
+    spell.campaignSpellId ? spell.campaignApproved ? "Campaign spell · approved" : "Campaign spell · awaiting DM approval" : "",
     spell.book ? `Source: ${spell.book}` : "",
   ].filter(Boolean);
   for (const value of tagValues) {
@@ -4470,21 +4926,22 @@ function renderSpellBrowser() {
   elements.spellBrowserResultsCount.textContent = `${spells.length} found`;
   elements.spellBrowserResults.replaceChildren();
 
-  if (!spells.some((spell) => normalizeCatalogKey(spell.name) === selectedCatalogSpellKey)) {
-    selectedCatalogSpellKey = spells.length ? normalizeCatalogKey(spells[0].name) : "";
+  if (!spells.some((spell) => spellBrowserKey(spell) === selectedCatalogSpellKey)) {
+    selectedCatalogSpellKey = spells.length ? spellBrowserKey(spells[0]) : "";
   }
 
   for (const spell of spells) {
-    const key = normalizeCatalogKey(spell.name);
+    const key = spellBrowserKey(spell);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "spell-browser-result";
+    button.classList.toggle("is-unapproved", Boolean(spell.campaignSpellId && !spell.campaignApproved));
     button.classList.toggle("is-selected", key === selectedCatalogSpellKey);
     button.setAttribute("aria-pressed", String(key === selectedCatalogSpellKey));
     const name = document.createElement("strong");
     name.textContent = spell.name;
     const meta = document.createElement("small");
-    meta.textContent = [spellLevelLabel(spell.level), spell.school, (spell.classes || []).join(", ")].filter(Boolean).join(" · ");
+    meta.textContent = [spellLevelLabel(spell.level), spell.school, (spell.classes || []).join(", "), spell.campaignSpellId ? spell.campaignApproved ? "Party approved" : "Awaiting DM approval" : ""].filter(Boolean).join(" · ");
     button.append(name, meta);
     button.addEventListener("click", () => {
       selectedCatalogSpellKey = key;
@@ -4499,12 +4956,18 @@ function renderSpellBrowser() {
     elements.spellBrowserResults.append(button);
   }
 
-  renderSpellBrowserDetail(SPELLS_BY_KEY.get(selectedCatalogSpellKey));
+  renderSpellBrowserDetail(spells.find((spell) => spellBrowserKey(spell) === selectedCatalogSpellKey));
 }
 
-function populateSpellBrowserFilters() {
+function populateSpellBrowserFilters(force = false) {
+  const selectedClass = elements.spellBrowserClass.value;
+  const selectedSchool = elements.spellBrowserSchool.value;
+  if (force) {
+    elements.spellBrowserClass.replaceChildren(new Option("All classes", ""));
+    elements.spellBrowserSchool.replaceChildren(new Option("All schools", ""));
+  }
   if (elements.spellBrowserClass.options.length === 1) {
-    const classes = [...new Set(SPELL_CATALOG.flatMap((spell) => spell.classes || []))].sort((a, b) => a.localeCompare(b));
+    const classes = [...new Set(allSpellCatalogEntries().flatMap((spell) => spell.classes || []))].sort((a, b) => a.localeCompare(b));
     for (const value of classes) {
       const option = document.createElement("option");
       option.value = value;
@@ -4513,7 +4976,7 @@ function populateSpellBrowserFilters() {
     }
   }
   if (elements.spellBrowserSchool.options.length === 1) {
-    const schools = [...new Set(SPELL_CATALOG.map((spell) => spell.school).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const schools = [...new Set(allSpellCatalogEntries().map((spell) => spell.school).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     for (const value of schools) {
       const option = document.createElement("option");
       option.value = value;
@@ -4521,6 +4984,8 @@ function populateSpellBrowserFilters() {
       elements.spellBrowserSchool.append(option);
     }
   }
+  elements.spellBrowserClass.value = [...elements.spellBrowserClass.options].some((option) => option.value === selectedClass) ? selectedClass : "";
+  elements.spellBrowserSchool.value = [...elements.spellBrowserSchool.options].some((option) => option.value === selectedSchool) ? selectedSchool : "";
 }
 
 function openSpellBrowser() {
@@ -4540,6 +5005,10 @@ function closeSpellBrowser() {
 }
 
 function addCatalogSpellToSheet(catalog) {
+  if (catalog.campaignSpellId && !catalog.campaignApproved) {
+    notify(`${catalog.name} is awaiting DM approval and cannot be selected yet.`);
+    return false;
+  }
   if (spellListContains(catalog.name)) {
     notify(`${catalog.name} is already in this spellbook.`);
     renderSpellBrowserDetail(catalog);
@@ -4588,6 +5057,9 @@ function customSpellFromBuilder() {
     classes: elements.customSpellClasses.value.split(",").map((item) => item.trim()).filter(Boolean),
     saves: elements.customSpellSave.value.toUpperCase().split(/[,/ ]+/).filter(Boolean),
     attack: elements.customSpellAttack.value,
+    damageFormula: elements.customSpellDamage.value.trim(),
+    damageType: elements.customSpellDamageType.value.trim(),
+    saveDamage: elements.customSpellSaveDamage.value,
     concentration: elements.customSpellConcentration.checked,
     ritual: elements.customSpellRitual.checked,
     description: elements.customSpellDescription.value.trim(),
@@ -4603,9 +5075,10 @@ function resetCustomSpellBuilder() {
   }
   elements.customSpellLevel.value = "0";
   elements.customSpellAttack.value = "";
+  elements.customSpellSaveDamage.value = "none";
 }
 
-function addCustomSpell() {
+async function addCustomSpell() {
   const spell = customSpellFromBuilder();
   if (!spell.name) {
     notify("Give the custom spell a name first.");
@@ -4628,7 +5101,11 @@ function addCustomSpell() {
   elements.customSpellToggle.textContent = "Create a custom spell";
   renderSpellbook();
   markDirty();
-  notify(`${spell.name} added as a fully editable custom spell.`);
+  const shared = await saveCampaignSpell(spell, { quiet: true });
+  renderSpellbook();
+  notify(shared
+    ? `${spell.name} was added to this sheet and the campaign spellbook. It is awaiting DM approval for other players.`
+    : `${spell.name} was added here. Run the campaign-spellbook Supabase upgrade to share custom spells.`);
 }
 
 function syncSpellCatalogMatch() {
@@ -4653,13 +5130,12 @@ function populatePortalCatalogs() {
       elements.standardWeaponOptions.append(option);
     }
   }
-  if (!elements.spellCatalogOptions.childElementCount) {
-    for (const spell of [...SPELL_CATALOG].sort((a, b) => a.name.localeCompare(b.name))) {
-      const option = document.createElement("option");
-      option.value = spell.name;
-      option.label = `${spellLevelLabel(spell.level)} · ${spell.school}`;
-      elements.spellCatalogOptions.append(option);
-    }
+  elements.spellCatalogOptions.replaceChildren();
+  for (const spell of allSpellCatalogEntries().filter((entry) => !entry.campaignSpellId || entry.campaignApproved).sort((a, b) => a.name.localeCompare(b.name))) {
+    const option = document.createElement("option");
+    option.value = spell.name;
+    option.label = `${spellLevelLabel(spell.level)} · ${spell.school}`;
+    elements.spellCatalogOptions.append(option);
   }
 }
 
@@ -4700,6 +5176,7 @@ async function loadRecord(record, announce = false) {
   setSaveState("All changes saved");
   subscribeToSheet(record.id);
   await loadSheetSnapshots(record.id);
+  await migrateCustomSpellsToCampaign();
   renderRosterSelection();
   if (announce) notify(`Viewing ${sheetState.identity.name}.`);
 }
@@ -4894,8 +5371,11 @@ async function fetchPortalData() {
   if (profileError) throw new Error("Your portal profile is missing. Ask the DM to finish setting up your account.");
 
   currentProfile = profile;
+  await loadCampaignSpellbook({ quiet: true });
+  subscribeToCampaignSpellbook();
   await loadPartyBag();
   loadDicePreference();
+  loadHelperPreference();
   loadRollHistory();
   await loadSharedRollHistory();
   subscribeToRollFeed();
@@ -4944,6 +5424,8 @@ async function handleSession(session, event = "") {
     routeRevision += 1;
     currentUser = null;
     currentProfile = null;
+    helperMode = false;
+    renderHelperMode();
     rollHistory = [];
     elements.rollHistoryPanel.hidden = true;
     messageHistory = [];
@@ -4959,11 +5441,14 @@ async function handleSession(session, event = "") {
     unsubscribeRealtime();
     unsubscribeRollFeed();
     unsubscribePartyBag();
+    unsubscribeCampaignSpellbook();
     sharedRollsEnabled = false;
     latestSharedRollTimestamp = "";
     partyBagRecord = null;
     partyBagContents = [];
     partyBagAvailable = false;
+    campaignSpells = [];
+    campaignSpellbookAvailable = false;
     elements.signOut.hidden = true;
     setConnection("Secure sign-in");
     showView("login-view");
@@ -5033,6 +5518,14 @@ elements.signOut.addEventListener("click", async () => {
   await supabase.auth.signOut();
 });
 elements.saveButton.addEventListener("click", saveSheet);
+elements.helperModeToggle.addEventListener("click", () => {
+  helperMode = !helperMode;
+  saveHelperPreference();
+  notify(helperMode ? "New-player guide on. Choose what you want to do." : "New-player guide off.", { record: false });
+});
+for (const button of elements.helperModePanel.querySelectorAll("[data-helper-target]")) {
+  button.addEventListener("click", () => activateHelperTarget(button.dataset.helperTarget));
+}
 elements.diceModeToggle.addEventListener("click", () => {
   physicalDice = !physicalDice;
   saveDicePreference();
@@ -5321,6 +5814,9 @@ elements.sheetForm.addEventListener("input", (event) => {
   } else if (control.dataset.linesField) {
     setPath(sheetState, control.dataset.linesField, control.value.split("\n").map((item) => item.trim()).filter(Boolean));
   } else return;
+  if (["identity.race", "identity.className"].includes(control.dataset.field)) {
+    populateIdentitySelectors({ resetInvalid: true });
+  }
   if (control.dataset.field === "settings.inspirationDie") {
     sheetState.inspirationHeld = 0;
   }
@@ -5402,11 +5898,16 @@ document.addEventListener("visibilitychange", () => {
     else subscribeToRollFeed();
   }
   if (partyBagAvailable) void refreshPartyBag();
+  if (campaignSpellbookAvailable) void loadCampaignSpellbook({ quiet: true });
 });
 
 window.addEventListener("online", () => {
   if (sharedRollsEnabled) subscribeToRollFeed();
   if (partyBagAvailable) void refreshPartyBag();
+  if (campaignSpellbookAvailable) {
+    void loadCampaignSpellbook({ quiet: true });
+    subscribeToCampaignSpellbook();
+  }
 });
 
 async function boot() {

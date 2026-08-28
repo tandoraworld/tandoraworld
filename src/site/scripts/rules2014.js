@@ -1654,6 +1654,77 @@ const STANDARD_RACES = {
 };
 
 const STANDARD_SUBRACES = {
+  blackdragonbornphb: ancestry("Black Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Black dragon ancestry: acid damage.",
+    feature("Breath Weapon", 1, "Action: exhale acid in a 5-by-30-foot line. Creatures make a Dexterity save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 acid." }, { level: 6, text: "3d6 acid." }, { level: 11, text: "4d6 acid." }, { level: 16, text: "5d6 acid." }
+    ]}),
+    "Damage Resistance|Resist acid damage."
+  ], ["Black Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  bluedragonbornphb: ancestry("Blue Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Blue dragon ancestry: lightning damage.",
+    feature("Breath Weapon", 1, "Action: exhale lightning in a 5-by-30-foot line. Creatures make a Dexterity save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 lightning." }, { level: 6, text: "3d6 lightning." }, { level: 11, text: "4d6 lightning." }, { level: 16, text: "5d6 lightning." }
+    ]}),
+    "Damage Resistance|Resist lightning damage."
+  ], ["Blue Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  brassdragonbornphb: ancestry("Brass Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Brass dragon ancestry: fire damage.",
+    feature("Breath Weapon", 1, "Action: exhale fire in a 5-by-30-foot line. Creatures make a Dexterity save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 fire." }, { level: 6, text: "3d6 fire." }, { level: 11, text: "4d6 fire." }, { level: 16, text: "5d6 fire." }
+    ]}),
+    "Damage Resistance|Resist fire damage."
+  ], ["Brass Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  bronzedragonbornphb: ancestry("Bronze Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Bronze dragon ancestry: lightning damage.",
+    feature("Breath Weapon", 1, "Action: exhale lightning in a 5-by-30-foot line. Creatures make a Dexterity save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 lightning." }, { level: 6, text: "3d6 lightning." }, { level: 11, text: "4d6 lightning." }, { level: 16, text: "5d6 lightning." }
+    ]}),
+    "Damage Resistance|Resist lightning damage."
+  ], ["Bronze Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  copperdragonbornphb: ancestry("Copper Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Copper dragon ancestry: acid damage.",
+    feature("Breath Weapon", 1, "Action: exhale acid in a 5-by-30-foot line. Creatures make a Dexterity save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 acid." }, { level: 6, text: "3d6 acid." }, { level: 11, text: "4d6 acid." }, { level: 16, text: "5d6 acid." }
+    ]}),
+    "Damage Resistance|Resist acid damage."
+  ], ["Copper Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  golddragonbornphb: ancestry("Gold Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Gold dragon ancestry: fire damage.",
+    feature("Breath Weapon", 1, "Action: exhale fire in a 15-foot cone. Creatures make a Dexterity save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 fire." }, { level: 6, text: "3d6 fire." }, { level: 11, text: "4d6 fire." }, { level: 16, text: "5d6 fire." }
+    ]}),
+    "Damage Resistance|Resist fire damage."
+  ], ["Gold Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  greendragonbornphb: ancestry("Green Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Green dragon ancestry: poison damage.",
+    feature("Breath Weapon", 1, "Action: exhale poison in a 15-foot cone. Creatures make a Constitution save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 poison." }, { level: 6, text: "3d6 poison." }, { level: 11, text: "4d6 poison." }, { level: 16, text: "5d6 poison." }
+    ]}),
+    "Damage Resistance|Resist poison damage."
+  ], ["Green Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  reddragonbornphb: ancestry("Red Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Red dragon ancestry: fire damage.",
+    feature("Breath Weapon", 1, "Action: exhale fire in a 15-foot cone. Creatures make a Dexterity save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 fire." }, { level: 6, text: "3d6 fire." }, { level: 11, text: "4d6 fire." }, { level: 16, text: "5d6 fire." }
+    ]}),
+    "Damage Resistance|Resist fire damage."
+  ], ["Red Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  silverdragonbornphb: ancestry("Silver Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|Silver dragon ancestry: cold damage.",
+    feature("Breath Weapon", 1, "Action: exhale cold in a 15-foot cone. Creatures make a Constitution save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 cold." }, { level: 6, text: "3d6 cold." }, { level: 11, text: "4d6 cold." }, { level: 16, text: "5d6 cold." }
+    ]}),
+    "Damage Resistance|Resist cold damage."
+  ], ["Silver Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+  whitedragonbornphb: ancestry("White Dragonborn (PHB)", "PHB", [
+    "Draconic Ancestry|White dragon ancestry: cold damage.",
+    feature("Breath Weapon", 1, "Action: exhale cold in a 15-foot cone. Creatures make a Constitution save (DC 8 + CON modifier + PB); failure takes full damage and success takes half.", { scaling: [
+      { level: 1, text: "Damage: 2d6 cold." }, { level: 6, text: "3d6 cold." }, { level: 11, text: "4d6 cold." }, { level: 16, text: "5d6 cold." }
+    ]}),
+    "Damage Resistance|Resist cold damage."
+  ], ["White Dragonborn"], { parent: "dragonborn", replaceAllParentFeatures: true }),
+
   hilldwarf: ancestry("Hill Dwarf", "PHB", [
     "Dwarven Toughness|Maximum HP increases by 1 per character level."
   ], ["Gold Dwarf"], { parent: "dwarf" }),
@@ -2118,6 +2189,20 @@ return {
     subrace: selectedSubrace?.value.name ?? "",
     classes: [...resolvedClasses.values()].map(item => ({ name: item.value.name, level: item.level })),
     subclasses: [...selectedSubclasses.values()].map(item => ({ name: item.value.name, parent: item.value.parent }))
+  },
+  options: {
+    races: Object.entries(ALL_RACES)
+      .map(([key, value]) => ({ key, name: value.name, source: value.source ?? "", settingOnly: value.settingOnly === true }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    subraces: Object.entries(ALL_SUBRACES)
+      .map(([key, value]) => ({ key, name: value.name, parent: value.parent ?? "", source: value.source ?? "", settingOnly: value.settingOnly === true }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    classes: Object.entries(ALL_CLASSES)
+      .map(([key, value]) => ({ key, name: value.name, source: value.source ?? "", settingOnly: value.settingOnly === true }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    subclasses: Object.entries(ALL_SUBCLASSES)
+      .map(([key, value]) => ({ key, name: value.name, parent: value.parent ?? "", source: value.source ?? "", settingOnly: value.settingOnly === true }))
+      .sort((a, b) => a.name.localeCompare(b.name))
   }
 };
 }

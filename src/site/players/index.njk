@@ -73,6 +73,7 @@ eleventyExcludeFromCollections: true
       <button id="helper-mode-toggle" class="button helper-mode-toggle" type="button" aria-pressed="false"><span>Guide</span><strong>Off</strong></button>
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
       <button id="quick-dice-toggle" class="button quick-dice-toggle" type="button" aria-expanded="false"><span>Quick Dice</span><strong>Roll</strong></button>
+      <button id="bestiary-toggle" class="button bestiary-toggle" type="button" hidden><span>DM tools</span><strong>Bestiary &amp; NPCs</strong></button>
       <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
       <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
       <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
@@ -489,6 +490,69 @@ eleventyExcludeFromCollections: true
       </aside>
     </div>
   </form>
+
+  <div id="bestiary-backdrop" class="portal-modal-backdrop" hidden></div>
+  <aside id="bestiary-panel" class="bestiary-panel glass-card" role="dialog" aria-modal="true" aria-labelledby="bestiary-title" hidden>
+    <header class="bestiary-header">
+      <div>
+        <p class="eyebrow">Private Dungeon Master workspace</p>
+        <h2 id="bestiary-title">Bestiary &amp; NPCs</h2>
+        <small>Monster Manual templates, full stat blocks, and fast customizable builds. Players cannot open or read this workspace.</small>
+      </div>
+      <div class="bestiary-header-actions">
+        <span id="bestiary-save-state" class="save-state">All creature changes saved</span>
+        <button id="bestiary-close" class="spell-browser-close" type="button" aria-label="Close Bestiary and NPCs">×</button>
+      </div>
+    </header>
+
+    <div class="bestiary-toolbar">
+      <label class="bestiary-search">Search
+        <input id="bestiary-search" type="search" autocomplete="off" placeholder="Name, type, CR, trait, action…">
+      </label>
+      <label>Kind
+        <select id="bestiary-kind-filter">
+          <option value="">All creatures</option>
+          <option value="monster">Monsters</option>
+          <option value="npc">NPCs</option>
+        </select>
+      </label>
+      <label>Type
+        <select id="bestiary-type-filter"><option value="">All types</option></select>
+      </label>
+      <label>CR
+        <select id="bestiary-cr-filter"><option value="">All CRs</option></select>
+      </label>
+      <div class="bestiary-create-controls">
+        <select id="bestiary-new-kind" aria-label="New creature kind">
+          <option value="npc">NPC</option>
+          <option value="monster">Monster</option>
+        </select>
+        <button id="bestiary-new-quick" class="button button--secondary" type="button">Quick build</button>
+        <button id="bestiary-new-full" class="button button--primary" type="button">Full sheet</button>
+      </div>
+    </div>
+
+    <div class="bestiary-layout">
+      <nav class="bestiary-library" aria-label="Bestiary library">
+        <div class="bestiary-tabs" role="tablist">
+          <button id="bestiary-tab-creatures" type="button" role="tab" aria-selected="true">My creatures</button>
+          <button id="bestiary-tab-templates" type="button" role="tab" aria-selected="false">Monster Manual</button>
+        </div>
+        <div class="bestiary-results-heading">
+          <strong id="bestiary-results-label">Saved creatures</strong>
+          <span id="bestiary-results-count">0</span>
+        </div>
+        <div id="bestiary-results" class="bestiary-results"></div>
+      </nav>
+      <main id="bestiary-detail" class="bestiary-detail" aria-live="polite">
+        <div class="bestiary-placeholder">
+          <span aria-hidden="true">✦</span>
+          <h3>Build someone—or something.</h3>
+          <p>Choose a saved creature, browse a Monster Manual template, or start a quick or full build above.</p>
+        </div>
+      </main>
+    </div>
+  </aside>
 
   <div id="spell-browser-backdrop" class="portal-modal-backdrop" hidden></div>
   <aside id="spell-browser-panel" class="spell-browser-panel glass-card" role="dialog" aria-modal="true" aria-labelledby="spell-browser-title" hidden>

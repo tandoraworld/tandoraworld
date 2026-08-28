@@ -3,6 +3,7 @@ import { SPELL_CATALOG, STANDARD_WEAPONS } from "./catalog2014.js";
 import { INVENTORY_CATALOG, INVENTORY_WEAPON_WEIGHTS } from "./inventoryCatalog2014.js";
 import { deriveCharacterFeatures } from "./rules2014.js";
 import { calculateSpellSlotProgression } from "./spellSlots2014.js";
+import { createBestiaryController } from "./bestiary.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -1790,8 +1791,8 @@ async function restoreFullSnapshot(snapshot) {
   notify(`Restored “${snapshot.label}”.`);
 }
 
-function notifyRoll(message, { critical = "" } = {}) {
-  const character = String(sheetState?.identity?.name || activeRecord?.character_name || currentProfile?.display_name || "Character");
+function notifyRoll(message, { critical = "", character: characterOverride = "", publish = true } = {}) {
+  const character = String(characterOverride || sheetState?.identity?.name || activeRecord?.character_name || currentProfile?.display_name || "Character");
   const entry = {
     id: crypto.randomUUID(),
     userId: currentUser?.id || null,
@@ -1807,8 +1808,17 @@ function notifyRoll(message, { critical = "" } = {}) {
   saveRollHistory();
   renderRollHistory();
   notify(`${character} · ${message}`, { duration: 10000, roll: true, rollKind: critical });
-  if (!physicalDice && sharedRollsEnabled && currentUser) void publishSharedRoll(entry);
+  if (!physicalDice && publish && sharedRollsEnabled && currentUser) void publishSharedRoll(entry);
 }
+
+const bestiaryController = createBestiaryController({
+  getSupabase: () => supabase,
+  getCurrentUser: () => currentUser,
+  isDm,
+  isPhysicalDice: () => physicalDice,
+  notify,
+  onRoll: notifyRoll,
+});
 
 function dicePreferenceKey() {
   return `tandora-dice-mode:${currentUser?.id || "signed-out"}`;
@@ -2014,6 +2024,7 @@ function friendlyError(error) {
   if (/email not confirmed/i.test(message)) return "Please confirm your email before signing in.";
   if (/failed to fetch/i.test(message)) return "The portal could not reach its secure data service. Check your connection and try again.";
   if (/campaign_spells|save_campaign_spell|set_campaign_spell_approval/i.test(message)) return "The campaign spellbook needs its Supabase upgrade before shared custom spells can be used.";
+  if (/bestiary_templates|dm_creatures/i.test(message)) return "The private Bestiary & NPC workspace needs its two Supabase scripts before it can be used.";
   if (/character_sheet_snapshots|schema cache|does not exist/i.test(message)) return "Sheet saves need the Supabase snapshot upgrade before they can be used.";
   return message;
 }
@@ -6041,6 +6052,7 @@ async function fetchPortalData() {
   elements.roleBadge.textContent = profile.role === "dm" ? "DM / Admin" : "Player";
   elements.dmPanel.hidden = profile.role !== "dm";
   elements.messageHistoryToggle.hidden = profile.role !== "dm";
+  bestiaryController.setEnabled(profile.role === "dm");
   elements.signOut.hidden = false;
   applyRolePermissions();
   setConnection("Connected securely");
@@ -6081,6 +6093,7 @@ async function handleSession(session, event = "") {
     routeRevision += 1;
     currentUser = null;
     currentProfile = null;
+    bestiaryController.setEnabled(false);
     helperMode = false;
     renderHelperMode();
     rollHistory = [];
@@ -6177,6 +6190,7 @@ elements.signOut.addEventListener("click", async () => {
       return;
     }
   }
+  if (!(await bestiaryController.saveActive())) return;
   await supabase.auth.signOut();
 });
 elements.saveButton.addEventListener("click", saveSheet);

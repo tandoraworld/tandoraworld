@@ -12,9 +12,11 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 6. Paste `supabase/shared-party-bag.sql` into another query and run it once. This creates the one campaign-wide Bag of Holding without moving or exposing unrelated character data.
 7. Paste `supabase/campaign-spellbook.sql` into another query and run it once. This adds the shared custom-spell catalog and DM approval controls.
 8. Paste `supabase/shared-party-companions.sql` into another query and run it once. This securely shares only companions marked **With the party**, without exposing anyone else's full sheet.
-9. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
+9. Paste `supabase/dm-bestiary.sql` into another query and run it once. This creates the DM-only template catalog and editable creature roster.
+10. Paste `supabase/import-monster-manual.sql` into another query and run it once. This imports all 456 entries from the supplied Monster Manual XML. The import is safe to rerun and does not create player-visible data.
+11. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
 
-For an existing Tandora portal, run `supabase/shared-party-companions.sql` and rerun the updated `supabase/lock-character-build-fields.sql` before deploying this update. Both scripts are safe to rerun. The first adds the narrow shared-companion feed; the second protects the new fixed charged-item rules as DM-authored fields. If the shared spellbook update was not installed previously, also run `supabase/campaign-spellbook.sql`. None of these scripts deletes or replaces a character sheet.
+For an existing Tandora portal, run `supabase/dm-bestiary.sql` first and `supabase/import-monster-manual.sql` second before deploying this update. If the immediately preceding portal update has not yet been installed, also run `supabase/shared-party-companions.sql` and rerun `supabase/lock-character-build-fields.sql`. All are safe to rerun. None deletes or replaces a character sheet.
 
 To recover Creaigh's original spellbook, run `supabase/restore-creaigh-original-spellbook.sql` after the snapshot schema. It creates a protected **Original Obsidian spellbook** baseline, saves the current full sheet first, and adds only missing original spells. It does not remove newer spells or alter HP, weapons, notes, features, or any other field.
 
@@ -45,11 +47,23 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 
 ## What each role can do
 
-- **Player:** sign in, view and update only their assigned character sheet. Protected build fields remain locked unless the DM temporarily enables full-sheet editing for that character.
-- **DM/admin:** view and update every character sheet and create a sheet for any player account.
+- **Player:** sign in, view and update only their assigned character sheet. Protected build fields remain locked unless the DM temporarily enables full-sheet editing for that character. Players cannot query, open, or read Bestiary/NPC records.
+- **DM/admin:** view and update every character sheet, create a sheet for any player account, and use the private Bestiary & NPC workspace.
 - **Signed-out visitor:** cannot read profiles or character data.
 
 Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
+
+## DM Bestiary & NPCs
+
+The dashboard's **Bestiary & NPCs** button is rendered only for the DM. This is backed by database Row Level Security as well as the hidden interface: an authenticated player receives no rows from either `bestiary_templates` or `dm_creatures`, even if they manually attempt a database request.
+
+**Monster Manual** contains the 456 templates converted from the supplied XML. Search by name, creature type, challenge rating, trait, or action, then choose **Create monster** or **Create as NPC** to make a separate editable copy. Rerunning the import refreshes the source templates without overwriting any customized creature already in the DM roster.
+
+**Quick build** creates a compact but fully customizable NPC or monster with identity, AC, live/current/temporary HP, speed, initiative, proficiency, passive Perception, all six abilities, conditions, actions, attack and damage dice, and private notes. A quick build can be expanded permanently into a full sheet at any time.
+
+**Full sheet** adds complete Monster Manual-style fields: size, type, alignment, CR, hit-dice formula, saves, skills, vulnerabilities, resistances, immunities, senses, languages, traits, actions, bonus actions, reactions, legendary actions, lair actions, spell list and slots, description, equipment, and private notes. Full NPC sheets also include optional race, subrace, class, subclass, level, and background fields.
+
+Creature HP and conditions remain live between sessions. Actions can make attack and multi-dice damage rolls using the portal's current Digital/Physical dice setting. Creature rolls remain private to the DM by default; **Share this creature's digital dice results** may be enabled on an individual creature when the players should see them.
 
 ## Sheet saves and recovery
 

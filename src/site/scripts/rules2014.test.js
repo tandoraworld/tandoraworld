@@ -42,4 +42,42 @@ describe("portal character-choice catalog", () => {
     ]));
     expect(phbColors).toHaveLength(10);
   });
+
+  it("derives level-scaled class resources for sorcerers and monks", () => {
+    const sorcerer = deriveCharacterFeatures({ class: "Sorcerer", subclass: "Draconic Bloodline", level: 7 });
+    const monk = deriveCharacterFeatures({ class: "Monk", subclass: "Way of the Open Hand", level: 5 });
+
+    expect(sorcerer.resources.find((resource) => resource.id === "sorcerer.sorcery-points")).toMatchObject({
+      max: 7,
+      unit: "points",
+      recharge: "long",
+    });
+    expect(monk.resources.find((resource) => resource.id === "monk.ki")).toMatchObject({
+      max: 5,
+      recharge: "short",
+    });
+  });
+
+  it("adds subclass-specific pools only for the selected subclass", () => {
+    const battleMaster = deriveCharacterFeatures({ class: "Fighter", subclass: "Battle Master", level: 10 });
+    const champion = deriveCharacterFeatures({ class: "Fighter", subclass: "Champion", level: 10 });
+    const superiority = battleMaster.resources.find((resource) => resource.id === "fighter.battle-master.superiority-dice");
+
+    expect(superiority).toMatchObject({ max: 5, die: 10, recharge: "short" });
+    expect(champion.resources.some((resource) => resource.id === "fighter.battle-master.superiority-dice")).toBe(false);
+  });
+
+  it("uses the character's ability modifier for ability-based pools", () => {
+    const bard = deriveCharacterFeatures({
+      class: "Bard",
+      level: 5,
+      abilities: { charisma: 18 },
+    });
+
+    expect(bard.resources.find((resource) => resource.id === "bard.bardic-inspiration")).toMatchObject({
+      max: 4,
+      die: 8,
+      recharge: "short",
+    });
+  });
 });

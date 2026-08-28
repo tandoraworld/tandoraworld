@@ -28,6 +28,13 @@ const elements = {
   helperModePanel: $("helper-mode-panel"),
   helperModeTip: $("helper-mode-tip"),
   diceModeToggle: $("dice-mode-toggle"),
+  quickDiceToggle: $("quick-dice-toggle"),
+  quickDicePanel: $("quick-dice-panel"),
+  quickDiceClose: $("quick-dice-close"),
+  quickDiceLabel: $("quick-dice-label"),
+  quickDiceExpression: $("quick-dice-expression"),
+  quickDiceRoll: $("quick-dice-roll"),
+  quickDiceNote: $("quick-dice-note"),
   rollHistoryToggle: $("roll-history-toggle"),
   rollHistoryCount: $("roll-history-count"),
   rollHistoryPanel: $("roll-history-panel"),
@@ -68,6 +75,8 @@ const elements = {
   hpMax: $("hp-max-display"),
   healthFill: $("health-fill"),
   hpAmount: $("hp-amount"),
+  classResourcesCard: $("class-resources-card"),
+  classResourcesList: $("class-resources-list"),
   conditionChips: $("condition-chips"),
   conditionsEmpty: $("conditions-empty"),
   activeConditionDescriptions: $("active-condition-descriptions"),
@@ -88,6 +97,12 @@ const elements = {
   skillsList: $("skills-list"),
   savingThrowsList: $("saving-throws-list"),
   backgroundOptions: $("background-options"),
+  characterBackground: $("character-background"),
+  backgroundEditor: $("background-editor"),
+  backgroundSummary: $("background-summary"),
+  backgroundSummaryName: $("background-summary-name"),
+  backgroundSummaryDescription: $("background-summary-description"),
+  trainingEditToggle: $("training-edit-toggle"),
   trainingEditors: $("training-editors"),
   lifeLegendList: $("life-legend-list"),
   lifeLegendEntry: $("life-legend-entry"),
@@ -99,6 +114,11 @@ const elements = {
   companionsEmpty: $("companions-empty"),
   companionPreset: $("companion-preset"),
   addCompanionButton: $("add-companion-button"),
+  partyCompanionsPanel: $("party-companions-panel"),
+  partyCompanionsCount: $("party-companions-count"),
+  partyCompanionsToggle: $("party-companions-toggle"),
+  partyCompanionsContent: $("party-companions-content"),
+  partyCompanionsList: $("party-companions-list"),
   inventorySummary: $("inventory-summary"),
   inventoryList: $("inventory-list"),
   inventoryEmpty: $("inventory-empty"),
@@ -156,6 +176,7 @@ const elements = {
   customSpellRitual: $("custom-spell-ritual"),
   customSpellDescription: $("custom-spell-description"),
   customSpellUpcast: $("custom-spell-upcast"),
+  shortRestButton: $("short-rest-button"),
   longRestButton: $("long-rest-button"),
   autoSpellSlots: $("auto-spell-slots"),
   slotRulesNote: $("slot-rules-note"),
@@ -196,6 +217,12 @@ let partyBagAvailable = false;
 let partyBagChannel;
 let partyBagPollTimer;
 let partyBagRefreshInFlight = false;
+let partyCompanions = [];
+let partyCompanionsAvailable = false;
+let partyCompanionsHidden = false;
+let partyCompanionChannel;
+let partyCompanionPollTimer;
+let partyCompanionRefreshInFlight = false;
 let messageHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
@@ -208,6 +235,7 @@ let campaignSpellPollTimer;
 let campaignSpellRefreshInFlight = false;
 let campaignSpellbookAvailable = false;
 let helperMode = false;
+let trainingEditMode = false;
 const pendingCriticalAttacks = new WeakSet();
 const pendingCriticalSpells = new WeakSet();
 
@@ -247,7 +275,7 @@ const HIT_DIE_BY_CLASS = {
   warlock: 8,
   wizard: 6,
 };
-const INSPIRATION_DICE = new Set([0, 4, 6, 8, 10, 12, 20]);
+const INSPIRATION_DICE = new Set([0, 4, 6, 8, 10, 12, 20, 100]);
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -388,6 +416,137 @@ const TRAINING_DEFINITIONS = [
   { key: "weapons", label: "Weapon training", options: WEAPON_OPTIONS, placeholder: "Custom weapon training" },
   { key: "other", label: "Other proficiencies", options: [], placeholder: "Skill, vehicle, game, or campaign training" },
 ];
+
+const BACKGROUND_DESCRIPTIONS = {
+  Acolyte: "Temple service, religious insight, and shelter or support through a shared faith.",
+  Anthropologist: "Cultural study, languages, and the ability to communicate across unfamiliar customs.",
+  Archaeologist: "Historical knowledge, dungeon lore, and expertise identifying ruins and relics.",
+  Charlatan: "False identities, deception, disguise, and the tools of a practiced confidence artist.",
+  "City Watch": "Experience enforcing local law, recognizing criminal activity, and finding watch contacts.",
+  "Clan Crafter": "Respected artisan training with strong ties to dwarven clans and craft guilds.",
+  "Cloistered Scholar": "Library access, academic research, languages, and deep institutional knowledge.",
+  Courtier: "Knowledge of courts, officials, etiquette, and how to navigate government bureaucracy.",
+  Criminal: "Criminal contacts, underworld knowledge, stealth, deception, and illicit tools.",
+  Entertainer: "Performance expertise and the ability to secure lodging through public entertainment.",
+  "Faction Agent": "A faction network that can provide information, shelter, and limited assistance.",
+  "Far Traveler": "Experience with distant cultures and attention drawn by unfamiliar customs or origins.",
+  "Folk Hero": "A defining heroic deed, rustic skills, and hospitality among ordinary people.",
+  Gladiator: "A dramatic combat performer who can earn lodging through arena-style entertainment.",
+  "Guild Artisan": "A recognized trade, guild membership, professional contacts, and commercial support.",
+  "Guild Merchant": "Guild-backed mercantile experience, contacts, and knowledge of trade routes and goods.",
+  "Haunted One": "A harrowing past that inspires grim recognition and help from sympathetic strangers.",
+  Hermit: "A secluded life, medicinal knowledge, and a personal discovery made during isolation.",
+  Inheritor: "A meaningful inheritance whose history, enemies, or powers shape the character's story.",
+  Investigator: "Experience uncovering clues, navigating cities, and pursuing mysteries or criminals.",
+  Knight: "Noble standing supported by retainers, heraldry, etiquette, and recognized social rank.",
+  "Knight of the Order": "Membership in a chivalric or civic order that offers recognition and assistance.",
+  Marine: "Military service aboard ships, survival under pressure, and familiarity with naval operations.",
+  "Mercenary Veteran": "Professional soldiering, company contacts, and knowledge of paid military work.",
+  Noble: "Privilege, etiquette, recognized lineage, and easier access to high society.",
+  Outlander: "Wilderness survival, travel, foraging, and an excellent memory for terrain and geography.",
+  Pirate: "A notorious seafaring reputation that can intimidate ordinary people into cooperation.",
+  Sage: "Academic specialization and the ability to identify where obscure information may be found.",
+  Sailor: "Shipboard experience, navigation, and the ability to secure passage through maritime contacts.",
+  Shipwright: "Ship construction and repair knowledge plus familiarity with vessels and maritime travel.",
+  Smuggler: "Experience moving illicit cargo, reading coastlines, and finding discreet transportation.",
+  Soldier: "Military rank, battlefield experience, and recognition among allied soldiers or veterans.",
+  Spy: "A criminal-background variant focused on covert contacts, infiltration, and intelligence work.",
+  "Urban Bounty Hunter": "City contacts, investigation, and a network useful for locating people and jobs.",
+  Urchin: "Street survival, stealth, sleight of hand, and rapid travel through familiar city routes.",
+  "Uthgardt Tribe Member": "Tribal heritage, wilderness knowledge, and hospitality among related peoples.",
+  "Waterdhavian Noble": "Status and family connections within Waterdeep, including local social access.",
+};
+
+const FEAT_DESCRIPTIONS = {
+  Actor: "Improve Charisma and excel at impersonating voices, speech, and mannerisms.",
+  Alert: "Gain +5 initiative, resist being surprised while conscious, and deny unseen attackers their usual advantage.",
+  "Artificer Initiate": "Learn artificer magic and one artisan's tool, using the tool as a spellcasting focus.",
+  Athlete: "Improve Strength or Dexterity and become faster at standing, climbing, and making running jumps.",
+  "Bountiful Luck": "Let a nearby ally reroll a natural 1, temporarily giving up your own Lucky trait.",
+  Charger: "After Dashing, use a bonus action for an empowered melee attack or shove.",
+  Chef: "Improve Constitution or Wisdom and prepare healing food and temporary-hit-point treats.",
+  "Crossbow Expert": "Ignore crossbow loading, avoid adjacent-ranged disadvantage, and gain a hand-crossbow bonus attack.",
+  Crusher: "Improve Strength or Constitution; bludgeoning hits can move foes and improve attacks after a critical hit.",
+  "Defensive Duelist": "Use a reaction and finesse weapon to add proficiency bonus to AC against one melee attack.",
+  "Dragon Fear": "Improve a Dragonborn ability score and replace a breath use with a frightening roar.",
+  "Dragon Hide": "Improve a Dragonborn ability score and gain natural armor and retractable claws.",
+  "Drow High Magic": "Learn Detect Magic and gain limited Levitate and Dispel Magic casting.",
+  "Dual Wielder": "Gain AC while dual wielding and use two-weapon fighting with non-light one-handed weapons.",
+  "Dungeon Delver": "Improve secret-door detection and resilience against traps while searching and traveling quickly.",
+  Durable: "Improve Constitution and raise the minimum healing gained when spending Hit Dice.",
+  "Dwarven Fortitude": "Improve Constitution and spend a Hit Die to heal when taking the Dodge action.",
+  "Eldritch Adept": "Learn one eligible Eldritch Invocation and exchange it when gaining levels.",
+  "Elemental Adept": "Choose an elemental damage type; qualifying spells ignore resistance and treat damage-die 1s as 2s.",
+  "Elven Accuracy": "Improve Dexterity, Intelligence, Wisdom, or Charisma and reroll one die when attacking with advantage using it.",
+  "Fey Touched": "Improve a mental ability and gain Misty Step plus one 1st-level divination or enchantment spell.",
+  "Fighting Initiate": "Learn a fighter Fighting Style and exchange it at later Ability Score Improvement levels.",
+  "Flames of Phlegethos": "Improve Intelligence or Charisma and enhance fire spells with rerolls and protective flames.",
+  Grappler: "Gain advantage against creatures you grapple and attempt to restrain both yourself and the target.",
+  "Great Weapon Master": "Gain a bonus attack after certain criticals or kills and trade accuracy for heavy-weapon damage.",
+  Gunner: "Improve Dexterity, gain firearm proficiency, ignore loading, and avoid adjacent-ranged disadvantage.",
+  Healer: "Use a healer's kit to stabilize more effectively and restore hit points to a creature once per rest.",
+  "Heavily Armored": "Gain heavy-armor proficiency and improve Strength.",
+  "Heavy Armor Master": "Improve Strength and reduce nonmagical weapon damage while wearing heavy armor.",
+  "Infernal Constitution": "Improve Constitution and gain cold and poison resistance plus advantage against poison.",
+  "Inspiring Leader": "Give a speech that grants temporary hit points to up to six friendly creatures.",
+  "Keen Mind": "Improve Intelligence and gain exceptional memory, direction, and timekeeping.",
+  "Lightly Armored": "Gain light-armor proficiency and improve Strength or Dexterity.",
+  Linguist: "Improve Intelligence, learn three languages, and create difficult-to-decipher written ciphers.",
+  Lucky: "Spend luck points to roll an extra d20 for your rolls or attacks made against you.",
+  "Mage Slayer": "Punish nearby spellcasting and improve defenses and concentration-breaking attacks against casters.",
+  "Magic Initiate": "Learn two cantrips and one once-per-long-rest 1st-level spell from a chosen class.",
+  "Martial Adept": "Learn two Battle Master maneuvers and gain one d6 superiority die.",
+  "Medium Armor Master": "Improve medium-armor stealth and allow up to +3 Dexterity toward AC.",
+  "Metamagic Adept": "Learn two Metamagic options and gain two sorcery points usable for Metamagic.",
+  Mobile: "Increase speed, improve Dashing through difficult terrain, and avoid opportunity attacks from creatures you attack.",
+  "Moderately Armored": "Gain medium-armor and shield proficiency and improve Strength or Dexterity.",
+  "Mounted Combatant": "Protect and redirect attacks from your mount, gain mounted melee advantage, and improve its Dexterity-save survival.",
+  Observant: "Improve Intelligence or Wisdom, read lips, and gain +5 passive Perception and Investigation.",
+  "Orcish Fury": "Improve Strength or Constitution, add a weapon die once per rest, and retaliate after Relentless Endurance.",
+  Piercer: "Improve Strength or Dexterity, reroll one piercing damage die each turn, and add a die on critical hits.",
+  Poisoner: "Apply potent poison quickly, ignore poison resistance, and craft doses with a poisoner's kit.",
+  "Polearm Master": "Gain a polearm bonus attack and make opportunity attacks when enemies enter your reach.",
+  Prodigy: "Gain one skill, one tool, one language, and Expertise in a proficient skill.",
+  Resilient: "Improve one ability and gain proficiency in that ability's saving throws.",
+  "Ritual Caster": "Keep a ritual book and learn or copy qualifying ritual spells from a chosen class.",
+  "Savage Attacker": "Once per turn, reroll a melee weapon's damage dice and use either total.",
+  "Second Chance": "Improve Dexterity, Constitution, or Charisma and force an attacker to reroll a hit once per combat or rest.",
+  Sentinel: "Stop creatures with opportunity attacks and punish disengaging or attacks against nearby allies.",
+  "Shadow Touched": "Improve a mental ability and gain Invisibility plus one 1st-level illusion or necromancy spell.",
+  Sharpshooter: "Ignore ranged long-range and cover penalties and trade accuracy for extra ranged-weapon damage.",
+  "Shield Master": "Shove after attacking with a shield and improve Dexterity saves and damage avoidance.",
+  "Skill Expert": "Improve one ability, gain one skill proficiency, and gain Expertise in one proficient skill.",
+  Skilled: "Gain proficiency in any combination of three skills or tools.",
+  Skulker: "Hide more effectively in dim light and avoid revealing yourself after missed ranged attacks.",
+  Slasher: "Improve Strength or Dexterity, reduce a hit target's speed, and hinder foes after critical hits.",
+  "Spell Sniper": "Learn an attack cantrip and improve spell-attack range while ignoring partial cover.",
+  "Squat Nimbleness": "Improve Strength or Dexterity, increase speed, and become harder to grapple.",
+  "Tavern Brawler": "Improve Strength or Constitution, gain improvised-weapon training, and grapple after an unarmed or improvised hit.",
+  Telekinetic: "Improve a mental ability, gain or enhance Mage Hand, and shove nearby creatures telekinetically.",
+  Telepathic: "Improve a mental ability, speak telepathically, and cast Detect Thoughts once per long rest.",
+  Tough: "Increase maximum hit points by two for every character level.",
+  "War Caster": "Improve concentration, cast with occupied hands, and replace opportunity attacks with eligible spells.",
+  "Weapon Master": "Improve Strength or Dexterity and gain proficiency with four chosen weapons.",
+  "Wood Elf Magic": "Learn one druid cantrip and gain once-per-long-rest Longstrider and Pass without Trace.",
+};
+
+function backgroundDescription(value) {
+  return BACKGROUND_DESCRIPTIONS[value] || "Custom campaign background. Ask the DM for its proficiencies, feature, and story details.";
+}
+
+function trainingDescription(key, value) {
+  if (key === "feats") return FEAT_DESCRIPTIONS[value] || "Custom or campaign feat. Ask the DM for its complete benefits and prerequisites.";
+  if (key === "tools") return `Proficiency with ${value} lets the character add proficiency bonus to relevant checks made with it.`;
+  if (key === "languages") return `The character can speak, read, and write ${value}, subject to any campaign-specific limits.`;
+  if (key === "armor") return `${value} training allows the character to use that armor category without the normal nonproficiency penalties.`;
+  if (key === "weapons") {
+    const weapon = standardWeaponFor(value);
+    return weapon
+      ? `${weapon.die} ${weapon.type} damage · ${standardWeaponRange(weapon)} · ${standardWeaponNotes(weapon)}.`
+      : `${value} training grants proficiency with the listed weapon or weapon group.`;
+  }
+  return "Additional proficiency or campaign training recorded by the DM.";
+}
 
 function catalogSpellFor(name) {
   const key = normalizeCatalogKey(name);
@@ -562,6 +721,9 @@ function normalizeInventoryItem(item) {
     location: INVENTORY_LOCATIONS.has(source.location) ? source.location : "carried",
     notes: String(source.notes || "").trim(),
     effectEnabled: source.effectEnabled === true,
+    effectMode: ["random", "fixed", "both"].includes(source.effectMode) ? source.effectMode : "random",
+    fixedEffectName: String(source.fixedEffectName || "Use item").trim(),
+    fixedEffectDescription: String(source.fixedEffectDescription || "").trim(),
     effectDie: INVENTORY_EFFECT_DICE.includes(Math.floor(Number(source.effectDie))) ? Math.floor(Number(source.effectDie)) : 4,
     effectRows,
     effectSpend: INVENTORY_SPEND_MODES.has(source.effectSpend) ? source.effectSpend : "none",
@@ -860,6 +1022,7 @@ function defaultSheet(playerName = "") {
     skills: Object.fromEntries(SKILL_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
     savingThrows: Object.fromEntries(SAVE_DEFINITIONS.map(({ key }) => [key, { proficiency: 0, rollMode: "normal" }])),
     attacks: [],
+    classResources: {},
     spells: [],
     spellSlots: Array.from({ length: 9 }, (_, index) => ({ level: index + 1, used: 0, max: 0 })),
     inventory: [],
@@ -910,6 +1073,12 @@ function normalizeSheet(data, playerName = "") {
     : [];
   normalized.exhaustion = Math.min(6, Math.max(0, Math.floor(Number(normalized.exhaustion) || 0)));
   normalized.inspirationHeld = Math.max(0, Math.floor(Number(normalized.inspirationHeld) || 0));
+  normalized.classResources = normalized.classResources && typeof normalized.classResources === "object" && !Array.isArray(normalized.classResources)
+    ? Object.fromEntries(Object.entries(normalized.classResources).map(([key, state]) => [String(key), {
+      current: Math.max(0, Math.floor(Number(state?.current) || 0)),
+      maximum: state?.maximum == null ? null : Math.max(0, Math.floor(Number(state.maximum) || 0)),
+    }]))
+    : {};
   const sourceInventory = Array.isArray(normalized.inventory) ? normalized.inventory : [];
   const hadLegacyBag = sourceInventory.some((item) => typeof item === "string" && /^bag of holding$/i.test(item.trim()));
   normalized.inventory = sourceInventory
@@ -2133,6 +2302,7 @@ function renderDerivedValues() {
   renderInventory();
   renderSpellbook();
   const featureResult = deriveCurrentCharacterFeatures();
+  renderClassResources(featureResult);
   renderCharacterChoices(featureResult);
   renderAutomaticFeatures(featureResult);
   renderCustomFeatures();
@@ -2305,6 +2475,25 @@ function useInventoryEffect(item) {
   notifyRoll(`${item.name}: d${item.effectDie} → ${result}. ${row ? `${row.name}: ${row.description || "No description entered."}` : "No effect is configured for this result."}`);
 }
 
+function useFixedInventoryEffect(item) {
+  if (!item.effectEnabled) return;
+  if (item.effectSpend === "quantity" && item.quantity <= 0) {
+    notify(`${item.name} has no uses remaining.`);
+    return;
+  }
+  if (item.effectSpend === "charge" && item.currentCharges <= 0) {
+    notify(`${item.name} has no charges remaining.`);
+    return;
+  }
+  spendInventoryEffectResource(item);
+  renderInventory();
+  markDirty();
+  const remaining = item.effectSpend === "charge"
+    ? `${item.currentCharges} of ${item.maxCharges} charges remain.`
+    : item.effectSpend === "quantity" ? `${item.quantity} item${item.quantity === 1 ? "" : "s"} remain.` : "";
+  notify(`${item.name} — ${item.fixedEffectName || "Used"}: ${item.fixedEffectDescription || "Effect activated."}${remaining ? ` ${remaining}` : ""}`);
+}
+
 function makeInventoryField(labelText, value, onInput, { type = "text", minimum = null, dmOnly = false, textarea = false, rerenderOnChange = false } = {}) {
   const label = document.createElement("label");
   label.className = "inventory-field";
@@ -2327,6 +2516,25 @@ function renderInventoryEffectEditor(item, index) {
 
   const controls = document.createElement("div");
   controls.className = "inventory-effect-controls";
+  const modeLabel = document.createElement("label");
+  modeLabel.textContent = "Effect type";
+  const mode = document.createElement("select");
+  mode.dataset.dmOnly = "";
+  [["fixed", "Fixed action · no roll"], ["random", "Random roll table"], ["both", "Fixed action + random table"]].forEach(([value, text]) => {
+    const option = document.createElement("option"); option.value = value; option.textContent = text; mode.append(option);
+  });
+  mode.value = item.effectMode;
+  mode.addEventListener("change", () => {
+    item.effectMode = mode.value;
+    if (["random", "both"].includes(item.effectMode)) addDefaultEffectRows(item);
+    renderInventory();
+    markDirty();
+  });
+  modeLabel.append(mode);
+  controls.append(modeLabel);
+
+  const usesRandomTable = ["random", "both"].includes(item.effectMode);
+  const usesFixedAction = ["fixed", "both"].includes(item.effectMode);
   const dieLabel = document.createElement("label");
   dieLabel.textContent = "Effect die";
   const die = document.createElement("select");
@@ -2364,7 +2572,8 @@ function renderInventoryEffectEditor(item, index) {
     markDirty();
   });
   spendLabel.append(spend);
-  controls.append(dieLabel, spendLabel);
+  if (usesRandomTable) controls.append(dieLabel);
+  controls.append(spendLabel);
 
   if (item.effectSpend === "charge") {
     controls.append(
@@ -2381,6 +2590,15 @@ function renderInventoryEffectEditor(item, index) {
     recharge.addEventListener("change", () => { item.recharge = recharge.value; markDirty(); });
     rechargeLabel.append(recharge);
     controls.append(rechargeLabel);
+  }
+
+  const fixedFields = document.createElement("div");
+  fixedFields.className = "inventory-fixed-effect-fields";
+  if (usesFixedAction) {
+    fixedFields.append(
+      makeInventoryField("Action name", item.fixedEffectName, (value) => { item.fixedEffectName = value; markDirty(); }, { dmOnly: true }),
+      makeInventoryField("Fixed effect / outcome", item.fixedEffectDescription, (value) => { item.fixedEffectDescription = value; markDirty(); }, { dmOnly: true, textarea: true }),
+    );
   }
 
   const heading = document.createElement("div");
@@ -2416,7 +2634,9 @@ function renderInventoryEffectEditor(item, index) {
     rowEditor.append(remove);
     rows.append(rowEditor);
   });
-  editor.append(controls, heading, rows);
+  editor.append(controls);
+  if (usesFixedAction) editor.append(fixedFields);
+  if (usesRandomTable) editor.append(heading, rows);
   return editor;
 }
 
@@ -2458,11 +2678,21 @@ function renderInventory() {
     const liveActions = document.createElement("div");
     liveActions.className = "inventory-live-actions";
     if (item.effectEnabled) {
-      const use = document.createElement("button");
-      use.type = "button"; use.className = "button inventory-effect-use"; use.textContent = `Roll d${item.effectDie} effect`;
-      use.disabled = (item.effectSpend === "quantity" && item.quantity <= 0) || (item.effectSpend === "charge" && item.currentCharges <= 0);
-      use.addEventListener("click", () => useInventoryEffect(item));
-      liveActions.append(use);
+      const unavailable = (item.effectSpend === "quantity" && item.quantity <= 0) || (item.effectSpend === "charge" && item.currentCharges <= 0);
+      if (["fixed", "both"].includes(item.effectMode)) {
+        const useFixed = document.createElement("button");
+        useFixed.type = "button"; useFixed.className = "button inventory-effect-use"; useFixed.textContent = item.fixedEffectName || "Use item";
+        useFixed.disabled = unavailable;
+        useFixed.addEventListener("click", () => useFixedInventoryEffect(item));
+        liveActions.append(useFixed);
+      }
+      if (["random", "both"].includes(item.effectMode)) {
+        const useRandom = document.createElement("button");
+        useRandom.type = "button"; useRandom.className = "button inventory-effect-use"; useRandom.textContent = `Roll d${item.effectDie} effect`;
+        useRandom.disabled = unavailable;
+        useRandom.addEventListener("click", () => useInventoryEffect(item));
+        liveActions.append(useRandom);
+      }
       if (item.effectSpend === "charge") {
         const charges = document.createElement("span");
         charges.className = "inventory-charge-count";
@@ -2495,7 +2725,7 @@ function renderInventory() {
     effectCheckbox.type = "checkbox"; effectCheckbox.checked = item.effectEnabled; effectCheckbox.dataset.dmOnly = "";
     effectCheckbox.addEventListener("change", () => {
       item.effectEnabled = effectCheckbox.checked;
-      if (item.effectEnabled) addDefaultEffectRows(item);
+      if (item.effectEnabled && ["random", "both"].includes(item.effectMode)) addDefaultEffectRows(item);
       renderInventory(); applyRolePermissions(); markDirty();
     });
     effectToggle.append(effectCheckbox, document.createTextNode(" This item has a rollable or charge-based effect"));
@@ -2503,18 +2733,30 @@ function renderInventory() {
     details.append(summary, detailFields);
 
     if (item.effectEnabled) {
-      const table = document.createElement("div");
-      table.className = "inventory-effect-table";
-      item.effectRows.forEach((row) => {
-        const entry = document.createElement("div");
-        const label = document.createElement("strong");
-        label.textContent = effectRowLabel(row);
-        const description = document.createElement("p");
-        description.textContent = row.description || "No description entered.";
-        entry.append(label, description);
-        table.append(entry);
-      });
-      details.append(table);
+      if (["fixed", "both"].includes(item.effectMode)) {
+        const fixed = document.createElement("div");
+        fixed.className = "inventory-fixed-effect-summary";
+        const fixedName = document.createElement("strong");
+        fixedName.textContent = item.fixedEffectName || "Use item";
+        const fixedDescription = document.createElement("p");
+        fixedDescription.textContent = item.fixedEffectDescription || "No fixed effect description entered.";
+        fixed.append(fixedName, fixedDescription);
+        details.append(fixed);
+      }
+      if (["random", "both"].includes(item.effectMode)) {
+        const table = document.createElement("div");
+        table.className = "inventory-effect-table";
+        item.effectRows.forEach((row) => {
+          const entry = document.createElement("div");
+          const label = document.createElement("strong");
+          label.textContent = effectRowLabel(row);
+          const description = document.createElement("p");
+          description.textContent = row.description || "No description entered.";
+          entry.append(label, description);
+          table.append(entry);
+        });
+        details.append(table);
+      }
       if (canEditCharacterBuild()) details.append(renderInventoryEffectEditor(item, index));
     }
 
@@ -2652,7 +2894,18 @@ function renderPartyBag() {
       card.append(notes);
     }
 
-    if (item.effectEnabled && item.effectRows.length) {
+    if (item.effectEnabled && ["fixed", "both"].includes(item.effectMode)) {
+      const fixed = document.createElement("div");
+      fixed.className = "party-bag-item-fixed-effect";
+      const fixedName = document.createElement("strong");
+      fixedName.textContent = item.fixedEffectName || "Use item";
+      const fixedDescription = document.createElement("p");
+      fixedDescription.textContent = item.fixedEffectDescription || "No fixed effect description entered.";
+      fixed.append(fixedName, fixedDescription);
+      card.append(fixed);
+    }
+
+    if (item.effectEnabled && ["random", "both"].includes(item.effectMode) && item.effectRows.length) {
       const details = document.createElement("details");
       details.className = "party-bag-item-effects";
       const summary = document.createElement("summary");
@@ -2777,6 +3030,184 @@ async function assignPartyBagCarrier() {
   notify(data.carrier_sheet_id ? `${data.carrier_character_name} is now carrying the party Bag of Holding.` : "The party Bag of Holding is now unassigned.");
 }
 
+function partyCompanionPreferenceKey() {
+  return `tandora-party-companions-hidden:${currentUser?.id || "guest"}`;
+}
+
+function loadPartyCompanionPreference() {
+  try {
+    partyCompanionsHidden = localStorage.getItem(partyCompanionPreferenceKey()) === "true";
+  } catch {
+    partyCompanionsHidden = false;
+  }
+}
+
+function savePartyCompanionPreference() {
+  try {
+    localStorage.setItem(partyCompanionPreferenceKey(), String(partyCompanionsHidden));
+  } catch {
+    // The visibility toggle still works for this page when storage is unavailable.
+  }
+}
+
+function appendSharedCompanionText(details, label, value) {
+  if (!String(value || "").trim()) return;
+  const block = document.createElement("div");
+  const heading = document.createElement("strong");
+  heading.textContent = label;
+  const text = document.createElement("p");
+  text.textContent = String(value).trim();
+  block.append(heading, text);
+  details.append(block);
+}
+
+function renderPartyCompanions() {
+  const visible = partyCompanionsAvailable && partyCompanions.length > 0;
+  elements.partyCompanionsPanel.hidden = !visible;
+  if (!visible) return;
+  elements.partyCompanionsCount.textContent = `${partyCompanions.length} shared`;
+  elements.partyCompanionsToggle.textContent = partyCompanionsHidden ? "Show" : "Hide";
+  elements.partyCompanionsToggle.setAttribute("aria-expanded", String(!partyCompanionsHidden));
+  elements.partyCompanionsContent.hidden = partyCompanionsHidden;
+  elements.partyCompanionsList.replaceChildren();
+
+  for (const entry of partyCompanions) {
+    const companion = entry.companion;
+    const card = document.createElement("article");
+    card.className = "party-companion-card";
+    const header = document.createElement("header");
+    const identity = document.createElement("div");
+    const name = document.createElement("h3");
+    name.textContent = companion.name || "Unnamed companion";
+    const owner = document.createElement("small");
+    owner.textContent = `${entry.character_name} · ${[companion.role, companion.form].filter(Boolean).join(" · ") || "Companion"}`;
+    identity.append(name, owner);
+    const hp = document.createElement("strong");
+    hp.textContent = `${companion.currentHp} / ${companion.maxHp} HP${companion.tempHp ? ` +${companion.tempHp} temp` : ""}`;
+    header.append(identity, hp);
+
+    const quick = document.createElement("div");
+    quick.className = "party-companion-quick-stats";
+    [["AC", companion.armorClass], ["Speed", companion.speed || "—"], ["Size", companion.size || "—"], ["Type", companion.creatureType || "—"]].forEach(([label, value]) => {
+      const stat = document.createElement("div");
+      const caption = document.createElement("span");
+      caption.textContent = label;
+      const output = document.createElement("strong");
+      output.textContent = String(value);
+      stat.append(caption, output);
+      quick.append(stat);
+    });
+
+    const health = document.createElement("div");
+    health.className = "companion-health";
+    const healthFill = document.createElement("span");
+    healthFill.style.width = `${Math.min(100, (companion.currentHp / Math.max(1, companion.maxHp)) * 100)}%`;
+    health.append(healthFill);
+
+    const abilityList = document.createElement("div");
+    abilityList.className = "party-companion-abilities";
+    for (const [key, label] of Object.entries(ABILITY_LABELS)) {
+      const score = Number(companion.abilities?.[key]) || 10;
+      const modifier = Math.floor((score - 10) / 2);
+      const ability = document.createElement("span");
+      ability.textContent = `${label.slice(0, 3)} ${score} (${signedNumber(modifier)})`;
+      abilityList.append(ability);
+    }
+
+    card.append(header, quick, health, abilityList);
+    if (companion.conditions.length) {
+      const conditions = document.createElement("div");
+      conditions.className = "party-companion-conditions";
+      for (const condition of companion.conditions) {
+        const chip = document.createElement("span");
+        chip.textContent = condition;
+        chip.title = conditionDescription(condition);
+        conditions.append(chip);
+      }
+      card.append(conditions);
+    }
+
+    const details = document.createElement("details");
+    details.className = "party-companion-details";
+    const summary = document.createElement("summary");
+    summary.textContent = "Shared stat block & notes";
+    details.append(summary);
+    appendSharedCompanionText(details, "Senses", companion.senses);
+    appendSharedCompanionText(details, "Skills", companion.skills);
+    appendSharedCompanionText(details, "Attacks", companion.attacks);
+    appendSharedCompanionText(details, "Traits & features", companion.features);
+    appendSharedCompanionText(details, "Description", companion.description);
+    appendSharedCompanionText(details, "Field notes", companion.notes);
+    if (details.childElementCount > 1) card.append(details);
+    elements.partyCompanionsList.append(card);
+  }
+}
+
+async function refreshPartyCompanions() {
+  if (!currentUser || partyCompanionRefreshInFlight) return partyCompanionsAvailable;
+  partyCompanionRefreshInFlight = true;
+  const refreshUserId = currentUser.id;
+  try {
+    const { data, error } = await supabase.rpc("get_party_companions");
+    if (currentUser?.id !== refreshUserId) return false;
+    if (error) {
+      partyCompanionsAvailable = false;
+      partyCompanions = [];
+      renderPartyCompanions();
+      return false;
+    }
+    partyCompanionsAvailable = true;
+    partyCompanions = (data || []).map((entry) => ({
+      sheet_id: entry.sheet_id,
+      owner_id: entry.owner_id,
+      character_name: String(entry.character_name || "Unknown character"),
+      companion_id: String(entry.companion_id || ""),
+      companion: normalizeCompanion({ ...(entry.companion || {}), id: entry.companion_id || entry.companion?.id, active: true }),
+    }));
+    renderPartyCompanions();
+    return true;
+  } catch {
+    if (currentUser?.id === refreshUserId) {
+      partyCompanionsAvailable = false;
+      partyCompanions = [];
+      renderPartyCompanions();
+    }
+    return false;
+  } finally {
+    partyCompanionRefreshInFlight = false;
+  }
+}
+
+function unsubscribePartyCompanions() {
+  if (partyCompanionChannel && supabase) supabase.removeChannel(partyCompanionChannel);
+  partyCompanionChannel = null;
+  clearInterval(partyCompanionPollTimer);
+  partyCompanionPollTimer = null;
+}
+
+function subscribeToPartyCompanions() {
+  unsubscribePartyCompanions();
+  if (!partyCompanionsAvailable) return;
+  partyCompanionChannel = supabase
+    .channel("party-companion-state")
+    .on("postgres_changes", {
+      event: "UPDATE",
+      schema: "public",
+      table: "party_companion_state",
+      filter: "id=eq.party",
+    }, () => void refreshPartyCompanions())
+    .subscribe();
+  partyCompanionPollTimer = window.setInterval(() => {
+    if (!document.hidden) void refreshPartyCompanions();
+  }, 5000);
+}
+
+async function loadPartyCompanions() {
+  loadPartyCompanionPreference();
+  const available = await refreshPartyCompanions();
+  if (available) subscribeToPartyCompanions();
+}
+
 function makeCompanionField(labelText, value, onInput, { type = "text", dmOnly = false, textarea = false, rerenderOnChange = false } = {}) {
   const label = document.createElement("label");
   label.className = "companion-field";
@@ -2896,6 +3327,7 @@ function deriveCurrentCharacterFeatures() {
   const identity = sheetState?.identity || {};
   return deriveCharacterFeatures({
     ...(sheetState?.choices || {}),
+    abilities: sheetState?.abilities || {},
     feat: sheetState?.choices?.feat || sheetState?.training?.feats,
     race: identity.race || identity.ancestry,
     subrace: identity.subrace,
@@ -3213,6 +3645,128 @@ function renderInspiration() {
   elements.inspirationHeld.value = String(held);
 }
 
+function classResourceRechargeLabel(resource) {
+  if (resource.unlimited) return "Unlimited";
+  if (resource.recharge === "short") return "Short or long rest";
+  if (resource.recharge === "manual") return "Manual recovery";
+  if (Number(resource.shortRestRestore) > 0) return `Long rest · +${resource.shortRestRestore} on short rest`;
+  return "Long rest";
+}
+
+function reconcileClassResource(resource) {
+  if (resource.unlimited) return { current: null, maximum: null };
+  const maximum = Math.max(1, Math.floor(Number(resource.max) || 1));
+  const previous = sheetState.classResources[resource.id];
+  if (!previous || previous.maximum == null) {
+    sheetState.classResources[resource.id] = { current: maximum, maximum };
+    return sheetState.classResources[resource.id];
+  }
+  const oldMaximum = Math.max(0, Math.floor(Number(previous.maximum) || 0));
+  let current = Math.max(0, Math.floor(Number(previous.current) || 0));
+  if (maximum > oldMaximum) current = current >= oldMaximum ? maximum : current + (maximum - oldMaximum);
+  current = Math.min(maximum, current);
+  sheetState.classResources[resource.id] = { current, maximum };
+  return sheetState.classResources[resource.id];
+}
+
+function renderClassResources(result = deriveCurrentCharacterFeatures()) {
+  const resources = result.resources || [];
+  elements.classResourcesCard.hidden = resources.length === 0;
+  elements.classResourcesList.replaceChildren();
+  for (const resource of resources) {
+    const state = reconcileClassResource(resource);
+    const card = document.createElement("article");
+    card.className = "class-resource";
+
+    const header = document.createElement("header");
+    const identity = document.createElement("div");
+    const name = document.createElement("h3");
+    name.textContent = resource.name;
+    const source = document.createElement("small");
+    source.textContent = resource.source;
+    identity.append(name, source);
+    const count = document.createElement("strong");
+    count.className = "class-resource-count";
+    count.textContent = resource.unlimited ? "∞" : `${state.current} / ${state.maximum}`;
+    header.append(identity, count);
+
+    const description = document.createElement("p");
+    description.textContent = resource.description;
+    const meta = document.createElement("div");
+    meta.className = "class-resource-meta";
+    const unit = resource.unit ? `${resource.unit}` : "uses";
+    meta.textContent = `${unit} · ${classResourceRechargeLabel(resource)}`;
+    card.append(header, description, meta);
+
+    if (!resource.unlimited) {
+      const controls = document.createElement("div");
+      controls.className = "class-resource-controls";
+      const amountLabel = document.createElement("label");
+      amountLabel.textContent = "Amount";
+      const amount = document.createElement("input");
+      amount.type = "number";
+      amount.min = "1";
+      amount.max = String(state.maximum);
+      amount.value = "1";
+      amount.inputMode = "numeric";
+      amountLabel.append(amount);
+      const spend = document.createElement("button");
+      spend.type = "button";
+      spend.className = "button button--danger";
+      spend.textContent = "Spend";
+      spend.disabled = state.current < 1;
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "button button--secondary";
+      restore.textContent = "Restore";
+      restore.disabled = state.current >= state.maximum;
+
+      spend.addEventListener("click", () => {
+        const change = Math.max(1, Math.floor(Number(amount.value) || 1));
+        if (state.current < change) {
+          notify(`${resource.name} has only ${state.current} remaining.`);
+          return;
+        }
+        state.current -= change;
+        sheetState.classResources[resource.id] = state;
+        renderClassResources();
+        markDirty();
+        notify(`${resource.name}: spent ${change}. ${state.current} remaining.`);
+      });
+      restore.addEventListener("click", () => {
+        const change = Math.max(1, Math.floor(Number(amount.value) || 1));
+        state.current = Math.min(state.maximum, state.current + change);
+        sheetState.classResources[resource.id] = state;
+        renderClassResources();
+        markDirty();
+        notify(`${resource.name}: ${state.current} of ${state.maximum} available.`);
+      });
+      controls.append(amountLabel, spend, restore);
+      card.append(controls);
+    }
+    elements.classResourcesList.append(card);
+  }
+}
+
+function restoreClassResources(restType) {
+  const resources = deriveCurrentCharacterFeatures().resources || [];
+  const restored = [];
+  for (const resource of resources) {
+    if (resource.unlimited) continue;
+    const state = reconcileClassResource(resource);
+    const before = state.current;
+    if (restType === "long" && resource.recharge !== "manual") state.current = state.maximum;
+    if (restType === "short") {
+      if (resource.recharge === "short") state.current = state.maximum;
+      else if (Number(resource.shortRestRestore) > 0) state.current = Math.min(state.maximum, state.current + Number(resource.shortRestRestore));
+    }
+    if (state.current > before) restored.push(resource.name);
+    sheetState.classResources[resource.id] = state;
+  }
+  renderClassResources();
+  return restored;
+}
+
 function renderTraining() {
   if (!elements.backgroundOptions.childElementCount) {
     for (const background of BACKGROUND_OPTIONS) {
@@ -3221,6 +3775,17 @@ function renderTraining() {
       elements.backgroundOptions.append(option);
     }
   }
+
+  const background = String(sheetState.training.background || "").trim();
+  const anySelected = Boolean(background) || TRAINING_DEFINITIONS.some((definition) => sheetState.training[definition.key].length > 0);
+  elements.trainingEditToggle.hidden = !canEditCharacterBuild() || !anySelected;
+  elements.trainingEditToggle.textContent = trainingEditMode ? "Done editing" : "Edit choices";
+  elements.backgroundEditor.hidden = Boolean(background) && !trainingEditMode;
+  elements.backgroundSummary.hidden = !background || trainingEditMode;
+  elements.backgroundSummaryName.textContent = background;
+  elements.backgroundSummaryDescription.textContent = background ? backgroundDescription(background) : "";
+  elements.backgroundSummary.dataset.description = background ? backgroundDescription(background) : "";
+  elements.backgroundSummary.setAttribute("aria-label", background ? `Background: ${background}. ${backgroundDescription(background)}` : "Background");
 
   elements.trainingEditors.replaceChildren();
   for (const definition of TRAINING_DEFINITIONS) {
@@ -3231,6 +3796,7 @@ function renderTraining() {
     heading.textContent = definition.label;
     const editor = document.createElement("div");
     editor.className = "training-add";
+    editor.hidden = selected.length > 0 && !trainingEditMode;
     const select = document.createElement("select");
     select.dataset.dmOnly = "";
     select.setAttribute("aria-label", `Choose ${definition.label.toLowerCase()}`);
@@ -3277,8 +3843,13 @@ function renderTraining() {
     for (const value of selected) {
       const chip = document.createElement("span");
       chip.className = "training-chip";
+      const description = trainingDescription(definition.key, value);
+      chip.dataset.description = description;
+      chip.title = description;
+      chip.tabIndex = 0;
+      chip.setAttribute("aria-label", `${value}. ${description}`);
       chip.append(document.createTextNode(value));
-      if (canEditCharacterBuild()) {
+      if (canEditCharacterBuild() && trainingEditMode) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.dataset.dmOnly = "";
@@ -3294,6 +3865,12 @@ function renderTraining() {
         chip.append(remove);
       }
       chips.append(chip);
+    }
+    if (!selected.length && editor.hidden) {
+      const emptyState = document.createElement("small");
+      emptyState.className = "training-empty";
+      emptyState.textContent = "Nothing selected.";
+      chips.append(emptyState);
     }
     group.append(heading, editor, chips);
     elements.trainingEditors.append(group);
@@ -3569,6 +4146,81 @@ function damageRollFormula(parsed, { critical = false } = {}) {
   const diceCount = parsed.count * (critical ? 2 : 1);
   const modifier = parsed.modifier ? ` ${parsed.modifier > 0 ? "+" : "−"} ${Math.abs(parsed.modifier)}` : "";
   return `${diceCount}d${parsed.sides}${modifier}`;
+}
+
+function parseDiceCombo(expression) {
+  const compact = String(expression || "").replace(/[−–—]/g, "-").replace(/\s+/g, "");
+  if (!compact || !/^[+\-]?\d*(?:d\d+)?(?:[+\-]\d*(?:d\d+)?)*$/i.test(compact)) return null;
+  const rawTerms = compact.match(/[+\-]?[^+\-]+/g) || [];
+  if (!rawTerms.length || rawTerms.length > 20) return null;
+  let totalDice = 0;
+  const terms = [];
+  for (const raw of rawTerms) {
+    const sign = raw.startsWith("-") ? -1 : 1;
+    const body = raw.replace(/^[+\-]/, "");
+    const dice = body.match(/^(\d*)d(\d+)$/i);
+    if (dice) {
+      const count = Number(dice[1]) || 1;
+      const sides = Number(dice[2]);
+      if (count < 1 || count > 100 || sides < 2 || sides > 1000) return null;
+      totalDice += count;
+      if (totalDice > 100) return null;
+      terms.push({ type: "dice", sign, count, sides });
+      continue;
+    }
+    if (!/^\d+$/.test(body)) return null;
+    const value = Number(body);
+    if (!Number.isSafeInteger(value) || value > 100000) return null;
+    terms.push({ type: "number", sign, value });
+  }
+  if (!terms.some((term) => term.type === "dice")) return null;
+  const normalized = terms.map((term, index) => {
+    const prefix = index === 0 ? (term.sign < 0 ? "−" : "") : (term.sign < 0 ? " − " : " + ");
+    return `${prefix}${term.type === "dice" ? `${term.count}d${term.sides}` : term.value}`;
+  }).join("");
+  return { terms, normalized };
+}
+
+function rollDiceCombo(parsed) {
+  let total = 0;
+  const groups = parsed.terms.map((term) => {
+    if (term.type === "number") {
+      total += term.sign * term.value;
+      return { ...term };
+    }
+    const rolls = Array.from({ length: term.count }, () => 1 + Math.floor(Math.random() * term.sides));
+    total += term.sign * rolls.reduce((sum, roll) => sum + roll, 0);
+    return { ...term, rolls };
+  });
+  return { groups, total };
+}
+
+function formatDiceComboResult(result) {
+  return result.groups.map((term, index) => {
+    const prefix = index === 0 ? (term.sign < 0 ? "−" : "") : (term.sign < 0 ? " − " : " + ");
+    if (term.type === "number") return `${prefix}${term.value}`;
+    return `${prefix}${term.count}d${term.sides} [${term.rolls.join(", ")}]`;
+  }).join("");
+}
+
+function rollQuickDice() {
+  const parsed = parseDiceCombo(elements.quickDiceExpression.value);
+  if (!parsed) {
+    elements.quickDiceNote.textContent = "Use dice and whole-number modifiers such as 2d4 + 2, 3d6 + 1d8, or 1d100 (up to 100 dice).";
+    elements.quickDiceNote.dataset.error = "true";
+    elements.quickDiceExpression.focus();
+    return;
+  }
+  elements.quickDiceNote.textContent = "Combine dice and modifiers, for example 2d4 + 2, 3d6 + 1d8, or 1d100.";
+  elements.quickDiceNote.dataset.error = "false";
+  elements.quickDiceExpression.value = parsed.normalized.replace(/−/g, "-");
+  const label = elements.quickDiceLabel.value.trim() || "Quick Dice";
+  if (physicalDice) {
+    notifyRoll(`${label}: roll ${parsed.normalized}.`);
+    return;
+  }
+  const result = rollDiceCombo(parsed);
+  notifyRoll(`${label}: ${formatDiceComboResult(result)} = ${result.total}.`);
 }
 
 function rollAttackDamage(attack, { critical = false } = {}) {
@@ -5168,6 +5820,7 @@ async function loadRecord(record, announce = false) {
     }
   }
   activeRecord = record;
+  trainingEditMode = false;
   sheetState = normalizeSheet(record.data, record.player_name || "");
   dirty = false;
   elements.emptySheet.hidden = true;
@@ -5183,6 +5836,7 @@ async function loadRecord(record, announce = false) {
 
 function clearSheet() {
   activeRecord = null;
+  trainingEditMode = false;
   sheetState = null;
   sheetSnapshots = [];
   snapshotLoadError = "";
@@ -5234,6 +5888,7 @@ async function saveSheet() {
   }
   renderRosterSelection();
   void refreshPartyBag();
+  void refreshPartyCompanions();
 }
 
 function unsubscribeRealtime() {
@@ -5263,6 +5918,7 @@ function subscribeToSheet(id) {
       sheetState = normalizeSheet(updated.data, updated.player_name || "");
       hydrateSheet();
       void refreshPartyBag();
+      void refreshPartyCompanions();
       setSaveState("Live update received");
       notify("The sheet was updated live.");
     })
@@ -5374,6 +6030,7 @@ async function fetchPortalData() {
   await loadCampaignSpellbook({ quiet: true });
   subscribeToCampaignSpellbook();
   await loadPartyBag();
+  await loadPartyCompanions();
   loadDicePreference();
   loadHelperPreference();
   loadRollHistory();
@@ -5441,12 +6098,17 @@ async function handleSession(session, event = "") {
     unsubscribeRealtime();
     unsubscribeRollFeed();
     unsubscribePartyBag();
+    unsubscribePartyCompanions();
     unsubscribeCampaignSpellbook();
     sharedRollsEnabled = false;
     latestSharedRollTimestamp = "";
     partyBagRecord = null;
     partyBagContents = [];
     partyBagAvailable = false;
+    partyCompanions = [];
+    partyCompanionsAvailable = false;
+    partyCompanionsHidden = false;
+    renderPartyCompanions();
     campaignSpells = [];
     campaignSpellbookAvailable = false;
     elements.signOut.hidden = true;
@@ -5532,6 +6194,33 @@ elements.diceModeToggle.addEventListener("click", () => {
   notify(physicalDice
     ? "Physical dice mode on — roll buttons now show dice instructions."
     : "Digital dice mode on — roll buttons now generate results.");
+});
+elements.quickDiceToggle.addEventListener("click", () => {
+  elements.quickDicePanel.hidden = !elements.quickDicePanel.hidden;
+  elements.quickDiceToggle.setAttribute("aria-expanded", String(!elements.quickDicePanel.hidden));
+  if (!elements.quickDicePanel.hidden) elements.quickDiceExpression.focus();
+});
+elements.quickDiceClose.addEventListener("click", () => {
+  elements.quickDicePanel.hidden = true;
+  elements.quickDiceToggle.setAttribute("aria-expanded", "false");
+});
+elements.quickDiceRoll.addEventListener("click", rollQuickDice);
+elements.quickDiceExpression.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  rollQuickDice();
+});
+for (const button of elements.quickDicePanel.querySelectorAll("[data-dice-preset]")) {
+  button.addEventListener("click", () => {
+    elements.quickDiceExpression.value = button.dataset.dicePreset;
+    elements.quickDiceLabel.value = button.dataset.diceLabel || `Quick ${button.textContent.trim()}`;
+    rollQuickDice();
+  });
+}
+elements.partyCompanionsToggle.addEventListener("click", () => {
+  partyCompanionsHidden = !partyCompanionsHidden;
+  savePartyCompanionPreference();
+  renderPartyCompanions();
 });
 elements.rollHistoryToggle.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = !elements.rollHistoryPanel.hidden;
@@ -5709,6 +6398,23 @@ elements.customSpellCancel.addEventListener("click", () => {
   elements.customSpellToggle.textContent = "Create a custom spell";
 });
 elements.customSpellAdd.addEventListener("click", addCustomSpell);
+elements.shortRestButton.addEventListener("click", () => {
+  const restoredResources = restoreClassResources("short");
+  const slotProgression = calculateSpellSlotProgression(sheetState?.identity?.className, sheetState?.identity?.subclass, sheetState?.identity?.level);
+  const restoredPactSlots = slotProgression?.mode === "pact" && sheetState.spellSlots.some((slot) => (Number(slot.used) || 0) > 0);
+  if (restoredPactSlots) {
+    for (const slot of sheetState.spellSlots) slot.used = 0;
+    renderSpellbook();
+  }
+  if (restoredResources.length || restoredPactSlots) {
+    markDirty();
+    const restored = [...restoredResources];
+    if (restoredPactSlots) restored.push("Pact Magic slots");
+    notify(`Short rest complete — restored ${restored.join(", ")}.`);
+  } else {
+    notify("No tracked short-rest resources needed restoring.");
+  }
+});
 elements.longRestButton.addEventListener("click", () => {
   const expended = sheetState.spellSlots.some((slot) => (Number(slot.used) || 0) > 0);
   const expendedWeaponCharges = sheetState.attacks.some((attack) => (
@@ -5729,13 +6435,15 @@ elements.longRestButton.addEventListener("click", () => {
   for (const item of sheetState.inventory) {
     if (item.effectEnabled && item.effectSpend === "charge" && item.recharge === "longRest") item.currentCharges = item.maxCharges;
   }
+  const restoredClassResources = restoreClassResources("long");
   hydrateSheet();
-  if (expended || expendedWeaponCharges || expendedItemCharges) {
+  if (expended || expendedWeaponCharges || expendedItemCharges || restoredClassResources.length) {
     markDirty();
     const restored = [];
     if (expended) restored.push("spell slots");
     if (expendedWeaponCharges) restored.push("weapon charges");
     if (expendedItemCharges) restored.push("item charges");
+    if (restoredClassResources.length) restored.push(...restoredClassResources);
     notify(`Long rest complete — ${restored.join(", ")} restored.`);
   } else {
     notify("All long-rest resources are already available.");
@@ -5771,6 +6479,21 @@ elements.rollInspiration.addEventListener("click", () => {
   renderInspiration();
   markDirty();
   notifyRoll(`Inspiration d${die}: ${result}. ${result} is now held on the sheet until spent.`);
+});
+
+elements.trainingEditToggle.addEventListener("click", () => {
+  if (!canEditCharacterBuild()) return;
+  trainingEditMode = !trainingEditMode;
+  renderTraining();
+  applyRolePermissions();
+  if (trainingEditMode) elements.characterBackground.focus();
+});
+
+elements.characterBackground.addEventListener("focus", () => {
+  if (!canEditCharacterBuild() || trainingEditMode) return;
+  trainingEditMode = true;
+  renderTraining();
+  applyRolePermissions();
 });
 
 elements.autoHitPoints.addEventListener("change", () => {
@@ -5898,12 +6621,17 @@ document.addEventListener("visibilitychange", () => {
     else subscribeToRollFeed();
   }
   if (partyBagAvailable) void refreshPartyBag();
+  if (partyCompanionsAvailable) void refreshPartyCompanions();
   if (campaignSpellbookAvailable) void loadCampaignSpellbook({ quiet: true });
 });
 
 window.addEventListener("online", () => {
   if (sharedRollsEnabled) subscribeToRollFeed();
   if (partyBagAvailable) void refreshPartyBag();
+  if (partyCompanionsAvailable) {
+    void refreshPartyCompanions();
+    subscribeToPartyCompanions();
+  }
   if (campaignSpellbookAvailable) {
     void loadCampaignSpellbook({ quiet: true });
     subscribeToCampaignSpellbook();

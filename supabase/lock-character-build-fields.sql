@@ -203,7 +203,7 @@ begin
   new.data := jsonb_set(new.data, '{bioEntries}', protected_bio, true);
 
   -- Inventory remains player-editable, including quantities, locations, notes,
-  -- weights, and live charges. Random-effect definitions created by the DM are
+  -- weights, and live charges. Fixed and random effect definitions created by the DM are
   -- protected, and enchanted items cannot be deleted by a player.
   old_inventory := case when jsonb_typeof(old.data -> 'inventory') = 'array'
     then old.data -> 'inventory' else '[]'::jsonb end;
@@ -225,9 +225,12 @@ begin
       if old_item is null then
         -- A player may add an ordinary item, but cannot create magical rules.
         protected_item := new_item
-          - array['effectEnabled', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
+          - array['effectEnabled', 'effectMode', 'fixedEffectName', 'fixedEffectDescription', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
         protected_item := protected_item || jsonb_build_object(
           'effectEnabled', false,
+          'effectMode', 'random',
+          'fixedEffectName', 'Use item',
+          'fixedEffectDescription', '',
           'effectDie', 4,
           'effectRows', '[]'::jsonb,
           'effectSpend', 'none',
@@ -238,6 +241,9 @@ begin
       elsif coalesce(old_item ->> 'effectEnabled', 'false') = 'true' then
         protected_item := new_item;
         protected_item := jsonb_set(protected_item, '{effectEnabled}', 'true'::jsonb, true);
+        protected_item := jsonb_set(protected_item, '{effectMode}', coalesce(old_item -> 'effectMode', '"random"'::jsonb), true);
+        protected_item := jsonb_set(protected_item, '{fixedEffectName}', coalesce(old_item -> 'fixedEffectName', '"Use item"'::jsonb), true);
+        protected_item := jsonb_set(protected_item, '{fixedEffectDescription}', coalesce(old_item -> 'fixedEffectDescription', '""'::jsonb), true);
         protected_item := jsonb_set(protected_item, '{effectDie}', coalesce(old_item -> 'effectDie', '4'::jsonb), true);
         protected_item := jsonb_set(protected_item, '{effectRows}', coalesce(old_item -> 'effectRows', '[]'::jsonb), true);
         protected_item := jsonb_set(protected_item, '{effectSpend}', coalesce(old_item -> 'effectSpend', '"none"'::jsonb), true);
@@ -265,9 +271,12 @@ begin
       else
         -- Existing ordinary items stay ordinary when edited by a player.
         protected_item := new_item
-          - array['effectEnabled', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
+          - array['effectEnabled', 'effectMode', 'fixedEffectName', 'fixedEffectDescription', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
         protected_item := protected_item || jsonb_build_object(
           'effectEnabled', false,
+          'effectMode', 'random',
+          'fixedEffectName', 'Use item',
+          'fixedEffectDescription', '',
           'effectDie', 4,
           'effectRows', '[]'::jsonb,
           'effectSpend', 'none',

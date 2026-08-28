@@ -72,6 +72,7 @@ eleventyExcludeFromCollections: true
     <div class="save-cluster">
       <button id="helper-mode-toggle" class="button helper-mode-toggle" type="button" aria-pressed="false"><span>Guide</span><strong>Off</strong></button>
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
+      <button id="quick-dice-toggle" class="button quick-dice-toggle" type="button" aria-expanded="false"><span>Quick Dice</span><strong>Roll</strong></button>
       <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
       <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
       <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
@@ -79,6 +80,26 @@ eleventyExcludeFromCollections: true
       <button id="save-button" class="button button--secondary" type="button">Save now</button>
     </div>
   </div>
+
+  <section id="quick-dice-panel" class="quick-dice-panel glass-card" hidden aria-label="Quick dice roller">
+    <div class="quick-dice-heading">
+      <div><p class="eyebrow">Any roll</p><h2>Quick Dice</h2></div>
+      <button id="quick-dice-close" class="text-button" type="button">Close</button>
+    </div>
+    <div class="quick-dice-presets" aria-label="Common dice presets">
+      {% for die in [4,6,8,10,12,20,100] %}<button type="button" data-dice-preset="1d{{ die }}">d{{ die }}</button>{% endfor %}
+      <button type="button" data-dice-preset="2d4 + 2" data-dice-label="Potion of Healing">Healing potion</button>
+      <button type="button" data-dice-preset="4d4 + 4" data-dice-label="Potion of Greater Healing">Greater potion</button>
+      <button type="button" data-dice-preset="8d4 + 8" data-dice-label="Potion of Superior Healing">Superior potion</button>
+      <button type="button" data-dice-preset="10d4 + 20" data-dice-label="Potion of Supreme Healing">Supreme potion</button>
+    </div>
+    <div class="quick-dice-builder">
+      <label>Roll name <input id="quick-dice-label" autocomplete="off" placeholder="Healing, damage, random table…"></label>
+      <label>Dice expression <input id="quick-dice-expression" autocomplete="off" value="1d20" placeholder="2d4 + 1d6 + 3"></label>
+      <button id="quick-dice-roll" class="button button--primary" type="button">Roll dice</button>
+    </div>
+    <small id="quick-dice-note">Combine dice and modifiers, for example 2d4 + 2, 3d6 + 1d8, or 1d100.</small>
+  </section>
 
   <section id="helper-mode-panel" class="helper-mode-panel glass-card" hidden aria-label="New player guide">
     <div class="helper-mode-copy">
@@ -158,7 +179,7 @@ eleventyExcludeFromCollections: true
             <div id="inspiration-tile" class="stat-tile inspiration-tile">
               <button id="inspiration-toggle" class="inspiration-toggle" type="button" aria-pressed="false"><span>Inspiration</span><strong aria-hidden="true">✦</strong><small>Available</small></button>
               <div class="inspiration-die-controls">
-                <label><span class="sr-only">Inspiration die</span><select id="inspiration-die" data-field="settings.inspirationDie" data-dm-only aria-label="Inspiration die"><option value="0">Advantage</option>{% for die in [4,6,8,10,12,20] %}<option value="{{ die }}">d{{ die }}</option>{% endfor %}</select></label>
+                <label><span class="sr-only">Inspiration die</span><select id="inspiration-die" data-field="settings.inspirationDie" data-dm-only aria-label="Inspiration die"><option value="0">Advantage</option>{% for die in [4,6,8,10,12,20,100] %}<option value="{{ die }}">d{{ die }}</option>{% endfor %}</select></label>
                 <button id="roll-inspiration" type="button">Roll</button>
                 <label id="inspiration-held-control" class="inspiration-held-control"><span>Held</span><input id="inspiration-held" data-field="inspirationHeld" type="number" min="0" step="1" inputmode="numeric" aria-label="Held inspiration result"></label>
               </div>
@@ -186,6 +207,14 @@ eleventyExcludeFromCollections: true
           </div>
         </section>
 
+        <section id="class-resources-card" class="glass-card section-card class-resources-card" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">Limited abilities</p><h2>Class Resources</h2></div>
+            <small>Maximums follow class, subclass, level, and abilities</small>
+          </div>
+          <div id="class-resources-list" class="class-resources-list"></div>
+        </section>
+
         <section class="glass-card section-card">
           <div class="section-heading"><div><p class="eyebrow">Core traits</p><h2>Abilities</h2></div></div>
           <div class="abilities-grid">
@@ -211,9 +240,17 @@ eleventyExcludeFromCollections: true
         <section class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">Character creation</p><h2>Background &amp; Training</h2></div>
-            <span class="dm-lock-badge">DM controlled</span>
+            <div class="training-heading-actions">
+              <span class="dm-lock-badge">DM controlled</span>
+              <button id="training-edit-toggle" class="button button--secondary" type="button" hidden>Edit choices</button>
+            </div>
           </div>
-          <label class="builder-background">Background
+          <div id="background-summary" class="training-summary-card" hidden tabindex="0">
+            <span>Background</span>
+            <strong id="background-summary-name"></strong>
+            <small id="background-summary-description"></small>
+          </div>
+          <label id="background-editor" class="builder-background">Background
             <input id="character-background" data-field="training.background" data-dm-only list="background-options" placeholder="Choose or enter a background" autocomplete="off">
           </label>
           <datalist id="background-options"></datalist>
@@ -260,12 +297,27 @@ eleventyExcludeFromCollections: true
           <p class="companion-help">The DM defines each companion. Players can manage its live HP, temporary HP, conditions, availability, and field notes.</p>
         </section>
 
+        <section id="party-companions-panel" class="glass-card section-card party-companions-panel" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">Travelling allies</p><h2>Party Companions</h2></div>
+            <div class="party-companion-heading-actions">
+              <span id="party-companions-count" class="count-chip">0 shared</span>
+              <button id="party-companions-toggle" class="button button--secondary" type="button">Hide</button>
+            </div>
+          </div>
+          <div id="party-companions-content">
+            <p class="party-companions-note">Companions marked <strong>With the party</strong> appear here for every signed-in player.</p>
+            <div id="party-companions-list" class="party-companions-list"></div>
+          </div>
+        </section>
+
         <section id="spellbook-card" class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
             <div class="spellbook-heading-actions">
               <span id="spells-known-count" class="count-chip">0 known</span>
               <button id="spell-browser-open" class="button button--secondary" type="button">Browse all spells</button>
+              <button id="short-rest-button" class="button button--secondary" type="button">Short rest</button>
               <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
             </div>
           </div>

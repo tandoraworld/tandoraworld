@@ -2179,8 +2179,152 @@ const manualFeatures = arr(p.custom_features ?? p.extra_features)
 
 if (manualFeatures.length) collectFeatureSection("Additional Character Features", manualFeatures, totalLevel);
 
+/* =========================================================
+   LIVE CLASS / SUBCLASS RESOURCES
+
+   These definitions describe maximums and recharge rules. The portal stores
+   only the live amount remaining, so changing class, subclass, level, or an
+   ability score updates the maximum without duplicating the feature catalog.
+   ========================================================= */
+
+const resources = [];
+const abilityModifier = ability => Math.floor(((Number(p?.abilities?.[ability] ?? p?.[ability]) || 10) - 10) / 2);
+const abilityUses = (ability, offset = 0) => Math.max(1, abilityModifier(ability) + offset);
+
+function addResource(spec) {
+  const maximum = spec.unlimited ? null : Math.max(0, Math.floor(Number(spec.max) || 0));
+  if (!spec.id || (!spec.unlimited && maximum < 1)) return;
+  const prepared = { unit: "uses", recharge: "long", shortRestRestore: 0, ...spec, max: maximum };
+  const existing = resources.find(item => item.id === prepared.id);
+  if (!existing) {
+    resources.push(prepared);
+    return;
+  }
+  if (prepared.unlimited || (!existing.unlimited && prepared.max > existing.max)) Object.assign(existing, prepared);
+}
+
+for (const [classKey, selectedClass] of resolvedClasses) {
+  const level = selectedClass.level;
+  const className = selectedClass.value.name;
+  const subclass = selectedSubclasses.get(classKey);
+  const subclassKey = subclass?.key ?? "";
+  const subclassName = subclass?.value.name ?? "";
+  const classSource = `${className}${subclassName ? ` · ${subclassName}` : ""}`;
+
+  if (classKey === "artificer") {
+    if (level >= 7) addResource({ id: "artificer.flash-of-genius", name: "Flash of Genius", max: abilityUses("intelligence"), source: className, description: "Spend one use to add your Intelligence modifier to a nearby ability check or saving throw. Recharges on a long rest." });
+    if (subclassKey === "alchemist" && level >= 3) addResource({ id: "artificer.alchemist.experimental-elixir", name: "Free Experimental Elixirs", max: level >= 15 ? 3 : level >= 6 ? 2 : 1, source: classSource, description: "Tracks elixirs created without spending spell slots at the end of a long rest." });
+    if (subclassKey === "artillerist" && level >= 3) addResource({ id: "artificer.artillerist.eldritch-cannon", name: "Free Eldritch Cannon", max: 1, source: classSource, description: "The first cannon after a long rest is free; later cannons require spell slots." });
+    if (subclassKey === "armorer" && level >= 3) addResource({ id: "artificer.armorer.defensive-field", name: "Defensive Field", max: proficiencyBonus, source: classSource, description: "Guardian armor can grant temporary hit points this many times per long rest." });
+    if (subclassKey === "battlesmith" && level >= 9) addResource({ id: "artificer.battle-smith.arcane-jolt", name: "Arcane Jolt", max: abilityUses("intelligence"), source: classSource, description: "Spend after your or the steel defender's hit to deal extra force damage or restore hit points." });
+  }
+
+  if (classKey === "barbarian") {
+    const rageMaximum = level >= 20 ? null : level >= 17 ? 6 : level >= 12 ? 5 : level >= 6 ? 4 : level >= 3 ? 3 : 2;
+    addResource({ id: "barbarian.rage", name: "Rages", max: rageMaximum, unlimited: level >= 20, source: className, description: level >= 20 ? "Rage uses are unlimited." : "Spend one use when entering Rage. Recharges on a long rest." });
+    if (subclassKey === "wildmagicbarbarian" && level >= 6) addResource({ id: "barbarian.wild-magic.bolstering-magic", name: "Bolstering Magic", max: proficiencyBonus, source: classSource, description: "Grant a d3 bonus or restore a spell slot. Recharges on a long rest." });
+  }
+
+  if (classKey === "bard") {
+    const die = level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6;
+    addResource({ id: "bard.bardic-inspiration", name: "Bardic Inspiration", max: abilityUses("charisma"), die, unit: `d${die} dice`, recharge: level >= 5 ? "short" : "long", source: className, description: `Grant or spend your d${die} Bardic Inspiration dice. ${level >= 5 ? "Font of Inspiration restores them on a short or long rest." : "They recharge on a long rest."}` });
+  }
+
+  if (classKey === "cleric") {
+    if (level >= 2) addResource({ id: "channel-divinity", name: "Channel Divinity", max: level >= 18 ? 3 : level >= 6 ? 2 : 1, recharge: "short", source: classSource, description: "Shared by Turn Undead, Harness Divine Power, and the selected domain's Channel Divinity options." });
+    if (subclassKey === "war" && level >= 1) addResource({ id: "cleric.war.war-priest", name: "War Priest", max: abilityUses("wisdom"), source: classSource, description: "Make a weapon attack as a bonus action after taking the Attack action." });
+    if (subclassKey === "light" && level >= 1) addResource({ id: "cleric.light.warding-flare", name: "Warding Flare", max: abilityUses("wisdom"), source: classSource, description: "Use a reaction to impose disadvantage on an attack; Improved Flare can protect an ally." });
+    if (subclassKey === "tempest" && level >= 1) addResource({ id: "cleric.tempest.wrath-of-the-storm", name: "Wrath of the Storm", max: abilityUses("wisdom"), source: classSource, description: "Use a reaction after a nearby hit to deal lightning or thunder damage." });
+    if (subclassKey === "peace" && level >= 1) addResource({ id: "cleric.peace.emboldening-bond", name: "Emboldening Bond", max: proficiencyBonus, source: classSource, description: "Create an Emboldening Bond this many times per long rest." });
+  }
+
+  if (classKey === "druid") {
+    if (level >= 2) addResource({ id: "druid.wild-shape", name: "Wild Shape", max: level >= 20 ? null : 2, unlimited: level >= 20, recharge: "short", source: classSource, description: level >= 20 ? "Wild Shape uses are unlimited." : "Spent by Wild Shape and subclass features such as Starry Form, Symbiotic Entity, or a Wildfire Spirit." });
+    if (subclassKey === "dreams" && level >= 2) addResource({ id: "druid.dreams.balm", name: "Balm of the Summer Court", max: level, unit: "d6 dice", source: classSource, description: "Spend dice to heal a nearby creature and grant temporary hit points." });
+    if (subclassKey === "shepherd" && level >= 2) addResource({ id: "druid.shepherd.spirit-totem", name: "Spirit Totem", max: 1, recharge: "short", source: classSource, description: "Summon the Bear, Hawk, or Unicorn spirit; recharges on a short or long rest." });
+    if (subclassKey === "stars" && level >= 6) addResource({ id: "druid.stars.cosmic-omen", name: "Cosmic Omen", max: proficiencyBonus, source: classSource, description: "Use the day's Weal or Woe reaction this many times per long rest." });
+  }
+
+  if (classKey === "fighter") {
+    addResource({ id: "fighter.second-wind", name: "Second Wind", max: 1, recharge: "short", source: className, description: `Bonus action: regain 1d10 + ${level} hit points.` });
+    if (level >= 2) addResource({ id: "fighter.action-surge", name: "Action Surge", max: level >= 17 ? 2 : 1, recharge: "short", source: className, description: "Take one additional action; at level 17 the two uses still cannot be spent on the same turn." });
+    if (level >= 9) addResource({ id: "fighter.indomitable", name: "Indomitable", max: level >= 17 ? 3 : level >= 13 ? 2 : 1, source: className, description: "Reroll a failed saving throw and use the new roll." });
+    if (subclassKey === "battlemaster" && level >= 3) {
+      const die = level >= 18 ? 12 : level >= 10 ? 10 : 8;
+      addResource({ id: "fighter.battle-master.superiority-dice", name: "Superiority Dice", max: level >= 15 ? 6 : level >= 7 ? 5 : 4, die, unit: `d${die} dice`, recharge: "short", source: classSource, description: `Spend d${die} superiority dice to fuel Battle Master maneuvers.` });
+    }
+    if (subclassKey === "arcanearcher" && level >= 3) addResource({ id: "fighter.arcane-archer.arcane-shot", name: "Arcane Shot", max: 2, recharge: "short", source: classSource, description: "Spend after firing a qualifying magic arrow to apply a chosen Arcane Shot option." });
+    if (subclassKey === "samurai" && level >= 3) addResource({ id: "fighter.samurai.fighting-spirit", name: "Fighting Spirit", max: 3, source: classSource, description: "Bonus action: gain advantage on weapon attacks and temporary hit points for the turn." });
+    if (subclassKey === "cavalier" && level >= 7) addResource({ id: "fighter.cavalier.warding-maneuver", name: "Warding Maneuver", max: abilityUses("constitution"), source: classSource, description: "Reaction: add 1d8 to AC for yourself or a nearby creature and reduce damage on a hit." });
+    if (subclassKey === "echoknight" && level >= 3) addResource({ id: "fighter.echo-knight.unleash-incarnation", name: "Unleash Incarnation", max: abilityUses("constitution"), source: classSource, description: "Make an additional melee attack from the echo's position during your Attack action." });
+    if (subclassKey === "psiwarrior" && level >= 3) addResource({ id: "fighter.psi-warrior.psionic-energy", name: "Psionic Energy Dice", max: proficiencyBonus * 2, die: level >= 17 ? 12 : level >= 11 ? 10 : level >= 5 ? 8 : 6, unit: "dice", shortRestRestore: 1, source: classSource, description: "Fuel Psionic Power options. A bonus action can restore one die once per short or long rest." });
+    if (subclassKey === "runeknight" && level >= 3) addResource({ id: "fighter.rune-knight.giants-might", name: "Giant's Might", max: proficiencyBonus, source: classSource, description: "Become Large, gain Strength benefits, and deal extra damage. Recharges on a long rest." });
+  }
+
+  if (classKey === "monk" && level >= 2) {
+    addResource({ id: "monk.ki", name: "Ki Points", max: level, unit: "points", recharge: "short", source: classSource, description: "Spend on core Ki features and eligible Monastic Tradition features; meditate during a short or long rest to restore all points." });
+    if (subclassKey === "ascendantdragon" && level >= 3) addResource({ id: "monk.ascendant-dragon.breath", name: "Free Breath of the Dragon", max: proficiencyBonus, source: classSource, description: "Free breath uses per long rest; further uses cost ki." });
+    if (subclassKey === "ascendantdragon" && level >= 6) addResource({ id: "monk.ascendant-dragon.wings", name: "Wings Unfurled", max: proficiencyBonus, source: classSource, description: "Manifest spectral wings during Step of the Wind this many times per long rest." });
+  }
+
+  if (classKey === "paladin") {
+    addResource({ id: "paladin.divine-sense", name: "Divine Sense", max: abilityUses("charisma", 1), source: className, description: "Detect nearby celestials, fiends, undead, and consecrated or desecrated places." });
+    addResource({ id: "paladin.lay-on-hands", name: "Lay on Hands", max: level * 5, unit: "HP", source: className, description: "Spend points to restore hit points or expend five points to cure one poison or disease." });
+    if (level >= 3) addResource({ id: "channel-divinity", name: "Channel Divinity", max: 1, recharge: "short", source: classSource, description: "Shared by the selected oath's Channel Divinity options and Harness Divine Power." });
+    if (level >= 14) addResource({ id: "paladin.cleansing-touch", name: "Cleansing Touch", max: abilityUses("charisma"), source: className, description: "Use an action to end one spell on yourself or a willing creature." });
+  }
+
+  if (classKey === "ranger") {
+    if (subclassKey === "horizonwalker" && level >= 7) addResource({ id: "ranger.horizon-walker.ethereal-step", name: "Ethereal Step", max: 1, recharge: "short", source: classSource, description: "Cast Etherealness on yourself until the end of the current turn." });
+    if (subclassKey === "monsterslayer" && level >= 11) addResource({ id: "ranger.monster-slayer.magic-users-nemesis", name: "Magic-User's Nemesis", max: 1, recharge: "short", source: classSource, description: "Reaction: attempt to foil a nearby spell or teleportation." });
+    if (subclassKey === "drakewarden" && level >= 3) addResource({ id: "ranger.drakewarden.drake-companion", name: "Free Drake Summon", max: 1, source: classSource, description: "Summon the drake once per long rest without spending a spell slot." });
+  }
+
+  if (classKey === "rogue") {
+    if (level >= 20) addResource({ id: "rogue.stroke-of-luck", name: "Stroke of Luck", max: 1, recharge: "short", source: className, description: "Turn a missed attack into a hit or a failed ability check into a natural 20." });
+    if (subclassKey === "phantom" && level >= 3) addResource({ id: "rogue.phantom.wails", name: "Wails from the Grave", max: proficiencyBonus, source: classSource, description: "After Sneak Attack, deal necrotic damage to a second creature. Soul trinkets can provide additional uses." });
+    if (subclassKey === "soulknife" && level >= 3) addResource({ id: "rogue.soulknife.psionic-energy", name: "Psionic Energy Dice", max: proficiencyBonus * 2, die: level >= 17 ? 12 : level >= 11 ? 10 : level >= 5 ? 8 : 6, unit: "dice", shortRestRestore: 1, source: classSource, description: "Fuel Psi-Bolstered Knack and Psychic Whispers. A bonus action can restore one die once per short or long rest." });
+  }
+
+  if (classKey === "sorcerer") {
+    if (level >= 2) addResource({ id: "sorcerer.sorcery-points", name: "Sorcery Points", max: level, unit: "points", shortRestRestore: level >= 20 ? 4 : 0, source: classSource, description: `Fuel Flexible Casting, Metamagic, and eligible Sorcerous Origin features.${level >= 20 ? " Sorcerous Restoration returns four points after a short rest." : ""}` });
+    if (subclassKey === "wildmagicsorcerer" && level >= 1) addResource({ id: "sorcerer.wild-magic.tides-of-chaos", name: "Tides of Chaos", max: 1, source: classSource, description: "Gain advantage once per long rest; the DM may restore it earlier by triggering a Wild Magic Surge." });
+    if (subclassKey === "divinesoul" && level >= 1) addResource({ id: "sorcerer.divine-soul.favored-by-the-gods", name: "Favored by the Gods", max: 1, recharge: "short", source: classSource, description: "Add 2d4 to a failed saving throw or missed attack roll." });
+    if (subclassKey === "shadowmagic" && level >= 1) addResource({ id: "sorcerer.shadow.strength-of-the-grave", name: "Strength of the Grave", max: 1, source: classSource, description: "Attempt to remain at 1 hit point when damage would reduce you to 0." });
+    if (subclassKey === "clockworksoul" && level >= 1) addResource({ id: "sorcerer.clockwork.restore-balance", name: "Restore Balance", max: proficiencyBonus, source: classSource, description: "Reaction: cancel advantage or disadvantage on a nearby roll." });
+  }
+
+  if (classKey === "warlock") {
+    if (level >= 11) {
+      for (const [unlock, spellLevel] of [[11, 6], [13, 7], [15, 8], [17, 9]]) {
+        if (level >= unlock) addResource({ id: `warlock.mystic-arcanum-${spellLevel}`, name: `Mystic Arcanum (${spellLevel}th)`, max: 1, source: className, description: `Cast the chosen ${spellLevel}th-level arcanum once without a spell slot.` });
+      }
+    }
+    if (subclassKey === "archfey" && level >= 1) addResource({ id: "warlock.archfey.fey-presence", name: "Fey Presence", max: 1, recharge: "short", source: classSource, description: "Attempt to charm or frighten creatures in a nearby cube." });
+    if (subclassKey === "greatoldone" && level >= 6) addResource({ id: "warlock.great-old-one.entropic-ward", name: "Entropic Ward", max: 1, recharge: "short", source: classSource, description: "Reaction: impose disadvantage on an attack and potentially gain advantage against its attacker." });
+    if (subclassKey === "celestial" && level >= 1) addResource({ id: "warlock.celestial.healing-light", name: "Healing Light", max: level + 1, unit: "d6 dice", source: classSource, description: "Spend dice as a bonus action to heal a creature you can see." });
+    if (subclassKey === "hexblade" && level >= 1) addResource({ id: "warlock.hexblade.hexblades-curse", name: "Hexblade's Curse", max: 1, recharge: "short", source: classSource, description: "Curse one creature for improved damage, critical range, and healing when it dies." });
+    if (subclassKey === "fathomless" && level >= 1) addResource({ id: "warlock.fathomless.tentacle", name: "Tentacle of the Deeps", max: proficiencyBonus, source: classSource, description: "Summon and command the spectral tentacle this many times per long rest." });
+    if (subclassKey === "genie" && level >= 1) addResource({ id: "warlock.genie.bottled-respite", name: "Bottled Respite", max: 1, source: classSource, description: "Enter your Genie's Vessel once per long rest." });
+    if (subclassKey === "genie" && level >= 6) addResource({ id: "warlock.genie.elemental-gift", name: "Elemental Gift Flight", max: proficiencyBonus, source: classSource, description: "Gain a flying speed for ten minutes this many times per long rest." });
+    if (subclassKey === "undead" && level >= 1) addResource({ id: "warlock.undead.form-of-dread", name: "Form of Dread", max: proficiencyBonus, source: classSource, description: "Transform for temporary hit points, fear effects, and immunity to being frightened." });
+  }
+
+  if (classKey === "wizard") {
+    addResource({ id: "wizard.arcane-recovery", name: "Arcane Recovery", max: 1, source: className, description: "After one short rest, recover spell-slot levels totaling half your wizard level rounded up." });
+    if (subclassKey === "abjuration" && level >= 2) addResource({ id: "wizard.abjuration.arcane-ward", name: "Arcane Ward", max: Math.max(1, (level * 2) + abilityModifier("intelligence")), unit: "ward HP", recharge: "manual", source: classSource, description: "The ward absorbs damage and regains HP when you cast abjuration spells; adjust it manually as that happens." });
+    if (subclassKey === "divination" && level >= 2) addResource({ id: "wizard.divination.portent", name: "Portent Dice", max: level >= 14 ? 3 : 2, unit: "dice", source: classSource, description: "Record these d20 rolls after a long rest and substitute them for eligible rolls." });
+    if (subclassKey === "illusion" && level >= 10) addResource({ id: "wizard.illusion.illusory-self", name: "Illusory Self", max: 1, recharge: "short", source: classSource, description: "Reaction: make one attack against you miss." });
+    if (subclassKey === "bladesinging" && level >= 2) addResource({ id: "wizard.bladesinging.bladesong", name: "Bladesong", max: proficiencyBonus, source: classSource, description: "Enter Bladesong as a bonus action this many times per long rest." });
+    if (subclassKey === "chronurgy" && level >= 2) addResource({ id: "wizard.chronurgy.chronal-shift", name: "Chronal Shift", max: 2, source: classSource, description: "Reaction: force a nearby creature to reroll an attack, check, or saving throw." });
+  }
+}
+
+resources.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name));
+
 return {
   sections,
+  resources,
   warnings: unique(warnings),
   totalLevel,
   proficiencyBonus,

@@ -1,3 +1,5 @@
+import { clericDomainSpellDescription, clericDomainSpellsAtLevel } from "./clericDomainSpells2014.js";
+
 /*
  * TANDORA UNIVERSAL FEATURE ENGINE
  * D&D 5e 2014 / legacy rules
@@ -2116,6 +2118,7 @@ function sectionTitle(name, source = "") {
 }
 
 const sections = [];
+const alwaysPreparedSpells = [];
 
 function collectFeatureSection(title, items, level) {
   const available = availableFeatures(items, level);
@@ -2161,9 +2164,15 @@ for (const [key, selected] of resolvedClasses) {
 
   const chosenSubclass = selectedSubclasses.get(key);
   if (chosenSubclass) {
+    let subclassFeatures = chosenSubclass.value.features;
+    if (key === "cleric") {
+      const domainSummary = clericDomainSpellDescription(chosenSubclass.key);
+      subclassFeatures = subclassFeatures.map(item => norm(item.name) === "domainspells" ? { ...item, summary: domainSummary } : item);
+      alwaysPreparedSpells.push(...clericDomainSpellsAtLevel(chosenSubclass.key, selected.level));
+    }
     collectFeatureSection(
       sectionTitle(`${chosenSubclass.value.name} Features`, chosenSubclass.value.source),
-      chosenSubclass.value.features,
+      subclassFeatures,
       selected.level
     );
   } else if (selected.level >= Number(subclassUnlock[key] ?? 1)) {
@@ -2325,6 +2334,7 @@ resources.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompar
 return {
   sections,
   resources,
+  alwaysPreparedSpells,
   warnings: unique(warnings),
   totalLevel,
   proficiencyBonus,

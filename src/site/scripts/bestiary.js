@@ -1,3 +1,5 @@
+import { SPELL_CATALOG } from "./catalog2014.js";
+
 const ABILITIES = [
   ["strength", "STR"], ["dexterity", "DEX"], ["constitution", "CON"],
   ["intelligence", "INT"], ["wisdom", "WIS"], ["charisma", "CHA"],
@@ -29,6 +31,58 @@ const numberValue = (value, fallback = 0) => Number.isFinite(Number(value)) ? Nu
 const wholeNumber = (value, fallback = 0) => Math.floor(numberValue(value, fallback));
 const abilityModifier = (score) => Math.floor((numberValue(score, 10) - 10) / 2);
 const signed = (value) => `${Number(value) >= 0 ? "+" : ""}${Number(value) || 0}`;
+const catalogKey = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function spellLevelLabel(level) {
+  return Number(level) === 0 ? "Cantrip" : `Level ${Number(level)}`;
+}
+
+function creatureHasSpell(spellText, spellName) {
+  const wanted = catalogKey(spellName);
+  return String(spellText || "")
+    .split(/[,;\n]+/)
+    .some((entry) => catalogKey(entry.replace(/^.*?:\s*/, "")) === wanted);
+}
+
+function appendCreatureSpell(spellText, spellName) {
+  const current = String(spellText || "").trim();
+  if (creatureHasSpell(current, spellName)) return current;
+  return `${current}${current ? "\n" : ""}${spellName}`;
+}
+
+function filteredSpellCatalog(query = "", level = "", className = "") {
+  const terms = String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return SPELL_CATALOG.filter((spell) => {
+    if (level !== "" && Number(spell.level) !== Number(level)) return false;
+    if (className && !(spell.classes || []).includes(className)) return false;
+    if (!terms.length) return true;
+    const haystack = [spell.name, spell.school, spell.description, spell.components, spell.material, spell.classes?.join(" ")].join(" ").toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+}
+
+function parseBonusEntries(value) {
+  return String(value || "")
+    .split(/[,;\n]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => {
+      const trailing = item.match(/^(.+?)\s*([+\-−]\s*\d+)$/);
+      const leading = item.match(/^([+\-−]\s*\d+)\s+(.+)$/);
+      const match = trailing || leading;
+      if (!match) return null;
+      const name = (trailing ? match[1] : match[2]).trim();
+      const bonusText = (trailing ? match[2] : match[1]).replace(/−/g, "-").replace(/\s+/g, "");
+      return name ? { name, bonus: Number(bonusText) || 0 } : null;
+    })
+    .filter(Boolean);
+}
+
+function savingThrowBonus(data, key, label) {
+  const aliases = [key.toLowerCase(), label.toLowerCase(), key.slice(0, 3).toLowerCase()];
+  const configured = parseBonusEntries(data.saves).find((entry) => aliases.includes(entry.name.toLowerCase()));
+  return configured ? configured.bonus : abilityModifier(data.abilities[key]);
+}
 
 function node(tag, className = "", text = "") {
   const element = document.createElement(tag);
@@ -180,7 +234,10 @@ function searchableCreature(data, fallback = {}) {
     .join(" ").toLowerCase();
 }
 
-export const BESTIARY_TESTING = { normalizeCreature, blankCreature, parseDiceExpression, crNumber };
+export const BESTIARY_TESTING = {
+  normalizeCreature, blankCreature, parseDiceExpression, parseBonusEntries, savingThrowBonus, crNumber,
+  creatureHasSpell, appendCreatureSpell, filteredSpellCatalog,
+};
 
 export function createBestiaryController({
   getSupabase,
@@ -338,6 +395,96 @@ export function createBestiaryController({
     return { wrapper, header };
   }
 
+  function renderSpellCatalogBrowser(data, spellControl) {
+    const browser = document.createElement("details");
+    browser.className = "bestiary-spell-browser";
+    const summary = node("summary", "", "Browse Tandora’s full spellbook");
+    const intro = node("p", "bestiary-spell-browser-intro", "Search all complete 2014/legacy spell records, read the rules, then add a spell directly to this creature.");
+    const filters = node("div", "bestiary-spell-browser-filters");
+    const search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = "Search name, effect, component…";
+    search.setAttribute("aria-label", "Search the spell catalog");
+    const level = document.createElement("select");
+    level.setAttribute("aria-label", "Filter spells by level");
+    level.append(new Option("All levels", ""), new Option("Cantrips", "0"));
+    for (let spellLevel = 1; spellLevel <= 9; spellLevel += 1) level.append(new Option(`Level ${spellLevel}`, String(spellLevel)));
+    const className = document.createElement("select");
+    className.setAttribute("aria-label", "Filter spells by class");
+    const classes = [...new Set(SPELL_CATALOG.flatMap((spell) => spell.classes || []))].sort();
+    className.append(new Option("All classes", ""), ...classes.map((name) => new Option(name, name)));
+    filters.append(search, level, className);
+
+    const layout = node("div", "bestiary-spell-browser-layout");
+    const resultsPane = node("section", "bestiary-spell-browser-results");
+    const count = node("small", "bestiary-spell-browser-count");
+    const results = node("div", "bestiary-spell-browser-list");
+    resultsPane.append(count, results);
+    const detail = node("article", "bestiary-spell-browser-detail");
+    layout.append(resultsPane, detail);
+
+    let selectedSpell = null;
+
+    const renderDetail = () => {
+      detail.replaceChildren();
+      if (!selectedSpell) {
+        detail.append(node("p", "bestiary-spell-browser-placeholder", "Choose a spell to read its complete entry."));
+        return;
+      }
+      const heading = node("header", "bestiary-spell-detail-heading");
+      const identity = node("div");
+      identity.append(node("h4", "", selectedSpell.name), node("small", "", `${spellLevelLabel(selectedSpell.level)} · ${selectedSpell.school || "Unknown school"}`));
+      const add = node("button", "button button--secondary", creatureHasSpell(data.spells, selectedSpell.name) ? "Already added" : "Add to creature");
+      add.type = "button";
+      add.disabled = creatureHasSpell(data.spells, selectedSpell.name);
+      add.addEventListener("click", () => {
+        data.spells = appendCreatureSpell(data.spells, selectedSpell.name);
+        spellControl.value = data.spells;
+        markDirty();
+        notify(`${selectedSpell.name} added to ${data.name}’s spells.`);
+        renderDetail();
+        renderResults();
+      });
+      heading.append(identity, add);
+      const metadata = node("div", "bestiary-spell-detail-metadata");
+      for (const [label, value] of [
+        ["Casting time", selectedSpell.cast], ["Range", selectedSpell.range], ["Duration", selectedSpell.duration],
+        ["Components", selectedSpell.components], ["Classes", (selectedSpell.classes || []).join(", ")],
+      ]) {
+        const item = node("div"); item.append(node("span", "", label), node("strong", "", value || "—")); metadata.append(item);
+      }
+      const description = node("p", "bestiary-spell-detail-description", selectedSpell.description || "No description available.");
+      detail.append(heading, metadata);
+      if (selectedSpell.material) detail.append(node("p", "bestiary-spell-detail-note", `Material: ${selectedSpell.material}`));
+      detail.append(description);
+      if (selectedSpell.upcast) detail.append(node("p", "bestiary-spell-detail-note", `At higher levels: ${selectedSpell.upcast}`));
+    };
+
+    const renderResults = () => {
+      const matches = filteredSpellCatalog(search.value, level.value, className.value);
+      count.textContent = `${matches.length} spell${matches.length === 1 ? "" : "s"} found${matches.length > 80 ? " · showing first 80" : ""}`;
+      results.replaceChildren();
+      if (!matches.some((spell) => spell === selectedSpell)) selectedSpell = matches[0] || null;
+      for (const spell of matches.slice(0, 80)) {
+        const button = node("button", `bestiary-spell-result${spell === selectedSpell ? " is-selected" : ""}`);
+        button.type = "button";
+        const copy = node("span"); copy.append(node("strong", "", spell.name), node("small", "", `${spellLevelLabel(spell.level)} · ${spell.school || "Unknown school"}`));
+        const added = creatureHasSpell(data.spells, spell.name);
+        button.append(copy, node("b", added ? "is-added" : "", added ? "Added" : "+"));
+        button.addEventListener("click", () => { selectedSpell = spell; renderResults(); renderDetail(); });
+        results.append(button);
+      }
+      if (!matches.length) results.append(node("p", "bestiary-empty", "No spells match those filters."));
+      renderDetail();
+    };
+
+    for (const control of [search, level, className]) control.addEventListener(control === search ? "input" : "change", renderResults);
+    browser.addEventListener("toggle", () => { if (browser.open) search.focus(); });
+    browser.append(summary, intro, filters, layout);
+    renderResults();
+    return browser;
+  }
+
   function rollD20(label, bonus, mode, creature) {
     const normalizedMode = ["advantage", "disadvantage"].includes(mode) ? mode : "normal";
     const suffix = bonus ? ` ${bonus > 0 ? "+" : "−"} ${Math.abs(bonus)}` : "";
@@ -355,18 +502,147 @@ export function createBestiaryController({
     });
   }
 
-  function rollDamage(feature, creature) {
-    const terms = parseDiceExpression(feature.damage);
+  function rollFormula(label, expression, creature, { critical = false } = {}) {
+    const terms = parseDiceExpression(expression);
     if (!terms) {
-      notify(`${feature.name || "This action"} needs a dice formula such as 1d8 + 3.`);
-      return;
+      notify(`${label || "This roll"} needs a dice formula such as 1d8 + 3.`);
+      return false;
     }
+    const rolledTerms = critical
+      ? terms.map((term) => term.type === "dice" ? { ...term, count: term.count * 2 } : term)
+      : terms;
+    const criticalLabel = critical ? " critical" : "";
     if (isPhysicalDice()) {
-      onRoll(`${feature.name} damage: roll ${feature.damage}.`, { character: creature.name, publish: creature.shareRolls });
-      return;
+      const instruction = critical
+        ? rolledTerms.map((term, index) => {
+          const prefix = index === 0 ? (term.sign < 0 ? "−" : "") : (term.sign < 0 ? " − " : " + ");
+          return `${prefix}${term.type === "dice" ? `${term.count}d${term.sides}` : term.value}`;
+        }).join("")
+        : expression;
+      onRoll(`${label}${criticalLabel}: roll ${instruction}.`, {
+        character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "",
+      });
+      return true;
     }
-    const result = rollDiceTerms(terms);
-    onRoll(`${feature.name} damage: ${result.detail} = ${result.total}.`, { character: creature.name, publish: creature.shareRolls });
+    const result = rollDiceTerms(rolledTerms);
+    onRoll(`${label}${criticalLabel}: ${result.detail} = ${result.total}.`, {
+      character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "",
+    });
+    return true;
+  }
+
+  function rollDamage(feature, creature, options = {}) {
+    return rollFormula(`${feature.name || "Action"} damage`, feature.damage, creature, options);
+  }
+
+  function renderDiceDesk(data, { editable = false } = {}) {
+    const { wrapper, header } = section("Dice & rolls", "Uses the portal’s Digital / Physical setting and records every result in Roll History");
+    wrapper.classList.add("bestiary-dice-desk");
+
+    const modeLabel = node("label", "bestiary-dice-mode");
+    modeLabel.append(node("span", "", "D20 mode"));
+    const mode = optionSelect(["normal", "advantage", "disadvantage"], "normal", () => {}, { placeholder: null });
+    modeLabel.append(mode);
+    header.append(modeLabel);
+
+    const status = node("div", "bestiary-dice-status");
+    status.append(
+      node("span", "bestiary-dice-badge", isPhysicalDice() ? "Physical dice" : "Digital dice"),
+      node("small", "", editable
+        ? (data.shareRolls ? "Results are shared with signed-in players." : "Results are private to the DM.")
+        : "Template rolls are private to the DM."),
+    );
+    if (editable) {
+      const sharing = node("label", "bestiary-dice-sharing");
+      const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = data.shareRolls;
+      checkbox.addEventListener("change", () => { data.shareRolls = checkbox.checked; markDirty(); renderDetail(); });
+      sharing.append(checkbox, node("span", "", "Share digital results with players"));
+      status.append(sharing);
+    }
+    wrapper.append(status);
+
+    const quick = node("div", "bestiary-dice-quick");
+    const initiative = node("button", "button button--primary", `Initiative ${signed(data.initiative)}`); initiative.type = "button";
+    initiative.addEventListener("click", () => rollD20("Initiative", data.initiative, mode.value, data));
+    quick.append(initiative);
+    if (parseDiceExpression(data.hitDice)) {
+      const hitDice = node("button", "button button--secondary", `Hit dice ${data.hitDice}`); hitDice.type = "button";
+      hitDice.addEventListener("click", () => rollFormula("Hit dice", data.hitDice, data));
+      quick.append(hitDice);
+    }
+    for (const die of [4, 6, 8, 10, 12, 20, 100]) {
+      const preset = node("button", "bestiary-die-button", `d${die}`); preset.type = "button";
+      preset.addEventListener("click", () => rollFormula(`Quick d${die}`, `1d${die}`, data));
+      quick.append(preset);
+    }
+    wrapper.append(quick);
+
+    const abilityHeading = node("h4", "bestiary-roll-subheading", "Ability checks & saving throws");
+    const abilities = node("div", "bestiary-roll-abilities");
+    for (const [key, label] of ABILITIES) {
+      const modifier = abilityModifier(data.abilities[key]);
+      const save = savingThrowBonus(data, key, label);
+      const card = node("article", "bestiary-roll-card");
+      const title = node("div"); title.append(node("strong", "", label), node("small", "", `${data.abilities[key]} · ${signed(modifier)}`));
+      const buttons = node("div");
+      const check = node("button", "", `Check ${signed(modifier)}`); check.type = "button";
+      check.addEventListener("click", () => rollD20(`${label} check`, modifier, mode.value, data));
+      const savingThrow = node("button", "", `Save ${signed(save)}`); savingThrow.type = "button";
+      savingThrow.addEventListener("click", () => rollD20(`${label} saving throw`, save, mode.value, data));
+      buttons.append(check, savingThrow); card.append(title, buttons); abilities.append(card);
+    }
+    wrapper.append(abilityHeading, abilities);
+
+    const skills = parseBonusEntries(data.skills);
+    if (skills.length) {
+      const skillSection = node("div", "bestiary-roll-group");
+      skillSection.append(node("h4", "bestiary-roll-subheading", "Trained skills"));
+      const skillButtons = node("div", "bestiary-roll-buttons");
+      for (const skill of skills) {
+        const button = node("button", "button button--secondary", `${skill.name} ${signed(skill.bonus)}`); button.type = "button";
+        button.addEventListener("click", () => rollD20(`${skill.name} check`, skill.bonus, mode.value, data));
+        skillButtons.append(button);
+      }
+      skillSection.append(skillButtons); wrapper.append(skillSection);
+    }
+
+    const rollableFeatures = FEATURE_GROUPS.flatMap(([key, group]) => (data[key] || [])
+      .filter((feature) => feature.attackBonus !== null || parseDiceExpression(feature.damage))
+      .map((feature) => ({ feature, group })));
+    if (rollableFeatures.length) {
+      const combat = node("div", "bestiary-roll-group");
+      combat.append(node("h4", "bestiary-roll-subheading", "Combat rolls"));
+      const combatGrid = node("div", "bestiary-combat-rolls");
+      for (const { feature, group } of rollableFeatures) {
+        const card = node("article", "bestiary-combat-roll-card");
+        const title = node("div"); title.append(node("strong", "", feature.name), node("small", "", group));
+        const buttons = node("div");
+        if (feature.attackBonus !== null) {
+          const attack = node("button", "button button--primary", `Attack ${signed(feature.attackBonus)}`); attack.type = "button";
+          attack.addEventListener("click", () => rollD20(`${feature.name} attack`, feature.attackBonus, mode.value, data)); buttons.append(attack);
+        }
+        if (parseDiceExpression(feature.damage)) {
+          const damage = node("button", "button button--secondary", `Damage ${feature.damage}`); damage.type = "button";
+          damage.addEventListener("click", () => rollDamage(feature, data));
+          const critical = node("button", "button button--secondary", "Critical damage"); critical.type = "button";
+          critical.addEventListener("click", () => rollDamage(feature, data, { critical: true }));
+          buttons.append(damage, critical);
+        }
+        card.append(title, buttons); combatGrid.append(card);
+      }
+      combat.append(combatGrid); wrapper.append(combat);
+    }
+
+    const custom = node("div", "bestiary-custom-dice");
+    const label = document.createElement("input"); label.placeholder = "Roll label"; label.value = "Custom roll";
+    const expression = document.createElement("input"); expression.placeholder = "2d6 + 1d8 + 3"; expression.value = "1d20";
+    const roll = node("button", "button button--primary", "Roll dice"); roll.type = "button";
+    const submit = () => rollFormula(label.value.trim() || "Custom roll", expression.value, data);
+    roll.addEventListener("click", submit);
+    expression.addEventListener("keydown", (event) => { if (event.key === "Enter") submit(); });
+    custom.append(label, expression, roll);
+    wrapper.append(node("h4", "bestiary-roll-subheading", "Custom dice combination"), custom);
+    return wrapper;
   }
 
   function renderConditions(data) {
@@ -442,7 +718,9 @@ export function createBestiaryController({
       if (feature.damage) {
         const damage = node("button", "button button--secondary", "Damage"); damage.type = "button";
         damage.addEventListener("click", () => rollDamage(feature, data));
-        actions.append(damage);
+        const critical = node("button", "button button--secondary", "Critical"); critical.type = "button";
+        critical.addEventListener("click", () => rollDamage(feature, data, { critical: true }));
+        actions.append(damage, critical);
       }
       card.append(top, rollFields, description, actions);
       list.append(card);
@@ -475,6 +753,7 @@ export function createBestiaryController({
     elements.detail.append(header);
 
     const form = node("div", "bestiary-sheet-editor");
+    form.append(renderDiceDesk(data, { editable: true }));
     const identity = section("Identity", data.mode === "quick" ? "Only the table-ready essentials are required" : "Complete stat-block identity");
     const identityGrid = node("div", "bestiary-editor-grid bestiary-editor-grid--identity");
     identityGrid.append(
@@ -566,13 +845,15 @@ export function createBestiaryController({
 
       const magic = section("Spellcasting", "Use complete names or paste a prepared spell list");
       const magicGrid = node("div", "bestiary-editor-grid bestiary-editor-grid--details");
+      const spellField = editorField("Spells", data.spells, (value) => { data.spells = value; markDirty(); }, { textarea: true, rows: 5, placeholder: "Cantrips and leveled spells…" });
+      const spellControl = spellField.querySelector("textarea");
       magicGrid.append(
-        editorField("Spells", data.spells, (value) => { data.spells = value; markDirty(); }, { textarea: true, rows: 5, placeholder: "Cantrips and leveled spells…" }),
+        spellField,
         editorField("Slots by level", data.spellSlots.join(", "), (value) => {
           data.spellSlots = String(value).split(",").map((item) => Math.max(0, wholeNumber(item.trim()))); markDirty();
         }, { textarea: true, rows: 2, placeholder: "4, 3, 2, 0, 0…" }),
       );
-      magic.wrapper.append(magicGrid);
+      magic.wrapper.append(magicGrid, renderSpellCatalogBrowser(data, spellControl));
       form.append(magic.wrapper);
     }
 
@@ -608,7 +889,10 @@ export function createBestiaryController({
       }
       if (feature.damage) {
         const damage = node("button", "button button--secondary", `Damage ${feature.damage}`); damage.type = "button";
-        damage.addEventListener("click", () => rollDamage(feature, data)); actions.append(damage);
+        damage.addEventListener("click", () => rollDamage(feature, data));
+        const critical = node("button", "button button--secondary", "Critical damage"); critical.type = "button";
+        critical.addEventListener("click", () => rollDamage(feature, data, { critical: true }));
+        actions.append(damage, critical);
       }
       if (actions.childElementCount) card.append(actions);
       wrapper.append(card);
@@ -658,7 +942,7 @@ export function createBestiaryController({
     if (data.description) {
       const description = node("section", "bestiary-statblock-section"); description.append(node("h3", "", "Description"), node("p", "", data.description)); block.append(description);
     }
-    elements.detail.append(header, block);
+    elements.detail.append(header, renderDiceDesk(data), block);
   }
 
   function renderDetail() {

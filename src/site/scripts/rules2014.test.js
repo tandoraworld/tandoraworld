@@ -80,4 +80,17 @@ describe("portal character-choice catalog", () => {
       recharge: "short",
     });
   });
+
+  it("lists and unlocks the selected Cleric domain spells", () => {
+    const cleric = deriveCharacterFeatures({ class: "Cleric", subclass: "Life Domain", level: 5 });
+    const domainFeature = cleric.sections
+      .flatMap((section) => section.items)
+      .find((feature) => feature.name === "Domain Spells");
+
+    expect(domainFeature.summary).toContain("Cleric 1: Bless, Cure Wounds");
+    expect(domainFeature.summary).toContain("Cleric 9: Mass Cure Wounds, Raise Dead");
+    expect(cleric.alwaysPreparedSpells.map((spell) => spell.name)).toEqual([
+      "Bless", "Cure Wounds", "Lesser Restoration", "Spiritual Weapon", "Beacon of Hope", "Revivify",
+    ]);
+  });
 });

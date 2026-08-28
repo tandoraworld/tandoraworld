@@ -3,6 +3,7 @@ import { SPELL_CATALOG, STANDARD_WEAPONS } from "./catalog2014.js";
 import { INVENTORY_CATALOG, INVENTORY_WEAPON_WEIGHTS } from "./inventoryCatalog2014.js";
 import { deriveCharacterFeatures } from "./rules2014.js";
 import { calculateSpellSlotProgression } from "./spellSlots2014.js";
+import { normalizeSpellCastingFields, resolveSpellCastingPlan } from "./spellCastingResources.js";
 import { createBestiaryController } from "./bestiary.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
@@ -665,6 +666,9 @@ function normalizeSpellRecord(spell) {
     campaignCreatedBySheetId: String(source?.campaignCreatedBySheetId || ""),
     campaignApproved: source?.campaignApproved === true,
     campaignApprovedAt: String(source?.campaignApprovedAt || ""),
+    alwaysPreparedSource: String(spell?.alwaysPreparedSource || ""),
+    alwaysPreparedAutoAdded: spell?.alwaysPreparedAutoAdded === true,
+    ...normalizeSpellCastingFields(typeof spell === "object" ? spell : {}),
   };
 }
 
@@ -1883,7 +1887,10 @@ function saveHelperPreference() {
 
 function campaignSpellPayload(spell) {
   const payload = structuredClone(spell);
-  for (const key of ["campaignSpellId", "campaignCreatedBy", "campaignCreatedBySheetId", "campaignApproved", "campaignApprovedAt"]) delete payload[key];
+  for (const key of [
+    "campaignSpellId", "campaignCreatedBy", "campaignCreatedBySheetId", "campaignApproved", "campaignApprovedAt",
+    "castingResource", "resourceCost", "alwaysPreparedSource", "alwaysPreparedAutoAdded",
+  ]) delete payload[key];
   payload.isCustom = true;
   return payload;
 }
@@ -2300,6 +2307,9 @@ function renderDerivedValues() {
     output.textContent = modifier >= 0 ? `+${modifier}` : String(modifier);
   }
 
+  const featureResult = deriveCurrentCharacterFeatures();
+  const preparedSpellsChanged = syncAlwaysPreparedSpells(featureResult);
+
   renderConditions();
   renderDeathPips("successes");
   renderDeathPips("failures");
@@ -2312,11 +2322,11 @@ function renderDerivedValues() {
   renderCompanions();
   renderInventory();
   renderSpellbook();
-  const featureResult = deriveCurrentCharacterFeatures();
   renderClassResources(featureResult);
   renderCharacterChoices(featureResult);
   renderAutomaticFeatures(featureResult);
   renderCustomFeatures();
+  if (preparedSpellsChanged) markDirty();
   applyRolePermissions();
 }
 
@@ -3347,6 +3357,41 @@ function deriveCurrentCharacterFeatures() {
     level: identity.level,
     show_feature_sources: true,
   });
+}
+
+function syncAlwaysPreparedSpells(result) {
+  const prepared = Array.isArray(result?.alwaysPreparedSpells) ? result.alwaysPreparedSpells : [];
+  const preparedByKey = new Map(prepared.map((entry) => [normalizeCatalogKey(entry.name), entry]));
+  let changed = false;
+
+  sheetState.spells = sheetState.spells.filter((spell) => {
+    if (!spell.alwaysPreparedSource || preparedByKey.has(normalizeCatalogKey(spell.name))) return true;
+    changed = true;
+    if (spell.alwaysPreparedAutoAdded) return false;
+    spell.alwaysPreparedSource = "";
+    spell.alwaysPreparedAutoAdded = false;
+    return true;
+  });
+
+  for (const entry of prepared) {
+    const spellKey = normalizeCatalogKey(entry.name);
+    const existing = sheetState.spells.find((spell) => normalizeCatalogKey(spell.name) === spellKey);
+    if (existing) {
+      if (existing.alwaysPreparedSource !== entry.source) {
+        existing.alwaysPreparedSource = entry.source;
+        changed = true;
+      }
+      continue;
+    }
+    const spell = normalizeSpellRecord({ name: entry.name, level: catalogSpellFor(entry.name)?.level ?? 0 });
+    spell.alwaysPreparedSource = entry.source;
+    spell.alwaysPreparedAutoAdded = true;
+    sheetState.spells.push(spell);
+    changed = true;
+  }
+
+  if (changed) sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  return changed;
 }
 
 function renderCharacterChoices(result) {
@@ -5203,6 +5248,81 @@ function canEditCustomSpell(spell) {
   return activeRecord?.owner_id === currentUser?.id;
 }
 
+function spellCastingPlan(spell) {
+  const identity = sheetState?.identity || {};
+  return resolveSpellCastingPlan({ spell, className: identity.className, subclass: identity.subclass });
+}
+
+function spellCastingPlanLabel(spell) {
+  const plan = spellCastingPlan(spell);
+  if (plan.kind === "ki") return `${plan.cost} Ki`;
+  if (plan.kind === "free") return "No resource";
+  return "Spell slot";
+}
+
+function monkKiState() {
+  const resource = (deriveCurrentCharacterFeatures().resources || []).find((entry) => entry.id === "monk.ki");
+  return resource ? { resource, state: reconcileClassResource(resource) } : null;
+}
+
+function renderSpellResourceEditor(spell) {
+  if (!isDm() || spell.level === 0) return null;
+  const editor = document.createElement("details");
+  editor.className = "spell-resource-editor";
+  const summary = document.createElement("summary");
+  summary.textContent = `Casting resource · ${spellCastingPlanLabel(spell)}`;
+  const fields = document.createElement("div");
+  fields.className = "spell-resource-fields";
+
+  const methodLabel = document.createElement("label");
+  methodLabel.append(document.createTextNode("Spend when cast"));
+  const method = document.createElement("select");
+  for (const [value, text] of [
+    ["auto", "Automatic — Monk uses Ki"],
+    ["slots", "Spell slot"],
+    ["ki", "Ki points"],
+    ["free", "Free / no resource"],
+  ]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    method.append(option);
+  }
+  method.value = spell.castingResource || "auto";
+  method.addEventListener("change", () => {
+    spell.castingResource = method.value;
+    markDirty();
+    renderSpellbook();
+  });
+  methodLabel.append(method);
+
+  const costLabel = document.createElement("label");
+  costLabel.append(document.createTextNode("Ki cost override"));
+  const cost = document.createElement("input");
+  cost.type = "number";
+  cost.min = "0";
+  cost.max = "99";
+  cost.inputMode = "numeric";
+  cost.value = spell.resourceCost ?? "";
+  const suggested = resolveSpellCastingPlan({
+    spell: { ...spell, resourceCost: null, castingResource: "ki" },
+    className: sheetState?.identity?.className,
+    subclass: sheetState?.identity?.subclass,
+  }).cost;
+  cost.placeholder = `Suggested: ${suggested}`;
+  cost.addEventListener("change", () => {
+    spell.resourceCost = cost.value === "" ? null : Math.max(0, Math.floor(Number(cost.value) || 0));
+    markDirty();
+    renderSpellbook();
+  });
+  costLabel.append(cost);
+  const note = document.createElement("small");
+  note.textContent = "Leave the Ki override blank to use the suggested subclass cost. Set 0 for a free use.";
+  fields.append(methodLabel, costLabel, note);
+  editor.append(summary, fields);
+  return editor;
+}
+
 function renderCustomSpellEditor(spell, index) {
   const editor = document.createElement("details");
   editor.className = "custom-spell-editor";
@@ -5267,6 +5387,29 @@ function castSpell(spell, slotLevel) {
     notify(`${spell.name} cast — cantrips use no spell slot.`);
     return;
   }
+  const plan = spellCastingPlan(spell);
+  if (plan.kind === "free") {
+    notify(`${spell.name} cast — no spell slot or class resource spent.`);
+    return;
+  }
+  if (plan.kind === "ki") {
+    const ki = monkKiState();
+    if (!ki) {
+      notify(`${spell.name} is set to use Ki, but this sheet does not currently have a Ki Points pool.`);
+      return;
+    }
+    if (ki.state.current < plan.cost) {
+      notify(`${spell.name} costs ${plan.cost} Ki, but only ${ki.state.current} remain.`);
+      return;
+    }
+    ki.state.current -= plan.cost;
+    sheetState.classResources[ki.resource.id] = ki.state;
+    renderClassResources();
+    renderSpellbook();
+    markDirty();
+    notify(`${spell.name} cast for ${plan.cost} Ki. ${ki.state.current} Ki remaining.`);
+    return;
+  }
   const slot = sheetState.spellSlots[slotLevel - 1];
   const used = Number(slot?.used) || 0;
   const maximum = Number(slot?.max) || 0;
@@ -5290,6 +5433,7 @@ function renderSpellbook() {
   spells.forEach((spell, index) => {
     const row = document.createElement("article");
     row.className = "spellbook-row";
+    const castingPlan = spellCastingPlan(spell);
 
     const main = document.createElement("div");
     main.className = "spellbook-main";
@@ -5299,7 +5443,13 @@ function renderSpellbook() {
     const name = document.createElement("strong");
     name.textContent = spell.name;
     const baseLevel = document.createElement("small");
-    const identityBits = [spellLevelLabel(spell.level), spell.school, spell.isCustom ? "Custom" : spell.book].filter(Boolean);
+    const identityBits = [
+      spellLevelLabel(spell.level),
+      spell.school,
+      spell.isCustom ? "Custom" : spell.book,
+      spell.alwaysPreparedSource ? `Always prepared · ${titleWords(spell.alwaysPreparedSource)}` : "",
+      spellCastingPlanLabel(spell),
+    ].filter(Boolean);
     baseLevel.textContent = identityBits.join(" · ");
     identity.append(name, baseLevel);
 
@@ -5315,6 +5465,22 @@ function renderSpellbook() {
       const option = document.createElement("option");
       option.value = "0";
       option.textContent = "No slot";
+      slotSelect.append(option);
+      slotSelect.disabled = true;
+    } else if (castingPlan.kind === "ki") {
+      const ki = monkKiState();
+      const option = document.createElement("option");
+      option.value = String(spell.level);
+      option.textContent = ki
+        ? `${castingPlan.cost} Ki · ${ki.state.current} left`
+        : `${castingPlan.cost} Ki · pool unavailable`;
+      slotSelect.append(option);
+      slotSelect.disabled = true;
+      castButton.disabled = !ki || ki.state.current < castingPlan.cost;
+    } else if (castingPlan.kind === "free") {
+      const option = document.createElement("option");
+      option.value = String(spell.level);
+      option.textContent = "No resource";
       slotSelect.append(option);
       slotSelect.disabled = true;
     } else {
@@ -5342,14 +5508,21 @@ function renderSpellbook() {
     const removeButton = document.createElement("button");
     removeButton.type = "button";
     removeButton.className = "spell-remove";
-    removeButton.textContent = "×";
-    removeButton.setAttribute("aria-label", `Remove ${spell.name}`);
-    removeButton.addEventListener("click", () => {
-      sheetState.spells.splice(index, 1);
-      renderSpellbook();
-      markDirty();
-      notify(`${spell.name} removed from the spellbook.`);
-    });
+    if (spell.alwaysPreparedSource) {
+      removeButton.textContent = "✓";
+      removeButton.disabled = true;
+      removeButton.title = "Always prepared by the selected Cleric domain";
+      removeButton.setAttribute("aria-label", `${spell.name} is always prepared by the selected Cleric domain`);
+    } else {
+      removeButton.textContent = "×";
+      removeButton.setAttribute("aria-label", `Remove ${spell.name}`);
+      removeButton.addEventListener("click", () => {
+        sheetState.spells.splice(index, 1);
+        renderSpellbook();
+        markDirty();
+        notify(`${spell.name} removed from the spellbook.`);
+      });
+    }
 
     main.append(identity, slotSelect, castButton, removeButton);
 
@@ -5434,6 +5607,8 @@ function renderSpellbook() {
     row.append(main);
     if (spellActions.childElementCount) row.append(spellActions);
     row.append(metadata, description);
+    const resourceEditor = renderSpellResourceEditor(spell);
+    if (resourceEditor) row.append(resourceEditor);
     if (spell.isCustom && canEditCustomSpell(spell)) row.append(renderCustomSpellEditor(spell, index));
     if (spell.isCustom) {
       const sharing = document.createElement("div");

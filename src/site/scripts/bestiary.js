@@ -284,6 +284,7 @@ export function createBestiaryController({
   isPhysicalDice,
   notify,
   onRoll,
+  onConvertToCharacterSheet,
 }) {
   const elements = {
     toggle: $("bestiary-toggle"), backdrop: $("bestiary-backdrop"), panel: $("bestiary-panel"), close: $("bestiary-close"),
@@ -294,6 +295,7 @@ export function createBestiaryController({
     results: $("bestiary-results"), detail: $("bestiary-detail"),
     activeRoster: $("dm-creature-roster"), activeRosterCount: $("dm-creature-roster-count"),
     activeRosterList: $("dm-creature-roster-list"), activeRosterEmpty: $("dm-creature-roster-empty"),
+    activeController: $("dm-creature-controller"),
   };
 
   let enabled = false;
@@ -303,6 +305,7 @@ export function createBestiaryController({
   let activeTab = "creatures";
   let selectedType = "";
   let selectedId = "";
+  let selectedActiveId = "";
   let editing = false;
   let dirty = false;
   let saving = false;
@@ -533,7 +536,7 @@ export function createBestiaryController({
     const suffix = bonus ? ` ${bonus > 0 ? "+" : "−"} ${Math.abs(bonus)}` : "";
     if (isPhysicalDice()) {
       onRoll(`${label}: roll ${normalizedMode === "normal" ? "1d20" : "2d20"}${suffix}${normalizedMode === "advantage" ? " and keep the higher die" : normalizedMode === "disadvantage" ? " and keep the lower die" : ""}.`, {
-        character: creature.name, publish: creature.shareRolls,
+        character: creature.name, publish: creature.shareRolls, actorType: "creature", creatureId: creature.portalCreatureId,
       });
       return;
     }
@@ -541,7 +544,7 @@ export function createBestiaryController({
     const die = normalizedMode === "advantage" ? Math.max(...rolls) : normalizedMode === "disadvantage" ? Math.min(...rolls) : rolls[0];
     const critical = die === 20 ? "critical-success" : die === 1 ? "critical-failure" : "";
     onRoll(`${label}: ${rolls.length > 1 ? `[${rolls.join(", ")}] → ` : ""}${die}${suffix} = ${die + bonus}.`, {
-      critical, character: creature.name, publish: creature.shareRolls,
+      critical, character: creature.name, publish: creature.shareRolls, actorType: "creature", creatureId: creature.portalCreatureId,
     });
   }
 
@@ -563,13 +566,13 @@ export function createBestiaryController({
         }).join("")
         : expression;
       onRoll(`${label}${criticalLabel}: roll ${instruction}.`, {
-        character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "",
+        character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "", actorType: "creature", creatureId: creature.portalCreatureId,
       });
       return true;
     }
     const result = rollDiceTerms(rolledTerms);
     onRoll(`${label}${criticalLabel}: ${result.detail} = ${result.total}.`, {
-      character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "",
+      character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "", actorType: "creature", creatureId: creature.portalCreatureId,
     });
     return true;
   }
@@ -913,7 +916,13 @@ export function createBestiaryController({
     const headerActions = node("div", "bestiary-creature-actions");
     const edit = node("button", "button button--primary", "Edit sheet"); edit.type = "button";
     edit.addEventListener("click", () => { editing = true; renderDetail(); });
-    headerActions.append(renderRosterToggle(data), edit);
+    headerActions.append(renderRosterToggle(data));
+    if (data.kind === "npc" && onConvertToCharacterSheet) {
+      const convert = node("button", "button button--secondary", "Create full character sheet"); convert.type = "button";
+      convert.addEventListener("click", () => void onConvertToCharacterSheet(record));
+      headerActions.append(convert);
+    }
+    headerActions.append(edit);
     header.append(heading, headerActions);
     elements.detail.append(header);
 
@@ -977,6 +986,14 @@ export function createBestiaryController({
     const done = node("button", "button button--primary", "Done editing"); done.type = "button";
     done.addEventListener("click", async () => { if (dirty) await saveActive(); editing = false; renderDetail(); });
     headerActions.append(renderRosterToggle(data), done);
+    if (data.kind === "npc" && onConvertToCharacterSheet) {
+      const convert = node("button", "button button--secondary", "Create full character sheet"); convert.type = "button";
+      convert.addEventListener("click", async () => {
+        if (dirty && !(await saveActive())) return;
+        await onConvertToCharacterSheet(record);
+      });
+      headerActions.append(convert);
+    }
     if (data.mode === "quick") {
       const expand = node("button", "button button--secondary", "Expand to full sheet"); expand.type = "button";
       expand.addEventListener("click", () => { data.mode = "full"; record.build_mode = "full"; markDirty(); renderDetail(); });
@@ -1209,25 +1226,59 @@ export function createBestiaryController({
     renderDetail();
   }
 
+  function renderActiveController(record) {
+    if (!elements.activeController) return;
+    elements.activeController.replaceChildren();
+    elements.activeController.hidden = !record;
+    if (!record) return;
+    const data = record.data;
+    const header = node("header", "dm-creature-controller-heading");
+    const copy = node("div");
+    copy.append(node("p", "eyebrow", `Controlling · ${data.kind === "npc" ? "NPC" : "Monster"}`), node("h3", "", data.name), node("small", "", "Use these controls at the table without opening another window."));
+    const actions = node("div", "dm-creature-controller-actions");
+    const full = node("button", "button button--secondary", "Open full sheet"); full.type = "button";
+    full.addEventListener("click", () => void openCreatureFromRoster(record));
+    const close = node("button", "text-button", "Stop controlling"); close.type = "button";
+    close.addEventListener("click", () => { selectedActiveId = ""; renderActiveRoster(); });
+    actions.append(full, close); header.append(copy, actions);
+
+    const live = node("div", "dm-creature-controller-live");
+    live.append(renderPlayHpTools(data));
+    const conditions = renderConditions(data); conditions.classList.add("dm-creature-controller-conditions");
+    live.append(conditions);
+
+    const dice = document.createElement("details");
+    dice.className = "dm-creature-controller-dice";
+    dice.open = true;
+    dice.append(node("summary", "", "Attacks, checks & dice"), renderDiceDesk(data, { editable: true }));
+    elements.activeController.append(header, live, dice);
+  }
+
   function renderActiveRoster() {
     if (!elements.activeRoster) return;
     elements.activeRoster.hidden = !enabled;
     if (!enabled) return;
     const active = creatures.filter((record) => record.data.activeRoster);
+    if (selectedActiveId && !active.some((record) => record.id === selectedActiveId)) selectedActiveId = "";
     elements.activeRosterCount.textContent = `${active.length} active`;
     elements.activeRosterEmpty.hidden = active.length > 0;
     elements.activeRosterList.replaceChildren();
     for (const record of active) {
       const data = record.data;
-      const card = node("button", "dm-creature-card"); card.type = "button";
+      const card = node("button", `dm-creature-card${record.id === selectedActiveId ? " is-selected" : ""}`); card.type = "button";
       const identity = node("div", "dm-creature-card-identity");
       identity.append(node("strong", "", data.name), node("small", "", `${data.kind === "npc" ? "NPC" : "Monster"}${data.challengeRating ? ` · CR ${data.challengeRating}` : ""}`));
       const live = node("div", "dm-creature-card-live");
       live.append(node("strong", "", `${data.currentHp}/${data.maximumHp} HP`), node("small", "", `AC ${data.armorClass}${data.conditions.length ? ` · ${data.conditions.join(", ")}` : ""}`));
       card.append(identity, live);
-      card.addEventListener("click", () => void openCreatureFromRoster(record));
+      card.setAttribute("aria-pressed", String(record.id === selectedActiveId));
+      card.addEventListener("click", () => {
+        selectedActiveId = selectedActiveId === record.id ? "" : record.id;
+        renderActiveRoster();
+      });
       elements.activeRosterList.append(card);
     }
+    renderActiveController(active.find((record) => record.id === selectedActiveId) || null);
   }
 
   function filteredRecords() {
@@ -1296,7 +1347,11 @@ export function createBestiaryController({
       return false;
     }
     templates = (templateResult.data || []).map((record) => ({ ...record, data: normalizeCreature(record.data, "monster", "full") }));
-    creatures = (creatureResult.data || []).map((record) => ({ ...record, data: normalizeCreature(record.data, record.creature_kind, record.build_mode) }));
+    creatures = (creatureResult.data || []).map((record) => {
+      const normalized = normalizeCreature(record.data, record.creature_kind, record.build_mode);
+      normalized.portalCreatureId = record.id;
+      return { ...record, data: normalized };
+    });
     loaded = true;
     populateFilters();
     renderList();
@@ -1335,6 +1390,7 @@ export function createBestiaryController({
     }).select("*").single();
     if (error) { notify(error.message || "The creature could not be created."); return; }
     const record = { ...inserted, data: normalizeCreature(inserted.data, inserted.creature_kind, inserted.build_mode) };
+    record.data.portalCreatureId = record.id;
     creatures.unshift(record);
     activeTab = "creatures"; selectedType = "creature"; selectedId = record.id;
     editing = true; updateTabs(); renderList(); renderActiveRoster(); renderDetail();
@@ -1356,6 +1412,7 @@ export function createBestiaryController({
     }).select("*").single();
     if (error) { notify(error.message || "The creature could not be duplicated."); return; }
     const created = { ...inserted, data: normalizeCreature(inserted.data, inserted.creature_kind, inserted.build_mode) };
+    created.data.portalCreatureId = created.id;
     creatures.unshift(created); selectedType = "creature"; selectedId = created.id; editing = true; renderList(); renderActiveRoster(); renderDetail();
     notify(`${created.name} added to the private DM roster.`);
   }

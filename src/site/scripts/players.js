@@ -5,6 +5,9 @@ import { deriveCharacterFeatures } from "./rules2014.js";
 import { calculateSpellSlotProgression } from "./spellSlots2014.js";
 import { normalizeSpellCastingFields, resolveSpellCastingPlan } from "./spellCastingResources.js";
 import { createBestiaryController } from "./bestiary.js";
+import { rollHistorySummary } from "./rollHistoryFilters.js";
+import { normalizeBacklashConfig, normalizeBacklashOutcome, backlashOutcomeForRoll } from "./backlashRules.js";
+import { characterSheetFromNpc } from "./npcCharacterConversion.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -44,6 +47,8 @@ const elements = {
   rollHistoryClear: $("roll-history-clear"),
   rollHistoryList: $("roll-history-list"),
   rollHistoryScope: $("roll-history-scope"),
+  rollHistoryCreatureToggle: $("roll-history-creature-toggle"),
+  rollHistoryFilterNote: $("roll-history-filter-note"),
   messageHistoryToggle: $("message-history-toggle"),
   messageHistoryCount: $("message-history-count"),
   messageHistoryPanel: $("message-history-panel"),
@@ -209,6 +214,7 @@ let rollFeedPollTimer;
 let routeRevision = 0;
 let physicalDice = false;
 let rollHistory = [];
+let showCreatureRolls = true;
 let sharedRollsEnabled = false;
 let rollFeedRealtimeReady = false;
 let rollFeedSyncInFlight = false;
@@ -228,6 +234,8 @@ let partyCompanionRefreshInFlight = false;
 let messageHistory = [];
 let sheetSnapshots = [];
 let snapshotLoadError = "";
+let weaponBacklashSecrets = new Map();
+let weaponBacklashSecretTimers = new Map();
 let inventoryCatalogSelectedId = "";
 let inventoryCatalogResultIds = [];
 let selectedCatalogSpellKey = "";
@@ -1158,6 +1166,7 @@ function normalizeSheet(data, playerName = "") {
       const legacyArcCount = Math.min(20, Math.max(0, Math.floor(Number(action?.arcCount) || 0)));
       const backlashSaveAbility = Object.hasOwn(ABILITY_LABELS, action?.backlashSaveAbility) ? action.backlashSaveAbility : "";
       return {
+        id: String(action?.id || makeEntryId()),
         name: String(action?.name || "").trim(),
         cost: Math.max(1, Math.floor(Number(action?.cost) || 1)),
         damage: String(action?.damage || "").trim(),
@@ -1168,6 +1177,9 @@ function normalizeSheet(data, playerName = "") {
         secondaryDamage: String(action?.secondaryDamage || action?.arcDamage || "").trim(),
         secondaryDamageType: String(action?.secondaryDamageType || action?.damageType || attack?.damageType || "").trim(),
         backlashEnabled: action?.backlashEnabled === true,
+        backlashSecret: action?.backlashSecret === true,
+        backlashRollFormula: String(action?.backlashRollFormula || "").trim(),
+        backlashAskDm: action?.backlashAskDm === true,
         backlashName: String(action?.backlashName || "Backlash").trim(),
         backlashTrigger: String(action?.backlashTrigger || "When this release is used").trim(),
         backlashSaveAbility,
@@ -1177,6 +1189,7 @@ function normalizeSheet(data, playerName = "") {
         backlashSuccessDamage: ["none", "half", "full"].includes(action?.backlashSuccessDamage) ? action.backlashSuccessDamage : "none",
         backlashFailureEffect: String(action?.backlashFailureEffect || "").trim(),
         backlashSuccessEffect: String(action?.backlashSuccessEffect || "").trim(),
+        backlashOutcomes: Array.isArray(action?.backlashOutcomes) ? action.backlashOutcomes.map(normalizeBacklashOutcome) : [],
         notes: String(action?.notes || "").trim(),
       };
     }) : [];
@@ -1197,6 +1210,7 @@ function normalizeSheet(data, playerName = "") {
       };
     }) : [];
     const normalizedAttack = {
+      id: String(attack?.id || makeEntryId()),
       name: String(attack?.name || "").trim(),
       catalogKey: String(attack?.catalogKey || (standardWeapon ? normalizeCatalogKey(standardWeapon.name) : "")),
       attackBonus: Number(attack?.attackBonus) || 0,
@@ -1299,6 +1313,23 @@ function rollHistoryKey() {
   return `tandora-roll-history:${currentUser?.id || "signed-out"}`;
 }
 
+function rollHistoryCreaturePreferenceKey() {
+  return `tandora-roll-history-creatures:${currentUser?.id || "signed-out"}`;
+}
+
+function loadRollHistoryCreaturePreference() {
+  try {
+    showCreatureRolls = localStorage.getItem(rollHistoryCreaturePreferenceKey()) !== "false";
+  } catch {
+    showCreatureRolls = true;
+  }
+  elements.rollHistoryCreatureToggle.checked = showCreatureRolls;
+}
+
+function saveRollHistoryCreaturePreference() {
+  try { localStorage.setItem(rollHistoryCreaturePreferenceKey(), String(showCreatureRolls)); } catch { /* preference remains for this page */ }
+}
+
 function saveRollHistory() {
   try {
     localStorage.setItem(rollHistoryKey(), JSON.stringify(rollHistory));
@@ -1308,16 +1339,20 @@ function saveRollHistory() {
 }
 
 function renderRollHistory() {
-  elements.rollHistoryCount.textContent = String(rollHistory.length);
+  const { visible, visibleCount, hiddenCreatureCount } = rollHistorySummary(rollHistory, showCreatureRolls);
+  elements.rollHistoryCount.textContent = String(visibleCount);
+  elements.rollHistoryFilterNote.textContent = showCreatureRolls
+    ? "Creature rolls are visible."
+    : `${hiddenCreatureCount} creature roll${hiddenCreatureCount === 1 ? "" : "s"} hidden without deleting them.`;
   elements.rollHistoryList.replaceChildren();
-  if (!rollHistory.length) {
+  if (!visible.length) {
     const empty = document.createElement("p");
     empty.className = "roll-history-empty";
-    empty.textContent = "No dice rolls recorded yet.";
+    empty.textContent = rollHistory.length ? "No player-character rolls match this view." : "No dice rolls recorded yet.";
     elements.rollHistoryList.append(empty);
     return;
   }
-  for (const entry of rollHistory) {
+  for (const entry of visible) {
     const item = document.createElement("article");
     item.className = "roll-history-item";
     if (entry.critical === "critical-success" || entry.critical === "critical-failure") {
@@ -1365,6 +1400,8 @@ function sharedRollEntry(row) {
     id: row.id,
     userId: row.user_id,
     sheetId: row.sheet_id || null,
+    creatureId: row.creature_id || null,
+    actorType: row.actor_type === "creature" ? "creature" : "character",
     message: String(row.message || ""),
     character: String(row.character_name || "Character"),
     timestamp: row.created_at || new Date().toISOString(),
@@ -1402,7 +1439,7 @@ function mergeSharedRoll(row, { announce = true } = {}) {
 async function loadSharedRollHistory() {
   const { data, error } = await supabase
     .from("dice_rolls")
-    .select("id, user_id, sheet_id, character_name, message, mode, critical, created_at")
+    .select("id, user_id, sheet_id, creature_id, actor_type, character_name, message, mode, critical, created_at")
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) {
@@ -1422,6 +1459,8 @@ async function publishSharedRoll(entry) {
     id: entry.id,
     user_id: currentUser.id,
     sheet_id: entry.sheetId,
+    creature_id: entry.creatureId,
+    actor_type: entry.actorType,
     character_name: entry.character,
     message: entry.message,
     mode: "digital",
@@ -1438,7 +1477,7 @@ async function syncMissedSharedRolls() {
   try {
     let query = supabase
       .from("dice_rolls")
-      .select("id, user_id, sheet_id, character_name, message, mode, critical, created_at")
+      .select("id, user_id, sheet_id, creature_id, actor_type, character_name, message, mode, critical, created_at")
       .order("created_at", { ascending: true })
       .limit(100);
     if (latestSharedRollTimestamp) query = query.gte("created_at", latestSharedRollTimestamp);
@@ -1795,12 +1834,18 @@ async function restoreFullSnapshot(snapshot) {
   notify(`Restored “${snapshot.label}”.`);
 }
 
-function notifyRoll(message, { critical = "", character: characterOverride = "", publish = true } = {}) {
+function notifyRoll(message, {
+  critical = "", character: characterOverride = "", publish = true,
+  actorType = "character", creatureId = null, sheetId: sheetIdOverride,
+} = {}) {
   const character = String(characterOverride || sheetState?.identity?.name || activeRecord?.character_name || currentProfile?.display_name || "Character");
+  const isCreature = actorType === "creature";
   const entry = {
     id: crypto.randomUUID(),
     userId: currentUser?.id || null,
-    sheetId: activeRecord?.id || null,
+    sheetId: isCreature ? null : (sheetIdOverride === undefined ? activeRecord?.id || null : sheetIdOverride),
+    creatureId: isCreature ? creatureId : null,
+    actorType: isCreature ? "creature" : "character",
     message,
     character,
     timestamp: new Date().toISOString(),
@@ -1822,6 +1867,7 @@ const bestiaryController = createBestiaryController({
   isPhysicalDice: () => physicalDice,
   notify,
   onRoll: notifyRoll,
+  onConvertToCharacterSheet: createCharacterSheetFromNpcRecord,
 });
 
 function dicePreferenceKey() {
@@ -2090,7 +2136,7 @@ function canEditCharacterBuild() {
 }
 
 function renderPlayerEditAccess() {
-  const visible = isDm() && Boolean(activeRecord);
+  const visible = isDm() && Boolean(activeRecord?.owner_id) && activeRecord?.sheet_kind !== "dm-npc";
   elements.playerEditAccess.hidden = !visible;
   if (!visible) return;
   const enabled = activeRecord.player_full_edit_enabled === true;
@@ -4303,50 +4349,63 @@ function rollAttackDamage(attack, { critical = false } = {}) {
   return true;
 }
 
-function resolveChargeBacklash(action) {
+function resolveChargeBacklash(attack, action) {
   if (!action.backlashEnabled) return "";
-  const name = action.backlashName || "Backlash";
-  const trigger = action.backlashTrigger ? ` (${action.backlashTrigger})` : "";
-  const hasSave = Boolean(action.backlashSaveAbility);
-  const damageValid = !action.backlashDamage || parseDamageExpression(action.backlashDamage);
+  const config = backlashConfigFor(attack, action);
+  const secretForPlayer = action.backlashSecret && !isDm();
+  const name = secretForPlayer ? "Backlash check" : config.backlashName || "Backlash";
+  const trigger = !secretForPlayer && config.backlashTrigger ? ` (${config.backlashTrigger})` : "";
+  const hasSave = Boolean(config.backlashSaveAbility);
+  const damageValid = !config.backlashDamage || parseDamageExpression(config.backlashDamage);
+  const customRollValid = !config.backlashRollFormula || parseDamageExpression(config.backlashRollFormula);
   if (!damageValid) return `${name}${trigger}: the DM must correct the backlash damage formula.`;
+  if (!customRollValid) return `${name}${trigger}: the DM must correct the custom backlash roll formula.`;
 
   if (physicalDice) {
     const instructions = [];
-    if (hasSave) instructions.push(`make a DC ${action.backlashSaveDc} ${ABILITY_LABELS[action.backlashSaveAbility]} save`);
-    if (action.backlashDamage) {
-      const type = action.backlashDamageType ? ` ${action.backlashDamageType.toLowerCase()}` : "";
-      const success = hasSave && action.backlashSuccessDamage === "half" ? "; halve it on a successful save" : hasSave && action.backlashSuccessDamage === "none" ? "; no damage on a successful save" : "";
-      instructions.push(`roll ${action.backlashDamage}${type} self-damage${success}`);
+    if (config.backlashRollFormula) instructions.push(`roll ${config.backlashRollFormula}${secretForPlayer || config.backlashAskDm ? " and ask the DM" : " on the backlash table"}`);
+    if (hasSave && !secretForPlayer) instructions.push(`make a DC ${config.backlashSaveDc} ${ABILITY_LABELS[config.backlashSaveAbility]} save`);
+    if (config.backlashDamage && !secretForPlayer) {
+      const type = config.backlashDamageType ? ` ${config.backlashDamageType.toLowerCase()}` : "";
+      const success = hasSave && config.backlashSuccessDamage === "half" ? "; halve it on a successful save" : hasSave && config.backlashSuccessDamage === "none" ? "; no damage on a successful save" : "";
+      instructions.push(`roll ${config.backlashDamage}${type} self-damage${success}`);
     }
-    if (action.backlashFailureEffect) instructions.push(`on failure: ${action.backlashFailureEffect}`);
-    if (action.backlashSuccessEffect) instructions.push(`on success: ${action.backlashSuccessEffect}`);
+    if (!secretForPlayer && config.backlashOutcomes.length) instructions.push(`consult ${config.backlashOutcomes.length} configured result${config.backlashOutcomes.length === 1 ? "" : "s"}`);
+    if (!secretForPlayer && config.backlashFailureEffect) instructions.push(`on failure: ${config.backlashFailureEffect}`);
+    if (!secretForPlayer && config.backlashSuccessEffect) instructions.push(`on success: ${config.backlashSuccessEffect}`);
     return `${name}${trigger}: ${instructions.join("; ") || "resolve the configured consequence"}`;
   }
 
+  const parts = [];
+  if (config.backlashRollFormula) {
+    const custom = rollDamage(config.backlashRollFormula);
+    const outcome = backlashOutcomeForRoll(config.backlashOutcomes, custom.total);
+    parts.push(`${config.backlashRollFormula} → ${formatDamageRoll(custom)}${outcome && !secretForPlayer ? ` · ${outcome.label}: ${outcome.description || "No description entered"}` : ""}`);
+    if (secretForPlayer || config.backlashAskDm) parts.push("ask the DM");
+  }
   let succeeded = false;
   let saveText = "";
-  if (hasSave) {
-    const state = sheetState.savingThrows?.[action.backlashSaveAbility] || { proficiency: 0, rollMode: "normal" };
-    const definition = { ability: action.backlashSaveAbility };
+  if (hasSave && !secretForPlayer) {
+    const state = sheetState.savingThrows?.[config.backlashSaveAbility] || { proficiency: 0, rollMode: "normal" };
+    const definition = { ability: config.backlashSaveAbility };
     const modifier = checkModifier(definition, state);
     const first = 1 + Math.floor(Math.random() * 20);
     const second = state.rollMode === "normal" ? null : 1 + Math.floor(Math.random() * 20);
     const die = state.rollMode === "advantage" ? Math.max(first, second) : state.rollMode === "disadvantage" ? Math.min(first, second) : first;
     const total = die + modifier;
-    succeeded = total >= action.backlashSaveDc;
+    succeeded = total >= config.backlashSaveDc;
     const dice = second == null ? String(first) : `[${first}, ${second}] → ${die}`;
-    saveText = `${ABILITY_LABELS[action.backlashSaveAbility]} save ${dice} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total} (${succeeded ? "success" : "failure"})`;
+    saveText = `${ABILITY_LABELS[config.backlashSaveAbility]} save ${dice} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total} (${succeeded ? "success" : "failure"})`;
   }
-  const parts = saveText ? [saveText] : [];
-  const damageMode = succeeded ? action.backlashSuccessDamage : "full";
-  if (action.backlashDamage && damageMode !== "none") {
-    const damage = rollDamage(action.backlashDamage);
+  if (saveText) parts.push(saveText);
+  const damageMode = succeeded ? config.backlashSuccessDamage : "full";
+  if (config.backlashDamage && damageMode !== "none" && !secretForPlayer) {
+    const damage = rollDamage(config.backlashDamage);
     const total = damageMode === "half" ? Math.floor(damage.total / 2) : damage.total;
-    const type = action.backlashDamageType ? ` ${action.backlashDamageType.toLowerCase()}` : "";
+    const type = config.backlashDamageType ? ` ${config.backlashDamageType.toLowerCase()}` : "";
     parts.push(`${formatDamageRoll(damage)}${damageMode === "half" ? ` → half = ${total}` : ""}${type} self-damage`);
   }
-  const consequence = succeeded ? action.backlashSuccessEffect : action.backlashFailureEffect;
+  const consequence = succeeded ? config.backlashSuccessEffect : config.backlashFailureEffect;
   if (consequence) parts.push(consequence);
   return `${name}${trigger}: ${parts.join("; ") || "effect resolved"}`;
 }
@@ -4376,14 +4435,14 @@ function releaseChargeAction(attack, action) {
       const secondaryType = action.secondaryDamageType ? ` ${action.secondaryDamageType.toLowerCase()}` : "";
       instructions.push(`roll ${action.secondaryDamage}${secondaryType} separately for each of ${secondaryCount} ${label.toLowerCase()}${secondaryCount === 1 ? "" : "s"}`);
     }
-    const backlash = resolveChargeBacklash(action);
+    const backlash = resolveChargeBacklash(attack, action);
     if (backlash) instructions.push(backlash);
     if (action.notes) instructions.push(action.notes);
     if (!instructions.length) instructions.push("resolve the configured release effect");
     const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
     renderAttacks();
     markDirty();
-    notifyRoll(`${action.name || "Charge release"}: ${instructions.join("; ")}. ${remaining}.`);
+    notifyRoll(`${action.name || "Charge release"}: ${instructions.join("; ")}. ${remaining}.`, { publish: !(isDm() && action.backlashSecret) });
     return;
   }
 
@@ -4398,14 +4457,14 @@ function releaseChargeAction(attack, action) {
   const results = primary ? [`Main ${formatDamageRoll(primary)}${damageType}`] : [];
   const secondaryType = action.secondaryDamageType ? ` ${action.secondaryDamageType.toLowerCase()}` : "";
   secondaryRolls.forEach((secondary, index) => results.push(`${action.secondaryLabel || "Secondary"} ${index + 1} ${formatDamageRoll(secondary)}${secondaryType}`));
-  const backlash = resolveChargeBacklash(action);
+  const backlash = resolveChargeBacklash(attack, action);
   if (backlash) results.push(backlash);
   if (action.notes) results.push(action.notes);
   if (!results.length) results.push("Release resolved");
   const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
   renderAttacks();
   markDirty();
-  notifyRoll(`${action.name || "Charge release"}: ${results.join("; ")}. ${remaining}.`);
+  notifyRoll(`${action.name || "Charge release"}: ${results.join("; ")}. ${remaining}.`, { publish: !(isDm() && action.backlashSecret) });
 }
 
 function resolveHitEffect(attack, effect, outcome = "failure") {
@@ -4634,10 +4693,12 @@ function renderAttacks() {
         addAction.textContent = "Add release action";
         addAction.addEventListener("click", () => {
           attack.chargeActions.push({
+            id: makeEntryId(),
             name: "Charge Release", cost: 1, damage: "1d6", damageType: attack.damageType || "",
             secondaryEnabled: false, secondaryLabel: "Secondary target", secondaryCount: 0,
             secondaryDamage: "", secondaryDamageType: attack.damageType || "",
-            backlashEnabled: false, backlashName: "Backlash", backlashTrigger: "When this release is used",
+            backlashEnabled: false, backlashSecret: false, backlashName: "Backlash", backlashTrigger: "When this release is used",
+            backlashRollFormula: "", backlashAskDm: false, backlashOutcomes: [],
             backlashSaveAbility: "", backlashSaveDc: 10, backlashDamage: "", backlashDamageType: "",
             backlashSuccessDamage: "none", backlashFailureEffect: "", backlashSuccessEffect: "", notes: "",
           });
@@ -4710,7 +4771,10 @@ function renderAttacks() {
           backlashDetails.className = "charge-backlash charge-action-field--wide";
           backlashDetails.open = action.backlashEnabled;
           const backlashSummary = document.createElement("summary");
-          backlashSummary.textContent = action.backlashEnabled ? `Backlash enabled · ${action.backlashName || "Backlash"}` : "Optional backlash or risk";
+          const backlashConfig = backlashConfigFor(attack, action);
+          backlashSummary.textContent = action.backlashEnabled
+            ? `${action.backlashSecret ? "DM-only backlash" : "Backlash enabled"} · ${backlashConfig.backlashName || "Backlash"}`
+            : "Optional backlash or risk";
           const backlashToggle = document.createElement("label");
           backlashToggle.className = "charge-action-toggle";
           const backlashCheckbox = document.createElement("input");
@@ -4722,6 +4786,49 @@ function renderAttacks() {
           const backlashFields = document.createElement("div");
           backlashFields.className = "charge-backlash-fields";
           if (action.backlashEnabled) {
+            const updateBacklash = (key, value, { rerender = false } = {}) => {
+              backlashConfig[key] = value;
+              if (action.backlashSecret) {
+                if (key === "backlashRollFormula" || key === "backlashAskDm") { action[key] = value; markDirty(); }
+                queueWeaponBacklashSecretSave(attack, action);
+              } else markDirty();
+              if (rerender) renderAttacks();
+            };
+            const makeBacklashInput = (labelText, key, placeholder, type = "text", minimum = "", multiline = false) => {
+              const label = document.createElement("label");
+              label.className = `charge-action-field charge-action-field--${key}`;
+              label.append(document.createTextNode(labelText));
+              const input = document.createElement(multiline ? "textarea" : "input");
+              if (!multiline) input.type = type;
+              input.value = backlashConfig[key] ?? "";
+              input.placeholder = placeholder;
+              input.dataset.dmOnly = "";
+              if (multiline) { input.rows = 3; input.wrap = "soft"; }
+              if (type === "number") { input.min = minimum; input.inputMode = "numeric"; }
+              input.addEventListener("input", () => updateBacklash(key, type === "number" ? Math.max(Number(minimum) || 0, Math.floor(Number(input.value) || 0)) : input.value));
+              label.append(input);
+              return label;
+            };
+
+            const secrecy = document.createElement("label");
+            secrecy.className = "charge-action-toggle charge-action-field--wide charge-backlash-secret-toggle";
+            const secretCheckbox = document.createElement("input"); secretCheckbox.type = "checkbox"; secretCheckbox.checked = action.backlashSecret; secretCheckbox.dataset.dmOnly = "";
+            secretCheckbox.addEventListener("change", async () => {
+              if (secretCheckbox.checked) {
+                action.backlashSecret = true;
+                weaponBacklashSecrets.set(weaponBacklashSecretKey(attack.id, action.id), normalizeBacklashConfig(action));
+                action.backlashName = "Backlash"; action.backlashTrigger = ""; action.backlashSaveAbility = ""; action.backlashSaveDc = 10;
+                action.backlashDamage = ""; action.backlashDamageType = ""; action.backlashFailureEffect = ""; action.backlashSuccessEffect = ""; action.backlashOutcomes = [];
+                queueWeaponBacklashSecretSave(attack, action);
+              } else {
+                Object.assign(action, normalizeBacklashConfig(weaponBacklashSecrets.get(weaponBacklashSecretKey(attack.id, action.id)) || action));
+                action.backlashSecret = false;
+                await removeWeaponBacklashSecret(attack, action);
+              }
+              markDirty(); renderAttacks();
+            });
+            secrecy.append(secretCheckbox, document.createTextNode(" Keep the backlash details and result table visible only to the DM"));
+
             const saveLabel = document.createElement("label");
             saveLabel.className = "charge-action-field charge-action-field--backlashSaveAbility";
             saveLabel.textContent = "Saving throw";
@@ -4729,8 +4836,8 @@ function renderAttacks() {
             save.dataset.dmOnly = "";
             save.innerHTML = '<option value="">No save</option>';
             Object.entries(ABILITY_LABELS).forEach(([value, labelText]) => { const option = document.createElement("option"); option.value = value; option.textContent = labelText; save.append(option); });
-            save.value = action.backlashSaveAbility;
-            save.addEventListener("change", () => { action.backlashSaveAbility = save.value; renderAttacks(); markDirty(); });
+            save.value = backlashConfig.backlashSaveAbility;
+            save.addEventListener("change", () => updateBacklash("backlashSaveAbility", save.value, { rerender: true }));
             saveLabel.append(save);
 
             const successLabel = document.createElement("label");
@@ -4739,21 +4846,59 @@ function renderAttacks() {
             const success = document.createElement("select");
             success.dataset.dmOnly = "";
             success.innerHTML = '<option value="none">None</option><option value="half">Half</option><option value="full">Full</option>';
-            success.value = action.backlashSuccessDamage;
-            success.addEventListener("change", () => { action.backlashSuccessDamage = success.value; markDirty(); });
+            success.value = backlashConfig.backlashSuccessDamage;
+            success.addEventListener("change", () => updateBacklash("backlashSuccessDamage", success.value));
             successLabel.append(success);
 
+            const askDm = document.createElement("label");
+            askDm.className = "charge-action-toggle charge-action-field--wide";
+            const askDmCheckbox = document.createElement("input"); askDmCheckbox.type = "checkbox"; askDmCheckbox.checked = backlashConfig.backlashAskDm; askDmCheckbox.dataset.dmOnly = "";
+            askDmCheckbox.addEventListener("change", () => updateBacklash("backlashAskDm", askDmCheckbox.checked));
+            askDm.append(askDmCheckbox, document.createTextNode(" After rolling, tell the player to ask the DM"));
+
             backlashFields.append(
-              makeActionInput("Backlash name", "backlashName", "Crossing the Streams"),
-              makeActionInput("Trigger", "backlashTrigger", "When the three-charge release is used"),
+              secrecy,
+              makeBacklashInput("Backlash name", "backlashName", "Crossing the Streams"),
+              makeBacklashInput("Trigger", "backlashTrigger", "When the three-charge release is used"),
+              makeBacklashInput("Custom roll (optional)", "backlashRollFormula", "1d6"),
+              askDm,
               saveLabel,
-              makeActionInput("Save DC", "backlashSaveDc", "15", "number", "1"),
-              makeActionInput("Self-damage", "backlashDamage", "2d6"),
-              makeActionInput("Damage type", "backlashDamageType", "Lightning"),
+              makeBacklashInput("Save DC", "backlashSaveDc", "15", "number", "1"),
+              makeBacklashInput("Self-damage", "backlashDamage", "2d6"),
+              makeBacklashInput("Damage type", "backlashDamageType", "Lightning"),
               successLabel,
-              makeActionInput("Failure consequence", "backlashFailureEffect", "Stunned until the end of your next turn", "text", "", true),
-              makeActionInput("Success consequence", "backlashSuccessEffect", "You keep control", "text", "", true),
+              makeBacklashInput("Failure consequence", "backlashFailureEffect", "Stunned until the end of your next turn", "text", "", true),
+              makeBacklashInput("Success consequence", "backlashSuccessEffect", "You keep control", "text", "", true),
             );
+
+            const table = document.createElement("section");
+            table.className = "backlash-outcome-builder charge-action-field--wide";
+            const tableHeading = document.createElement("div"); tableHeading.className = "backlash-outcome-heading";
+            const tableTitle = document.createElement("strong"); tableTitle.textContent = "Custom backlash results";
+            const addOutcome = document.createElement("button"); addOutcome.type = "button"; addOutcome.className = "button button--secondary"; addOutcome.dataset.dmOnly = ""; addOutcome.textContent = "Add result";
+            addOutcome.addEventListener("click", () => {
+              backlashConfig.backlashOutcomes.push(normalizeBacklashOutcome({ match: backlashConfig.backlashOutcomes.length + 1, label: "New result" }, backlashConfig.backlashOutcomes.length));
+              if (action.backlashSecret) queueWeaponBacklashSecretSave(attack, action); else markDirty();
+              renderAttacks();
+            });
+            tableHeading.append(tableTitle, addOutcome); table.append(tableHeading);
+            const outcomeList = document.createElement("div"); outcomeList.className = "backlash-outcome-list";
+            backlashConfig.backlashOutcomes.forEach((outcome, outcomeIndex) => {
+              const row = document.createElement("article"); row.className = "backlash-outcome-row";
+              for (const [labelText, key, placeholder] of [["Roll / range", "match", "1 or 2-3"], ["Name", "label", "Sparks"], ["Effect", "description", "Describe what happens"]]) {
+                const label = document.createElement("label"); label.append(document.createTextNode(labelText));
+                const input = key === "description" ? document.createElement("textarea") : document.createElement("input");
+                input.value = outcome[key] || ""; input.placeholder = placeholder; input.dataset.dmOnly = "";
+                if (key === "description") { input.rows = 2; input.wrap = "soft"; }
+                input.addEventListener("input", () => { outcome[key] = input.value; if (action.backlashSecret) queueWeaponBacklashSecretSave(attack, action); else markDirty(); });
+                label.append(input); row.append(label);
+              }
+              const remove = document.createElement("button"); remove.type = "button"; remove.className = "charge-action-remove"; remove.dataset.dmOnly = ""; remove.textContent = "×"; remove.setAttribute("aria-label", `Remove backlash result ${outcomeIndex + 1}`);
+              remove.addEventListener("click", () => { backlashConfig.backlashOutcomes.splice(outcomeIndex, 1); if (action.backlashSecret) queueWeaponBacklashSecretSave(attack, action); else markDirty(); renderAttacks(); });
+              row.append(remove); outcomeList.append(row);
+            });
+            if (!backlashConfig.backlashOutcomes.length) outcomeList.append(Object.assign(document.createElement("small"), { textContent: "No result rows yet. A roll can still simply tell the player to ask the DM." }));
+            table.append(outcomeList); backlashFields.append(table);
           }
           backlashDetails.append(backlashSummary, backlashToggle, backlashFields);
           editor.append(backlashDetails);
@@ -4764,7 +4909,7 @@ function renderAttacks() {
           removeAction.dataset.dmOnly = "";
           removeAction.textContent = "×";
           removeAction.setAttribute("aria-label", `Remove ${action.name || "charge release"}`);
-          removeAction.addEventListener("click", () => { attack.chargeActions.splice(actionIndex, 1); renderAttacks(); markDirty(); });
+          removeAction.addEventListener("click", () => { if (action.backlashSecret) void removeWeaponBacklashSecret(attack, action); attack.chargeActions.splice(actionIndex, 1); renderAttacks(); markDirty(); });
           editor.append(removeAction);
           actionEditors.append(editor);
         });
@@ -4970,10 +5115,11 @@ function renderAttacks() {
             secondary.textContent = `${action.secondaryCount} ${String(action.secondaryLabel || "secondary target").toLowerCase()}${action.secondaryCount === 1 ? "" : "s"} × ${action.secondaryDamage || "damage not set"}${action.secondaryDamageType ? ` ${action.secondaryDamageType}` : ""}`;
             mechanics.append(secondary);
           }
-          if (action.backlashEnabled) {
+          if (action.backlashEnabled && (!action.backlashSecret || isDm())) {
+            const backlashConfig = backlashConfigFor(attack, action);
             const backlash = document.createElement("span");
             backlash.className = "charge-release-backlash";
-            backlash.textContent = `⚠ ${action.backlashName || "Backlash"}${action.backlashSaveAbility ? ` · DC ${action.backlashSaveDc} ${ABILITY_LABELS[action.backlashSaveAbility]}` : ""}`;
+            backlash.textContent = `⚠ ${backlashConfig.backlashName || "Backlash"}${backlashConfig.backlashRollFormula ? ` · ${backlashConfig.backlashRollFormula} table` : ""}${backlashConfig.backlashSaveAbility ? ` · DC ${backlashConfig.backlashSaveDc} ${ABILITY_LABELS[backlashConfig.backlashSaveAbility]}` : ""}${action.backlashSecret ? " · DM only" : ""}`;
             mechanics.append(backlash);
           }
           if (action.notes) {
@@ -5152,6 +5298,7 @@ function renderAttacks() {
     removeButton.addEventListener("click", () => {
       if (!canEditCharacterBuild()) return;
       const removedName = attack.name || "Attack";
+      void removeWeaponBacklashSecretsForAttack(attack);
       sheetState.attacks.splice(index, 1);
       renderAttacks();
       markDirty();
@@ -5171,6 +5318,7 @@ function renderAttacks() {
 function addAttack() {
   if (!canEditCharacterBuild()) return;
   sheetState.attacks.push({
+    id: makeEntryId(),
     name: "", catalogKey: "", attackBonus: 0, damage: "", damageType: "", range: "", notes: "",
     attackMode: "melee", attackProficient: true, attackExtraBonus: 0,
     usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
@@ -6008,6 +6156,7 @@ async function loadRecord(record, announce = false) {
   activeRecord = record;
   trainingEditMode = false;
   sheetState = normalizeSheet(record.data, record.player_name || "");
+  await loadWeaponBacklashSecrets(record.id);
   dirty = false;
   elements.emptySheet.hidden = true;
   elements.sheetForm.hidden = false;
@@ -6018,6 +6167,63 @@ async function loadRecord(record, announce = false) {
   await migrateCustomSpellsToCampaign();
   renderRosterSelection();
   if (announce) notify(`Viewing ${sheetState.identity.name}.`);
+}
+
+function weaponBacklashSecretKey(attackId, actionId) {
+  return `${attackId}:${actionId}`;
+}
+
+async function loadWeaponBacklashSecrets(sheetId) {
+  for (const timer of weaponBacklashSecretTimers.values()) clearTimeout(timer);
+  weaponBacklashSecretTimers.clear();
+  weaponBacklashSecrets = new Map();
+  if (!isDm() || !sheetId) return;
+  const { data, error } = await supabase.from("weapon_backlash_secrets")
+    .select("attack_id, action_id, data")
+    .eq("sheet_id", sheetId);
+  if (error) return;
+  for (const row of data || []) {
+    weaponBacklashSecrets.set(weaponBacklashSecretKey(row.attack_id, row.action_id), normalizeBacklashConfig(row.data));
+  }
+}
+
+function backlashConfigFor(attack, action) {
+  if (!action?.backlashSecret || !isDm()) return action;
+  const key = weaponBacklashSecretKey(attack.id, action.id);
+  if (!weaponBacklashSecrets.has(key)) weaponBacklashSecrets.set(key, normalizeBacklashConfig(action));
+  return weaponBacklashSecrets.get(key);
+}
+
+function queueWeaponBacklashSecretSave(attack, action) {
+  if (!isDm() || !activeRecord || !action.backlashSecret) return;
+  const key = weaponBacklashSecretKey(attack.id, action.id);
+  clearTimeout(weaponBacklashSecretTimers.get(key));
+  weaponBacklashSecretTimers.set(key, setTimeout(async () => {
+    weaponBacklashSecretTimers.delete(key);
+    const data = normalizeBacklashConfig(weaponBacklashSecrets.get(key) || action);
+    const { error } = await supabase.from("weapon_backlash_secrets").upsert({
+      sheet_id: activeRecord.id, attack_id: attack.id, action_id: action.id, data, updated_by: currentUser.id,
+    }, { onConflict: "sheet_id,attack_id,action_id" });
+    if (error) notify("The private backlash details could not be saved. Run dm-table-controls-upgrade.sql if this is the first time using them.");
+  }, 500));
+}
+
+async function removeWeaponBacklashSecret(attack, action) {
+  if (!isDm() || !activeRecord) return;
+  const key = weaponBacklashSecretKey(attack.id, action.id);
+  clearTimeout(weaponBacklashSecretTimers.get(key));
+  weaponBacklashSecretTimers.delete(key);
+  weaponBacklashSecrets.delete(key);
+  await supabase.from("weapon_backlash_secrets").delete()
+    .eq("sheet_id", activeRecord.id).eq("attack_id", attack.id).eq("action_id", action.id);
+}
+
+async function removeWeaponBacklashSecretsForAttack(attack) {
+  if (!isDm() || !activeRecord || !attack?.id) return;
+  for (const key of [...weaponBacklashSecrets.keys()]) {
+    if (key.startsWith(`${attack.id}:`)) weaponBacklashSecrets.delete(key);
+  }
+  await supabase.from("weapon_backlash_secrets").delete().eq("sheet_id", activeRecord.id).eq("attack_id", attack.id);
 }
 
 function clearSheet() {
@@ -6155,7 +6361,8 @@ function renderRosterSelection() {
   if (!currentProfile || currentProfile.role !== "dm") return;
   elements.rosterList.replaceChildren();
   const players = rosterProfiles.filter((profile) => profile.role === "player");
-  elements.rosterCount.textContent = `${players.length} player${players.length === 1 ? "" : "s"}`;
+  const dmNpcSheets = rosterSheets.filter((sheet) => sheet.sheet_kind === "dm-npc" || !sheet.owner_id);
+  elements.rosterCount.textContent = `${players.length} player${players.length === 1 ? "" : "s"}${dmNpcSheets.length ? ` · ${dmNpcSheets.length} full NPC sheet${dmNpcSheets.length === 1 ? "" : "s"}` : ""}`;
 
   for (const player of players) {
     const record = rosterSheets.find((sheet) => sheet.owner_id === player.id);
@@ -6173,6 +6380,16 @@ function renderRosterSelection() {
       if (record) await loadRecord(record, true);
       else await createSheetFor(player);
     });
+    elements.rosterList.append(button);
+  }
+  for (const record of dmNpcSheets.sort((a, b) => a.character_name.localeCompare(b.character_name))) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `roster-button roster-button--npc${record.id === activeRecord?.id ? " is-active" : ""}`;
+    const name = document.createElement("strong"); name.textContent = record.character_name;
+    const caption = document.createElement("small"); caption.textContent = "DM-controlled full NPC sheet";
+    button.append(name, caption);
+    button.addEventListener("click", () => void loadRecord(record, true));
     elements.rosterList.append(button);
   }
   renderPlayerEditAccess();
@@ -6202,6 +6419,42 @@ async function createSheetFor(player) {
   notify(`Character sheet created for ${player.display_name}.`);
 }
 
+async function createCharacterSheetFromNpcRecord(creatureRecord) {
+  if (!isDm() || !creatureRecord?.id) return null;
+  const existing = rosterSheets.find((sheet) => sheet.source_creature_id === creatureRecord.id);
+  if (existing) {
+    await bestiaryController.close();
+    await loadRecord(existing, true);
+    notify(`${existing.character_name} already has a full character sheet; it is open now.`);
+    return existing;
+  }
+  const converted = normalizeSheet(
+    characterSheetFromNpc(creatureRecord.data, defaultSheet("DM-controlled NPC")),
+    "DM-controlled NPC",
+  );
+  const { data, error } = await supabase.from("character_sheets").insert({
+    owner_id: null,
+    player_name: "DM-controlled NPC",
+    character_name: converted.identity.name,
+    data: converted,
+    sheet_kind: "dm-npc",
+    source_creature_id: creatureRecord.id,
+    updated_by: currentUser.id,
+  }).select(SHEET_COLUMNS).single();
+  if (error) {
+    notify(error.message?.includes("sheet_kind") || error.message?.includes("owner_id") || error.message?.includes("source_creature_id")
+      ? "Run dm-table-controls-upgrade.sql in Supabase before creating a full NPC character sheet."
+      : friendlyError(error));
+    return null;
+  }
+  rosterSheets.push(data);
+  await bestiaryController.close();
+  await loadRecord(data);
+  renderRosterSelection();
+  notify(`${data.character_name} now has a complete DM-controlled character sheet.`);
+  return data;
+}
+
 async function fetchPortalData() {
   const myRoute = ++routeRevision;
   const { data: profile, error: profileError } = await supabase
@@ -6219,6 +6472,7 @@ async function fetchPortalData() {
   await loadPartyCompanions();
   loadDicePreference();
   loadHelperPreference();
+  loadRollHistoryCreaturePreference();
   loadRollHistory();
   await loadSharedRollHistory();
   subscribeToRollFeed();
@@ -6420,6 +6674,11 @@ elements.rollHistoryToggle.addEventListener("click", () => {
 });
 elements.rollHistoryClose.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = true;
+});
+elements.rollHistoryCreatureToggle.addEventListener("change", () => {
+  showCreatureRolls = elements.rollHistoryCreatureToggle.checked;
+  saveRollHistoryCreaturePreference();
+  renderRollHistory();
 });
 elements.rollHistoryClear.addEventListener("click", async () => {
   if (sharedRollsEnabled) {

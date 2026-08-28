@@ -149,6 +149,7 @@ eleventyExcludeFromCollections: true
     </div>
     <div id="dm-creature-roster-list" class="dm-creature-roster-list"></div>
     <p id="dm-creature-roster-empty" class="dm-creature-roster-empty">No NPCs or monsters are active. Open Bestiary &amp; NPCs and check <strong>Show in active roster</strong> on a saved creature.</p>
+    <div id="dm-creature-controller" class="dm-creature-controller" hidden></div>
   </section>
 
   <section id="empty-sheet" class="center-card" hidden>
@@ -614,6 +615,10 @@ eleventyExcludeFromCollections: true
       <div><p class="eyebrow">Dice ledger</p><h2>Roll history</h2></div>
       <button id="roll-history-close" class="roll-history-close" type="button" aria-label="Close roll history">×</button>
     </header>
+    <label class="roll-history-creature-filter">
+      <input id="roll-history-creature-toggle" type="checkbox" checked>
+      <span><strong>Show NPC &amp; monster rolls</strong><small id="roll-history-filter-note">Creature rolls are visible.</small></span>
+    </label>
     <div id="roll-history-list" class="roll-history-list"></div>
     <div class="roll-history-footer">
       <small id="roll-history-scope" data-live="false">This browser only · shared feed unavailable</small>

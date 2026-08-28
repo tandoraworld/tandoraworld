@@ -91,15 +91,51 @@ function node(tag, className = "", text = "") {
   return element;
 }
 
+function normalizeDiceFormula(value) {
+  return String(value || "")
+    .replace(/[−–—]/g, "-")
+    .replace(/\s*([+\-])\s*/g, " $1 ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function inferFeatureRolls(description = "") {
+  const text = String(description || "");
+  const attack = text.match(/\b(?:Melee|Ranged|Melee or Ranged)\s+(?:Weapon|Spell)\s+Attack:\s*([+\-−]\s*\d+)\s*to hit/i);
+  const attackBonus = attack ? Number(attack[1].replace(/−/g, "-").replace(/\s+/g, "")) : null;
+  const damageSource = text.match(/\bHit:\s*([\s\S]*?)(?=\n\n|\b(?:A creature|The target|Each creature)\b[^.]*?must\b|$)/i)?.[1] || text;
+  const parenthetical = [...damageSource.matchAll(/\((\d+d\d+(?:\s*[+\-−]\s*\d+)*)\)/gi)].map((match) => normalizeDiceFormula(match[1]));
+  const formulas = parenthetical.length
+    ? parenthetical
+    : [...damageSource.matchAll(/\b(\d+d\d+(?:\s*[+\-−]\s*\d+)*)\b/gi)].map((match) => normalizeDiceFormula(match[1]));
+  const unique = [...new Set(formulas.filter(Boolean))];
+  return { attackBonus, damage: unique.join(" + "), damageParts: unique };
+}
+
 function normalizeFeature(entry = {}) {
+  const description = String(entry.description || "");
+  const inferred = inferFeatureRolls(description);
   const attackValue = entry.attackBonus;
+  const attackIsBlank = attackValue === null || attackValue === undefined || attackValue === "";
+  const damageIsBlank = !String(entry.damage || "").trim();
+  const attackAuto = entry.attackAuto === true || (entry.attackAuto !== false && attackIsBlank);
+  const damageAuto = entry.damageAuto === true || (entry.damageAuto !== false && damageIsBlank);
+  const chargesMaximum = Math.max(1, wholeNumber(entry.chargesMax, 1));
   return {
     id: String(entry.id || entryId()),
     name: String(entry.name || "New feature"),
-    description: String(entry.description || ""),
-    attackBonus: attackValue === null || attackValue === undefined || attackValue === "" ? null : wholeNumber(attackValue),
-    damage: String(entry.damage || ""),
+    description,
+    attackBonus: attackAuto ? inferred.attackBonus : (attackIsBlank ? null : wholeNumber(attackValue)),
+    damage: damageAuto ? inferred.damage : (damageIsBlank ? "" : normalizeDiceFormula(entry.damage)),
+    attackAuto,
+    damageAuto,
     rollMode: ["normal", "advantage", "disadvantage"].includes(entry.rollMode) ? entry.rollMode : "normal",
+    chargesEnabled: entry.chargesEnabled === true,
+    chargesMax: chargesMaximum,
+    chargesCurrent: Math.max(0, Math.min(chargesMaximum, wholeNumber(entry.chargesCurrent, chargesMaximum))),
+    chargeCost: Math.max(1, wholeNumber(entry.chargeCost, 1)),
+    chargeRecharge: String(entry.chargeRecharge || "Manual"),
+    chargeNotes: String(entry.chargeNotes || ""),
   };
 }
 
@@ -152,6 +188,7 @@ function blankCreature(kind = "npc", mode = "quick") {
     description: "",
     notes: "",
     shareRolls: false,
+    activeRoster: false,
   };
 }
 
@@ -178,6 +215,7 @@ function normalizeCreature(data = {}, kind = "monster", mode = "full") {
   for (const [key] of FEATURE_GROUPS) result[key] = Array.isArray(result[key]) ? result[key].map(normalizeFeature) : [];
   result.spellSlots = Array.isArray(result.spellSlots) ? result.spellSlots.map((value) => Math.max(0, wholeNumber(value))) : [];
   result.shareRolls = result.shareRolls === true;
+  result.activeRoster = result.activeRoster === true;
   return result;
 }
 
@@ -236,7 +274,7 @@ function searchableCreature(data, fallback = {}) {
 
 export const BESTIARY_TESTING = {
   normalizeCreature, blankCreature, parseDiceExpression, parseBonusEntries, savingThrowBonus, crNumber,
-  creatureHasSpell, appendCreatureSpell, filteredSpellCatalog,
+  creatureHasSpell, appendCreatureSpell, filteredSpellCatalog, normalizeFeature, inferFeatureRolls,
 };
 
 export function createBestiaryController({
@@ -254,6 +292,8 @@ export function createBestiaryController({
     newQuick: $("bestiary-new-quick"), newFull: $("bestiary-new-full"), tabCreatures: $("bestiary-tab-creatures"),
     tabTemplates: $("bestiary-tab-templates"), resultsLabel: $("bestiary-results-label"), resultsCount: $("bestiary-results-count"),
     results: $("bestiary-results"), detail: $("bestiary-detail"),
+    activeRoster: $("dm-creature-roster"), activeRosterCount: $("dm-creature-roster-count"),
+    activeRosterList: $("dm-creature-roster-list"), activeRosterEmpty: $("dm-creature-roster-empty"),
   };
 
   let enabled = false;
@@ -263,12 +303,14 @@ export function createBestiaryController({
   let activeTab = "creatures";
   let selectedType = "";
   let selectedId = "";
+  let editing = false;
   let dirty = false;
   let saving = false;
   let revision = 0;
   let saveTimer;
   let realtimeChannel;
   let lastLocalSaveAt = 0;
+  let loadingPromise;
 
   function setSaveState(text, state = "saved") {
     elements.saveState.textContent = text;
@@ -338,6 +380,7 @@ export function createBestiaryController({
       saveTimer = setTimeout(() => void saveActive(), 120);
     }
     renderList();
+    renderActiveRoster();
     return true;
   }
 
@@ -535,6 +578,41 @@ export function createBestiaryController({
     return rollFormula(`${feature.name || "Action"} damage`, feature.damage, creature, options);
   }
 
+  function featureHasCharges(feature) {
+    return feature?.chargesEnabled === true;
+  }
+
+  function featureHasEnoughCharges(feature) {
+    return !featureHasCharges(feature) || feature.chargesCurrent >= feature.chargeCost;
+  }
+
+  function adjustFeatureCharges(feature, amount, data) {
+    const next = Math.max(0, Math.min(feature.chargesMax, feature.chargesCurrent + amount));
+    if (next === feature.chargesCurrent) return;
+    feature.chargesCurrent = next;
+    markDirty();
+    renderDetail();
+    renderActiveRoster();
+    notify(`${feature.name}: ${feature.chargesCurrent} of ${feature.chargesMax} charges remaining.`);
+  }
+
+  function renderFeatureChargeControls(feature, data, { compact = false } = {}) {
+    if (!featureHasCharges(feature)) return null;
+    const controls = node("div", `bestiary-feature-charges${compact ? " is-compact" : ""}`);
+    const status = node("span", "bestiary-feature-charge-status", `${feature.chargesCurrent} / ${feature.chargesMax} charges`);
+    const spend = node("button", "button button--secondary", `Spend ${feature.chargeCost}`); spend.type = "button";
+    spend.disabled = !featureHasEnoughCharges(feature);
+    spend.addEventListener("click", () => adjustFeatureCharges(feature, -feature.chargeCost, data));
+    const restore = node("button", "button button--secondary", "+1"); restore.type = "button";
+    restore.disabled = feature.chargesCurrent >= feature.chargesMax;
+    restore.addEventListener("click", () => adjustFeatureCharges(feature, 1, data));
+    controls.append(status, spend, restore);
+    if (!compact && (feature.chargeRecharge || feature.chargeNotes)) {
+      controls.append(node("small", "", [feature.chargeRecharge ? `Recharge: ${feature.chargeRecharge}` : "", feature.chargeNotes].filter(Boolean).join(" · ")));
+    }
+    return controls;
+  }
+
   function renderDiceDesk(data, { editable = false } = {}) {
     const { wrapper, header } = section("Dice & rolls", "Uses the portal’s Digital / Physical setting and records every result in Roll History");
     wrapper.classList.add("bestiary-dice-desk");
@@ -619,16 +697,23 @@ export function createBestiaryController({
         const buttons = node("div");
         if (feature.attackBonus !== null) {
           const attack = node("button", "button button--primary", `Attack ${signed(feature.attackBonus)}`); attack.type = "button";
+          attack.disabled = !featureHasEnoughCharges(feature);
+          if (attack.disabled) attack.title = "Not enough charges";
           attack.addEventListener("click", () => rollD20(`${feature.name} attack`, feature.attackBonus, mode.value, data)); buttons.append(attack);
         }
         if (parseDiceExpression(feature.damage)) {
           const damage = node("button", "button button--secondary", `Damage ${feature.damage}`); damage.type = "button";
+          damage.disabled = !featureHasEnoughCharges(feature);
           damage.addEventListener("click", () => rollDamage(feature, data));
           const critical = node("button", "button button--secondary", "Critical damage"); critical.type = "button";
+          critical.disabled = !featureHasEnoughCharges(feature);
           critical.addEventListener("click", () => rollDamage(feature, data, { critical: true }));
           buttons.append(damage, critical);
         }
-        card.append(title, buttons); combatGrid.append(card);
+        card.append(title, buttons);
+        const charges = renderFeatureChargeControls(feature, data, { compact: true });
+        if (charges) card.append(charges);
+        combatGrid.append(card);
       }
       combat.append(combatGrid); wrapper.append(combat);
     }
@@ -697,11 +782,15 @@ export function createBestiaryController({
       });
       top.append(name, remove);
       const rollFields = node("div", "bestiary-feature-roll-fields");
+      const attackField = editorField(feature.attackAuto ? "Attack bonus · auto" : "Attack bonus · custom", feature.attackBonus ?? "", (value, control) => {
+        feature.attackBonus = control.value === "" ? null : wholeNumber(value); feature.attackAuto = false; markDirty();
+      }, { type: "number", placeholder: "Derived from description" });
+      const damageField = editorField(feature.damageAuto ? "Damage dice · auto" : "Damage dice · custom", feature.damage, (value) => {
+        feature.damage = normalizeDiceFormula(value); feature.damageAuto = false; markDirty();
+      }, { placeholder: "Derived from description" });
       rollFields.append(
-        editorField("Attack bonus", feature.attackBonus ?? "", (value, control) => {
-          feature.attackBonus = control.value === "" ? null : wholeNumber(value); markDirty();
-        }, { type: "number", placeholder: "+5" }),
-        editorField("Damage dice", feature.damage, (value) => { feature.damage = value; markDirty(); }, { placeholder: "1d8 + 3" }),
+        attackField,
+        damageField,
         editorField("Roll", feature.rollMode, (value) => { feature.rollMode = value; markDirty(); }, {
           options: ["normal", "advantage", "disadvantage"], placeholder: null,
         }),
@@ -709,6 +798,55 @@ export function createBestiaryController({
       const description = document.createElement("textarea");
       description.rows = 4; description.wrap = "soft"; description.value = feature.description; description.placeholder = "Complete rules, reach or range, target, save, outcome, recharge…";
       description.addEventListener("input", () => { feature.description = description.value; markDirty(); });
+      description.addEventListener("change", () => {
+        const inferred = inferFeatureRolls(feature.description);
+        if (feature.attackAuto) feature.attackBonus = inferred.attackBonus;
+        if (feature.damageAuto) feature.damage = inferred.damage;
+        markDirty();
+        renderDetail();
+      });
+      const tools = node("div", "bestiary-feature-editor-tools");
+      const autofill = node("button", "text-button", "Autofill rolls from description"); autofill.type = "button";
+      autofill.addEventListener("click", () => {
+        const inferred = inferFeatureRolls(feature.description);
+        feature.attackBonus = inferred.attackBonus;
+        feature.damage = inferred.damage;
+        feature.attackAuto = true;
+        feature.damageAuto = true;
+        markDirty();
+        renderDetail();
+        notify(inferred.attackBonus !== null || inferred.damage
+          ? `${feature.name} roll fields refreshed from its description.`
+          : `No attack bonus or damage dice were found in ${feature.name}’s description.`);
+      });
+      tools.append(autofill, node("small", "", "Autofilled values remain editable; typing a replacement changes that field to Custom."));
+
+      const chargeBuilder = document.createElement("details");
+      chargeBuilder.className = "bestiary-feature-charge-builder";
+      chargeBuilder.open = feature.chargesEnabled;
+      const chargeSummary = node("summary", "", feature.chargesEnabled ? `Charges · ${feature.chargesCurrent}/${feature.chargesMax}` : "Add optional charges");
+      const chargeToggle = node("label", "bestiary-charge-toggle");
+      const chargeEnabled = document.createElement("input"); chargeEnabled.type = "checkbox"; chargeEnabled.checked = feature.chargesEnabled;
+      chargeEnabled.addEventListener("change", () => {
+        feature.chargesEnabled = chargeEnabled.checked;
+        if (feature.chargesEnabled && feature.chargesCurrent <= 0) feature.chargesCurrent = feature.chargesMax;
+        markDirty(); renderDetail();
+      });
+      chargeToggle.append(chargeEnabled, node("span", "", "Track charges for this attack or action"));
+      const chargeFields = node("div", "bestiary-feature-charge-fields");
+      chargeFields.hidden = !feature.chargesEnabled;
+      chargeFields.append(
+        editorField("Maximum", feature.chargesMax, (value) => {
+          feature.chargesMax = Math.max(1, wholeNumber(value, 1)); feature.chargesCurrent = Math.min(feature.chargesCurrent, feature.chargesMax); markDirty();
+        }, { type: "number", min: 1 }),
+        editorField("Current", feature.chargesCurrent, (value) => { feature.chargesCurrent = Math.max(0, Math.min(feature.chargesMax, wholeNumber(value))); markDirty(); }, { type: "number", min: 0 }),
+        editorField("Cost per use", feature.chargeCost, (value) => { feature.chargeCost = Math.max(1, wholeNumber(value, 1)); markDirty(); }, { type: "number", min: 1 }),
+        editorField("Recharge", feature.chargeRecharge, (value) => { feature.chargeRecharge = value; markDirty(); }, { placeholder: "Manual, short rest, dawn…" }),
+        editorField("Charge notes", feature.chargeNotes, (value) => { feature.chargeNotes = value; markDirty(); }, {
+          textarea: true, rows: 2, placeholder: "What spends or restores charges, special limits, backlash…", className: "bestiary-field bestiary-field--wide",
+        }),
+      );
+      chargeBuilder.append(chargeSummary, chargeToggle, chargeFields);
       const actions = node("div", "bestiary-feature-roll-actions");
       if (feature.attackBonus !== null) {
         const attack = node("button", "button button--secondary", "Attack"); attack.type = "button";
@@ -722,12 +860,109 @@ export function createBestiaryController({
         critical.addEventListener("click", () => rollDamage(feature, data, { critical: true }));
         actions.append(damage, critical);
       }
-      card.append(top, rollFields, description, actions);
+      card.append(top, rollFields, description, tools, chargeBuilder, actions);
       list.append(card);
     }
     if (!data[key].length) list.append(node("p", "bestiary-empty", `No ${title.toLowerCase()} added.`));
     wrapper.append(list);
     return wrapper;
+  }
+
+  function renderRosterToggle(data) {
+    const label = node("label", "bestiary-active-toggle");
+    const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = data.activeRoster;
+    const copy = node("span", "", "Show in active roster");
+    checkbox.addEventListener("change", () => {
+      data.activeRoster = checkbox.checked;
+      markDirty();
+      renderList();
+      renderActiveRoster();
+      renderDetail();
+    });
+    label.append(checkbox, copy);
+    return label;
+  }
+
+  function renderPlayHpTools(data) {
+    const tools = node("div", "bestiary-play-hp-tools");
+    const status = node("div", "bestiary-play-hp-status");
+    status.append(node("strong", "", `${data.currentHp} / ${data.maximumHp}`), node("small", "", `HP${data.temporaryHp ? ` · ${data.temporaryHp} temporary` : ""}`));
+    const amount = document.createElement("input"); amount.type = "number"; amount.min = "0"; amount.value = "1"; amount.inputMode = "numeric"; amount.setAttribute("aria-label", "HP adjustment amount");
+    const damage = node("button", "button button--danger", "Damage"); damage.type = "button";
+    damage.addEventListener("click", () => {
+      let remaining = Math.max(0, wholeNumber(amount.value));
+      const absorbed = Math.min(data.temporaryHp, remaining); data.temporaryHp -= absorbed; remaining -= absorbed;
+      data.currentHp = Math.max(0, data.currentHp - remaining); markDirty(); renderDetail(); renderActiveRoster();
+    });
+    const heal = node("button", "button button--heal", "Heal"); heal.type = "button";
+    heal.addEventListener("click", () => { data.currentHp = Math.min(data.maximumHp, data.currentHp + Math.max(0, wholeNumber(amount.value))); markDirty(); renderDetail(); renderActiveRoster(); });
+    const temporary = node("button", "button button--secondary", "Add temp HP"); temporary.type = "button";
+    temporary.addEventListener("click", () => { data.temporaryHp += Math.max(0, wholeNumber(amount.value)); markDirty(); renderDetail(); renderActiveRoster(); });
+    const reset = node("button", "button button--secondary", "Reset"); reset.type = "button";
+    reset.addEventListener("click", () => { data.currentHp = data.maximumHp; data.temporaryHp = 0; markDirty(); renderDetail(); renderActiveRoster(); });
+    tools.append(status, amount, damage, heal, temporary, reset);
+    return tools;
+  }
+
+  function renderCreaturePlayView(record) {
+    const data = record.data;
+    elements.detail.replaceChildren();
+    const header = node("header", "bestiary-creature-header");
+    const heading = node("div");
+    heading.append(node("p", "eyebrow", `Play mode · ${data.kind === "npc" ? "NPC" : "Monster"}`), node("h2", "", data.name), node("small", "", data.source || "Tandora custom"));
+    const headerActions = node("div", "bestiary-creature-actions");
+    const edit = node("button", "button button--primary", "Edit sheet"); edit.type = "button";
+    edit.addEventListener("click", () => { editing = true; renderDetail(); });
+    headerActions.append(renderRosterToggle(data), edit);
+    header.append(heading, headerActions);
+    elements.detail.append(header);
+
+    const play = node("div", "bestiary-play-sheet");
+    const combat = section("Combat state", "Fast live controls for roleplay and encounters");
+    const summary = node("div", "bestiary-play-summary");
+    for (const [label, value] of [
+      ["Armor Class", data.armorClass], ["Speed", data.speed || "—"], ["Initiative", signed(data.initiative)],
+      ["Passive Perception", data.passivePerception], ["Challenge", data.challengeRating || "—"], ["Proficiency", signed(data.proficiencyBonus)],
+    ]) {
+      const item = node("div"); item.append(node("span", "", label), node("strong", "", String(value))); summary.append(item);
+    }
+    combat.wrapper.append(summary, renderPlayHpTools(data));
+    play.append(combat.wrapper, renderConditions(data), renderDiceDesk(data, { editable: true }));
+
+    const block = node("article", "bestiary-statblock bestiary-statblock--play");
+    const identity = node("div", "bestiary-statblock-summary");
+    for (const line of [
+      readOnlyLine("Creature", `${data.size || "—"} ${data.type || "creature"}${data.alignment ? ` · ${data.alignment}` : ""}`),
+      readOnlyLine("Saving Throws", data.saves), readOnlyLine("Skills", data.skills),
+      readOnlyLine("Damage Vulnerabilities", data.vulnerabilities), readOnlyLine("Damage Resistances", data.resistances),
+      readOnlyLine("Damage Immunities", data.immunities), readOnlyLine("Condition Immunities", data.conditionImmunities),
+      readOnlyLine("Senses", data.senses), readOnlyLine("Languages", data.languages || "—"),
+    ]) if (line) identity.append(line);
+    const abilities = node("div", "bestiary-statblock-abilities");
+    for (const [key, label] of ABILITIES) {
+      const ability = node("div"); ability.append(node("strong", "", label), node("span", "", `${data.abilities[key]} (${signed(abilityModifier(data.abilities[key]))})`)); abilities.append(ability);
+    }
+    block.append(identity, abilities);
+    for (const [key, title] of FEATURE_GROUPS) {
+      const rendered = renderReadOnlyFeatures(data, key, title); if (rendered) block.append(rendered);
+    }
+    if (data.spells) {
+      const magic = node("section", "bestiary-statblock-section"); magic.append(node("h3", "", "Spells"), node("p", "", data.spells));
+      if (data.spellSlots.length) magic.append(node("small", "", `Slots by level: ${data.spellSlots.join(", ")}`));
+      block.append(magic);
+    }
+    if (data.inventory) {
+      const inventory = node("section", "bestiary-statblock-section"); inventory.append(node("h3", "", "Inventory & equipment"), node("p", "", data.inventory)); block.append(inventory);
+    }
+    if (data.description) {
+      const description = node("section", "bestiary-statblock-section"); description.append(node("h3", "", "Description"), node("p", "", data.description)); block.append(description);
+    }
+    if (data.notes) {
+      const notes = document.createElement("details"); notes.className = "bestiary-play-notes";
+      notes.append(node("summary", "", "Private DM notes"), node("p", "", data.notes)); block.append(notes);
+    }
+    play.append(block);
+    elements.detail.append(play);
   }
 
   function renderCreatureEditor(record) {
@@ -739,6 +974,9 @@ export function createBestiaryController({
     const title = node("h2", "", data.name);
     heading.append(title, node("small", "", data.source || "Tandora custom"));
     const headerActions = node("div", "bestiary-creature-actions");
+    const done = node("button", "button button--primary", "Done editing"); done.type = "button";
+    done.addEventListener("click", async () => { if (dirty) await saveActive(); editing = false; renderDetail(); });
+    headerActions.append(renderRosterToggle(data), done);
     if (data.mode === "quick") {
       const expand = node("button", "button button--secondary", "Expand to full sheet"); expand.type = "button";
       expand.addEventListener("click", () => { data.mode = "full"; record.build_mode = "full"; markDirty(); renderDetail(); });
@@ -885,16 +1123,21 @@ export function createBestiaryController({
       const actions = node("div", "bestiary-feature-roll-actions");
       if (feature.attackBonus !== null) {
         const attack = node("button", "button button--secondary", `Attack ${signed(feature.attackBonus)}`); attack.type = "button";
+        attack.disabled = !featureHasEnoughCharges(feature);
         attack.addEventListener("click", () => rollD20(`${feature.name} attack`, feature.attackBonus, feature.rollMode, data)); actions.append(attack);
       }
       if (feature.damage) {
         const damage = node("button", "button button--secondary", `Damage ${feature.damage}`); damage.type = "button";
+        damage.disabled = !featureHasEnoughCharges(feature);
         damage.addEventListener("click", () => rollDamage(feature, data));
         const critical = node("button", "button button--secondary", "Critical damage"); critical.type = "button";
+        critical.disabled = !featureHasEnoughCharges(feature);
         critical.addEventListener("click", () => rollDamage(feature, data, { critical: true }));
         actions.append(damage, critical);
       }
       if (actions.childElementCount) card.append(actions);
+      const charges = renderFeatureChargeControls(feature, data);
+      if (charges) card.append(charges);
       wrapper.append(card);
     }
     return wrapper;
@@ -947,10 +1190,44 @@ export function createBestiaryController({
 
   function renderDetail() {
     const creature = selectedCreature();
-    if (creature) { renderCreatureEditor(creature); return; }
+    if (creature) { editing ? renderCreatureEditor(creature) : renderCreaturePlayView(creature); return; }
     const template = selectedTemplate();
     if (template) { renderTemplateDetail(template); return; }
     showPlaceholder();
+  }
+
+  async function openCreatureFromRoster(record) {
+    if (!record) return;
+    if (dirty && !(await saveActive())) return;
+    await open();
+    activeTab = "creatures";
+    selectedType = "creature";
+    selectedId = record.id;
+    editing = false;
+    updateTabs();
+    renderList();
+    renderDetail();
+  }
+
+  function renderActiveRoster() {
+    if (!elements.activeRoster) return;
+    elements.activeRoster.hidden = !enabled;
+    if (!enabled) return;
+    const active = creatures.filter((record) => record.data.activeRoster);
+    elements.activeRosterCount.textContent = `${active.length} active`;
+    elements.activeRosterEmpty.hidden = active.length > 0;
+    elements.activeRosterList.replaceChildren();
+    for (const record of active) {
+      const data = record.data;
+      const card = node("button", "dm-creature-card"); card.type = "button";
+      const identity = node("div", "dm-creature-card-identity");
+      identity.append(node("strong", "", data.name), node("small", "", `${data.kind === "npc" ? "NPC" : "Monster"}${data.challengeRating ? ` · CR ${data.challengeRating}` : ""}`));
+      const live = node("div", "dm-creature-card-live");
+      live.append(node("strong", "", `${data.currentHp}/${data.maximumHp} HP`), node("small", "", `AC ${data.armorClass}${data.conditions.length ? ` · ${data.conditions.join(", ")}` : ""}`));
+      card.append(identity, live);
+      card.addEventListener("click", () => void openCreatureFromRoster(record));
+      elements.activeRosterList.append(card);
+    }
   }
 
   function filteredRecords() {
@@ -982,11 +1259,11 @@ export function createBestiaryController({
       identity.append(node("small", "", `${data.size || ""} ${data.type || record.creature_type || "Creature"}`.trim()));
       const meta = node("span", "");
       meta.append(node("b", "", data.challengeRating ? `CR ${data.challengeRating}` : (data.mode === "quick" ? "Quick" : "Full")));
-      if (activeTab === "creatures") meta.append(node("small", "", data.kind === "npc" ? "NPC" : "Monster"));
+      if (activeTab === "creatures") meta.append(node("small", "", `${data.kind === "npc" ? "NPC" : "Monster"}${data.activeRoster ? " · Active" : ""}`));
       button.append(identity, meta);
       button.addEventListener("click", async () => {
         if (dirty) await saveActive();
-        selectedType = type; selectedId = record.id; renderList(); renderDetail();
+        selectedType = type; selectedId = record.id; editing = false; renderList(); renderDetail();
       });
       elements.results.append(button);
     }
@@ -1004,13 +1281,13 @@ export function createBestiaryController({
     elements.crFilter.value = currentCr;
   }
 
-  async function loadData() {
-    if (!enabled || !isDm()) return false;
+  async function loadDataOnce() {
     const client = getSupabase();
     const [templateResult, creatureResult] = await Promise.all([
       client.from("bestiary_templates").select("id, source_key, name, source, creature_type, challenge_rating, data").order("name"),
       client.from("dm_creatures").select("*").eq("archived", false).order("updated_at", { ascending: false }),
     ]);
+    if (!enabled || !isDm()) return false;
     if (templateResult.error || creatureResult.error) {
       loaded = false;
       const error = templateResult.error || creatureResult.error;
@@ -1023,16 +1300,28 @@ export function createBestiaryController({
     loaded = true;
     populateFilters();
     renderList();
+    renderActiveRoster();
     renderDetail();
     subscribeRealtime();
     return true;
+  }
+
+  async function loadData() {
+    if (!enabled || !isDm()) return false;
+    if (loadingPromise) return loadingPromise;
+    loadingPromise = loadDataOnce();
+    try {
+      return await loadingPromise;
+    } finally {
+      loadingPromise = undefined;
+    }
   }
 
   async function createCreature(kind, mode, template = null) {
     if (!enabled || !isDm()) return;
     if (dirty && !(await saveActive())) return;
     const data = template ? normalizeCreature(deepCopy(template.data), kind, mode) : blankCreature(kind, mode);
-    data.kind = kind; data.mode = mode; data.currentHp = data.maximumHp; data.temporaryHp = 0; data.conditions = []; data.notes = ""; data.shareRolls = false;
+    data.kind = kind; data.mode = mode; data.currentHp = data.maximumHp; data.temporaryHp = 0; data.conditions = []; data.notes = ""; data.shareRolls = false; data.activeRoster = false;
     if (template) data.name = `${data.name}${kind === "npc" ? " NPC" : ""}`;
     const client = getSupabase();
     const { data: inserted, error } = await client.from("dm_creatures").insert({
@@ -1048,7 +1337,7 @@ export function createBestiaryController({
     const record = { ...inserted, data: normalizeCreature(inserted.data, inserted.creature_kind, inserted.build_mode) };
     creatures.unshift(record);
     activeTab = "creatures"; selectedType = "creature"; selectedId = record.id;
-    updateTabs(); renderList(); renderDetail();
+    editing = true; updateTabs(); renderList(); renderActiveRoster(); renderDetail();
     notify(`${record.name} added to the private DM roster.`);
   }
 
@@ -1067,7 +1356,7 @@ export function createBestiaryController({
     }).select("*").single();
     if (error) { notify(error.message || "The creature could not be duplicated."); return; }
     const created = { ...inserted, data: normalizeCreature(inserted.data, inserted.creature_kind, inserted.build_mode) };
-    creatures.unshift(created); selectedType = "creature"; selectedId = created.id; renderList(); renderDetail();
+    creatures.unshift(created); selectedType = "creature"; selectedId = created.id; editing = true; renderList(); renderActiveRoster(); renderDetail();
     notify(`${created.name} added to the private DM roster.`);
   }
 
@@ -1077,7 +1366,7 @@ export function createBestiaryController({
     const { error } = await getSupabase().from("dm_creatures").delete().eq("id", record.id);
     if (error) { notify(error.message || "The creature could not be deleted."); return; }
     creatures = creatures.filter((item) => item.id !== record.id);
-    selectedType = ""; selectedId = ""; setSaveState("All creature changes saved"); renderList(); renderDetail();
+    selectedType = ""; selectedId = ""; editing = false; setSaveState("All creature changes saved"); renderList(); renderActiveRoster(); renderDetail();
     notify(`${record.data.name} deleted from the private DM roster.`);
   }
 
@@ -1087,7 +1376,7 @@ export function createBestiaryController({
   }
 
   function switchTab(tab) {
-    activeTab = tab; selectedType = ""; selectedId = ""; updateTabs(); renderList(); renderDetail();
+    activeTab = tab; selectedType = ""; selectedId = ""; editing = false; updateTabs(); renderList(); renderDetail();
   }
 
   function subscribeRealtime() {
@@ -1114,6 +1403,7 @@ export function createBestiaryController({
 
   async function close() {
     if (dirty && !(await saveActive())) return;
+    editing = false;
     elements.backdrop.hidden = true;
     elements.panel.hidden = true;
     document.body.classList.remove("portal-modal-open");
@@ -1122,13 +1412,18 @@ export function createBestiaryController({
   function setEnabled(value) {
     enabled = value === true && isDm();
     elements.toggle.hidden = !enabled;
+    if (elements.activeRoster) elements.activeRoster.hidden = !enabled;
     if (!enabled) {
       elements.backdrop.hidden = true;
       elements.panel.hidden = true;
       document.body.classList.remove("portal-modal-open");
       clearTimeout(saveTimer);
       unsubscribeRealtime();
-      loaded = false; templates = []; creatures = []; selectedType = ""; selectedId = ""; dirty = false;
+      loaded = false; templates = []; creatures = []; selectedType = ""; selectedId = ""; editing = false; dirty = false;
+      renderActiveRoster();
+    } else {
+      renderActiveRoster();
+      if (!loaded) void loadData();
     }
   }
 

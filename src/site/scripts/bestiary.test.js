@@ -3,7 +3,7 @@ import { BESTIARY_TESTING } from "./bestiary.js";
 
 const {
   normalizeCreature, blankCreature, parseDiceExpression, parseBonusEntries, savingThrowBonus, crNumber,
-  creatureHasSpell, appendCreatureSpell, filteredSpellCatalog,
+  creatureHasSpell, appendCreatureSpell, filteredSpellCatalog, normalizeFeature, inferFeatureRolls,
 } = BESTIARY_TESTING;
 
 describe("DM bestiary data", () => {
@@ -29,7 +29,7 @@ describe("DM bestiary data", () => {
       legendaryActions: [{ name: "Move", description: "Moves without provoking." }],
     }, "monster", "full");
     expect(creature.traits[0].name).toBe("Keen Senses");
-    expect(creature.actions[0].damage).toBe("2d6+3+1d6");
+    expect(creature.actions[0].damage).toBe("2d6 + 3 + 1d6");
     expect(creature.legendaryActions).toHaveLength(1);
   });
 
@@ -74,5 +74,42 @@ describe("DM bestiary data", () => {
     const results = filteredSpellCatalog("acid", "0", "Wizard");
     expect(results.map((spell) => spell.name)).toContain("Acid Splash");
     expect(results.every((spell) => spell.level === 0 && spell.classes.includes("Wizard"))).toBe(true);
+  });
+
+  it("derives imported Monster Manual attack and damage rolls from the action description", () => {
+    const feature = normalizeFeature({
+      name: "Bite",
+      description: "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 7 (1d6 + 4) piercing damage plus 10 (3d6) poison damage.",
+      attackBonus: null,
+      damage: "",
+    });
+    expect(feature).toMatchObject({ attackBonus: 7, damage: "1d6 + 4 + 3d6", attackAuto: true, damageAuto: true });
+  });
+
+  it("derives saving-throw action damage and preserves manual roll overrides", () => {
+    expect(inferFeatureRolls("Each creature must make a DC 13 Dexterity saving throw, taking 22 (4d10) fire damage on a failed save.")).toMatchObject({
+      attackBonus: null,
+      damage: "4d10",
+    });
+    expect(normalizeFeature({ description: "Melee Weapon Attack: +7 to hit. Hit: 7 (1d6 + 4) damage.", attackBonus: 9, damage: "2d8+5" })).toMatchObject({
+      attackBonus: 9,
+      damage: "2d8 + 5",
+      attackAuto: false,
+      damageAuto: false,
+    });
+    expect(normalizeFeature({ description: "Melee Weapon Attack: +7 to hit. Hit: 7 (1d6 + 4) damage.", attackBonus: null, damage: "", attackAuto: false, damageAuto: false })).toMatchObject({
+      attackBonus: null,
+      damage: "",
+    });
+  });
+
+  it("normalizes optional action charges without adding them to ordinary attacks", () => {
+    expect(normalizeFeature({ name: "Claw" }).chargesEnabled).toBe(false);
+    expect(normalizeFeature({ chargesEnabled: true, chargesMax: 3, chargesCurrent: 9, chargeCost: 2 })).toMatchObject({
+      chargesEnabled: true,
+      chargesMax: 3,
+      chargesCurrent: 3,
+      chargeCost: 2,
+    });
   });
 });

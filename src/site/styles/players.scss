@@ -267,6 +267,10 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .dm-creature-controller-dice > summary { padding: 13px 2px 2px; cursor: pointer; color: #ead7a9; font: 600 0.7rem "Cinzel", serif; }
 .dm-creature-controller-dice > .bestiary-sheet-section { margin-top: 9px; }
 .roster-button--npc { border-color: rgba(160, 126, 188, 0.25); background: rgba(91, 56, 117, 0.13); }
+.roster-npc-entry { position: relative; min-width: 175px; }
+.roster-npc-entry .roster-button { width: 100%; min-width: 0; padding-right: 38px; }
+.roster-npc-delete { position: absolute; top: 8px; right: 8px; display: grid; width: 25px; height: 25px; padding: 0; place-items: center; border: 1px solid rgba(239, 140, 126, 0.24); border-radius: 7px; cursor: pointer; color: #ffc2b8; background: rgba(108, 37, 31, 0.2); font-size: 0.85rem; }
+.roster-npc-delete:hover { border-color: rgba(239, 140, 126, 0.52); background: rgba(139, 52, 42, 0.36); }
 
 .sheet { display: grid; min-width: 0; gap: 20px; }
 .character-hero { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr) minmax(230px, 320px); align-items: center; gap: 24px; padding: clamp(22px, 3vw, 32px); }

@@ -285,6 +285,7 @@ export function createBestiaryController({
   notify,
   onRoll,
   onConvertToCharacterSheet,
+  onDeleteCreature,
 }) {
   const elements = {
     toggle: $("bestiary-toggle"), backdrop: $("bestiary-backdrop"), panel: $("bestiary-panel"), close: $("bestiary-close"),
@@ -1418,10 +1419,15 @@ export function createBestiaryController({
   }
 
   async function deleteCreature(record) {
-    if (!window.confirm(`Delete ${record.data.name}? This removes the saved DM creature and cannot be undone.`)) return;
+    if (onDeleteCreature) {
+      const deleted = await onDeleteCreature(record);
+      if (!deleted) return;
+    } else {
+      if (!window.confirm(`Delete ${record.data.name}? This removes the saved DM creature and cannot be undone.`)) return;
+      const { error } = await getSupabase().from("dm_creatures").delete().eq("id", record.id);
+      if (error) { notify(error.message || "The creature could not be deleted."); return; }
+    }
     clearTimeout(saveTimer); dirty = false;
-    const { error } = await getSupabase().from("dm_creatures").delete().eq("id", record.id);
-    if (error) { notify(error.message || "The creature could not be deleted."); return; }
     creatures = creatures.filter((item) => item.id !== record.id);
     selectedType = ""; selectedId = ""; editing = false; setSaveState("All creature changes saved"); renderList(); renderActiveRoster(); renderDetail();
     notify(`${record.data.name} deleted from the private DM roster.`);

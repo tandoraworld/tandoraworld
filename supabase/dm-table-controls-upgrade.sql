@@ -22,6 +22,14 @@ $$;
 create unique index if not exists character_sheets_source_creature_idx
   on public.character_sheets(source_creature_id) where source_creature_id is not null;
 
+drop policy if exists character_sheets_delete_dm on public.character_sheets;
+create policy character_sheets_delete_dm
+  on public.character_sheets for delete
+  to authenticated
+  using (public.is_dm());
+
+grant delete on table public.character_sheets to authenticated;
+
 alter table public.dice_rolls
   add column if not exists actor_type text not null default 'character',
   add column if not exists creature_id uuid references public.dm_creatures(id) on delete set null;

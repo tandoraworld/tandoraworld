@@ -1868,6 +1868,7 @@ const bestiaryController = createBestiaryController({
   notify,
   onRoll: notifyRoll,
   onConvertToCharacterSheet: createCharacterSheetFromNpcRecord,
+  onDeleteCreature: deleteBestiaryCreatureWithLinkedSheet,
 });
 
 function dicePreferenceKey() {
@@ -6383,6 +6384,8 @@ function renderRosterSelection() {
     elements.rosterList.append(button);
   }
   for (const record of dmNpcSheets.sort((a, b) => a.character_name.localeCompare(b.character_name))) {
+    const entry = document.createElement("div");
+    entry.className = "roster-npc-entry";
     const button = document.createElement("button");
     button.type = "button";
     button.className = `roster-button roster-button--npc${record.id === activeRecord?.id ? " is-active" : ""}`;
@@ -6390,7 +6393,15 @@ function renderRosterSelection() {
     const caption = document.createElement("small"); caption.textContent = "DM-controlled full NPC sheet";
     button.append(name, caption);
     button.addEventListener("click", () => void loadRecord(record, true));
-    elements.rosterList.append(button);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "roster-npc-delete";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Delete ${record.character_name}'s full NPC sheet`);
+    remove.title = "Delete full NPC sheet";
+    remove.addEventListener("click", () => void deleteFullNpcSheet(record));
+    entry.append(button, remove);
+    elements.rosterList.append(entry);
   }
   renderPlayerEditAccess();
   if (partyBagAvailable) renderPartyBag();
@@ -6453,6 +6464,42 @@ async function createCharacterSheetFromNpcRecord(creatureRecord) {
   renderRosterSelection();
   notify(`${data.character_name} now has a complete DM-controlled character sheet.`);
   return data;
+}
+
+async function deleteFullNpcSheet(record, { ask = true, announce = true } = {}) {
+  if (!isDm() || !record || (record.sheet_kind !== "dm-npc" && record.owner_id)) return false;
+  if (ask && !window.confirm(`Delete ${record.character_name}'s full NPC character sheet from the campaign roster? This cannot be undone.`)) return false;
+  if (activeRecord?.id === record.id) { clearTimeout(saveTimer); dirty = false; }
+  const { error } = await supabase.from("character_sheets").delete().eq("id", record.id);
+  if (error) {
+    notify(error.message?.toLowerCase().includes("permission") || error.code === "42501"
+      ? "Rerun dm-table-controls-upgrade.sql in Supabase to enable DM deletion of converted NPC sheets."
+      : friendlyError(error));
+    return false;
+  }
+  rosterSheets = rosterSheets.filter((sheet) => sheet.id !== record.id);
+  if (activeRecord?.id === record.id) {
+    clearSheet();
+    const next = rosterSheets[0];
+    if (next) await loadRecord(next);
+  }
+  renderRosterSelection();
+  if (announce) notify(`${record.character_name}'s full NPC sheet was deleted.`);
+  return true;
+}
+
+async function deleteBestiaryCreatureWithLinkedSheet(creatureRecord) {
+  if (!isDm() || !creatureRecord?.id) return false;
+  const name = creatureRecord.data?.name || creatureRecord.name || "this creature";
+  if (!window.confirm(`Delete ${name} from Bestiary & NPCs? This cannot be undone.`)) return false;
+  const linkedSheet = rosterSheets.find((sheet) => sheet.source_creature_id === creatureRecord.id);
+  const deleteLinked = linkedSheet
+    ? window.confirm(`${name} also has a full NPC character sheet in the campaign roster. Click OK to delete that sheet too, or Cancel to keep the full sheet.`)
+    : false;
+  const { error } = await supabase.from("dm_creatures").delete().eq("id", creatureRecord.id);
+  if (error) { notify(error.message || "The creature could not be deleted."); return false; }
+  if (deleteLinked) await deleteFullNpcSheet(linkedSheet, { ask: false, announce: false });
+  return true;
 }
 
 async function fetchPortalData() {

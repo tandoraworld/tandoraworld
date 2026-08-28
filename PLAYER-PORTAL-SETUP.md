@@ -76,6 +76,8 @@ Creature rolls are verified against the selected Bestiary record, so a shared re
 
 Every saved NPC has **Create full character sheet** in Play and Edit modes. This creates a separate DM-controlled sheet with the complete player-sheet interface and carries over identity, abilities, HP, defenses, conditions, actions, spells, features, description, and notes. The original Bestiary NPC remains intact, and the converted sheet appears in the campaign roster under **DM-controlled full NPC sheet**. Running the conversion again opens the existing converted sheet instead of duplicating it.
 
+A converted full sheet has an **×** delete control on its campaign-roster card. Deleting the Bestiary NPC also detects its linked full sheet and asks whether both records should be removed. Keeping one does not silently delete the other.
+
 Creature HP and conditions remain live between sessions. Every saved creature and Monster Manual template has a prominent **Dice & rolls** desk with initiative, all six ability checks and saving throws, trained skills, attacks, normal and critical damage, hit dice, d4 through d100 shortcuts, and a multi-dice formula builder. It follows the portal's normal/advantage/disadvantage and Digital/Physical behavior, identifies the NPC or monster by name, and records results in the same Roll History as player rolls. Creature rolls remain private to the DM by default; **Share digital results with players** may be enabled on an individual saved creature.
 
 ## Sheet saves and recovery

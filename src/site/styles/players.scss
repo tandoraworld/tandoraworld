@@ -389,6 +389,29 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .training-chip[data-description]::after { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; width: min(300px, 75vw); padding: 8px 10px; border: 1px solid rgba(228, 201, 140, 0.28); border-radius: 8px; pointer-events: none; color: #f3eadb; background: #111820; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); content: attr(data-description); font-size: 0.59rem; line-height: 1.45; opacity: 0; transform: translateY(3px); transition: opacity 120ms ease, transform 120ms ease; }
 .training-chip[data-description]:hover::after, .training-chip[data-description]:focus::after { opacity: 1; transform: translateY(0); }
 .training-chip button { width: 16px; height: 16px; padding: 0; border: 0; cursor: pointer; color: #ffc2b8; background: transparent; line-height: 1; }
+.training-group--feats { grid-column: 1 / -1; }
+.feat-choice-preview { margin-top: 9px; }
+.feat-choice-preview > small { display: block; padding: 9px 11px; border: 1px dashed rgba(228, 201, 140, 0.16); border-radius: 8px; color: var(--ink-muted); font-size: 0.6rem; line-height: 1.45; }
+.training-chips--feats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.feat-reference { min-width: 0; overflow: hidden; border: 1px solid rgba(228, 201, 140, 0.2); border-radius: 9px; background: rgba(228, 201, 140, 0.045); }
+.feat-reference[open] { border-color: rgba(228, 201, 140, 0.36); background: rgba(8, 13, 18, 0.58); }
+.feat-reference summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 48px; padding: 8px 11px; cursor: pointer; list-style: none; }
+.feat-reference summary::-webkit-details-marker { display: none; }
+.feat-reference summary::before { align-self: center; color: var(--gold); content: "▸"; font-size: 0.72rem; grid-column: 1; grid-row: 1; }
+.feat-reference[open] summary::before { content: "▾"; }
+.feat-reference-title { display: grid; min-width: 0; gap: 2px; padding-left: 14px; grid-column: 1; grid-row: 1; }
+.feat-reference-title strong { overflow: hidden; color: var(--gold-bright); font: 600 0.7rem "Cinzel", serif; text-overflow: ellipsis; white-space: nowrap; }
+.feat-reference-title small { color: var(--ink-muted); font-size: 0.53rem; }
+.feat-reference-source { grid-column: 2; grid-row: 1; padding: 3px 6px; border: 1px solid rgba(228, 201, 140, 0.19); border-radius: 999px; color: var(--gold); font-size: 0.5rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.feat-reference-body { padding: 1px 13px 13px; border-top: 1px solid rgba(255, 255, 255, 0.06); color: #ddd5c9; font-size: 0.64rem; line-height: 1.55; }
+.feat-reference-body p { margin: 10px 0 0; text-shadow: none; }
+.feat-reference-prerequisite { color: var(--gold); }
+.feat-reference-overview { color: #efe5d6; font-style: italic; }
+.feat-reference-benefits-heading { display: block; margin-top: 12px; color: var(--gold-bright); font: 600 0.62rem "Cinzel", serif; }
+.feat-reference-body ul { display: grid; gap: 6px; margin: 7px 0 0; padding-left: 18px; }
+.feat-reference-body li::marker { color: var(--gold); }
+.feat-reference-remove { min-height: 31px; margin-top: 12px; padding: 0 10px; font-size: 0.57rem; }
+.feat-reference--preview { border-color: rgba(228, 201, 140, 0.32); }
 .life-legend { margin-top: 20px; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .life-legend-heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
 .life-legend-heading .eyebrow { margin-bottom: 4px; }
@@ -1236,6 +1259,7 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
   .checks-list, .training-editors { grid-template-columns: 1fr; }
   .training-add { grid-template-columns: 1fr; }
   .training-add .button { width: 100%; }
+  .training-chips--feats { grid-template-columns: 1fr; }
   .attack-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .attack-field--name, .attack-field--notes { grid-column: 1 / -1; }
   .attack-calculation { grid-template-columns: 1fr; }

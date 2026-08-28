@@ -8,6 +8,7 @@ import { createBestiaryController } from "./bestiary.js";
 import { rollHistorySummary } from "./rollHistoryFilters.js";
 import { normalizeBacklashConfig, normalizeBacklashOutcome, backlashOutcomeForRoll } from "./backlashRules.js";
 import { characterSheetFromNpc } from "./npcCharacterConversion.js";
+import { FEAT_CATALOG, featPlainText, featRecord } from "./featCatalog2014.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -379,20 +380,7 @@ const BACKGROUND_OPTIONS = [
   "Spy", "Urban Bounty Hunter", "Urchin", "Uthgardt Tribe Member", "Waterdhavian Noble",
 ];
 
-const FEAT_OPTIONS = [
-  "Actor", "Alert", "Artificer Initiate", "Athlete", "Bountiful Luck", "Charger", "Chef",
-  "Crossbow Expert", "Crusher", "Defensive Duelist", "Dragon Fear", "Dragon Hide", "Drow High Magic",
-  "Dual Wielder", "Dungeon Delver", "Durable", "Dwarven Fortitude", "Eldritch Adept", "Elemental Adept",
-  "Elven Accuracy", "Fey Touched", "Fighting Initiate", "Flames of Phlegethos", "Grappler",
-  "Great Weapon Master", "Gunner", "Healer", "Heavily Armored", "Heavy Armor Master", "Infernal Constitution",
-  "Inspiring Leader", "Keen Mind", "Lightly Armored", "Linguist", "Lucky", "Mage Slayer", "Magic Initiate",
-  "Martial Adept", "Medium Armor Master", "Metamagic Adept", "Mobile", "Moderately Armored",
-  "Mounted Combatant", "Observant", "Orcish Fury", "Piercer", "Poisoner", "Polearm Master", "Prodigy",
-  "Resilient", "Ritual Caster", "Savage Attacker", "Second Chance", "Sentinel", "Shadow Touched",
-  "Sharpshooter", "Shield Master", "Skill Expert", "Skilled", "Skulker", "Slasher", "Spell Sniper",
-  "Squat Nimbleness", "Tavern Brawler", "Telekinetic", "Telepathic", "Tough", "War Caster", "Weapon Master",
-  "Wood Elf Magic",
-];
+const FEAT_OPTIONS = FEAT_CATALOG.map(({ name }) => name);
 
 const TOOL_OPTIONS = [
   "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools",
@@ -545,7 +533,7 @@ function backgroundDescription(value) {
 }
 
 function trainingDescription(key, value) {
-  if (key === "feats") return FEAT_DESCRIPTIONS[value] || "Custom or campaign feat. Ask the DM for its complete benefits and prerequisites.";
+  if (key === "feats") return featPlainText(value);
   if (key === "tools") return `Proficiency with ${value} lets the character add proficiency bonus to relevant checks made with it.`;
   if (key === "languages") return `The character can speak, read, and write ${value}, subject to any campaign-specific limits.`;
   if (key === "armor") return `${value} training allows the character to use that armor category without the normal nonproficiency penalties.`;
@@ -3870,6 +3858,70 @@ function restoreClassResources(restType) {
   return restored;
 }
 
+function createFeatReference(name, { preview = false, removable = false, onRemove = null } = {}) {
+  const entry = featRecord(name);
+  const details = document.createElement("details");
+  details.className = `feat-reference${preview ? " feat-reference--preview" : ""}`;
+  details.open = preview;
+
+  const disclosure = document.createElement("summary");
+  const title = document.createElement("span");
+  title.className = "feat-reference-title";
+  const featName = document.createElement("strong");
+  featName.textContent = name;
+  const hint = document.createElement("small");
+  hint.textContent = preview ? "Full feat details" : "Select to read every benefit";
+  title.append(featName, hint);
+
+  const source = document.createElement("span");
+  source.className = "feat-reference-source";
+  source.textContent = entry?.source || "Custom";
+  disclosure.append(title, source);
+  details.append(disclosure);
+
+  const body = document.createElement("div");
+  body.className = "feat-reference-body";
+  if (entry) {
+    if (entry.prerequisite && entry.prerequisite !== "—") {
+      const prerequisite = document.createElement("p");
+      prerequisite.className = "feat-reference-prerequisite";
+      prerequisite.innerHTML = `<strong>Prerequisite:</strong> ${entry.prerequisite}`;
+      body.append(prerequisite);
+    }
+    const overview = document.createElement("p");
+    overview.className = "feat-reference-overview";
+    overview.textContent = entry.summary;
+    body.append(overview);
+
+    const benefitsHeading = document.createElement("strong");
+    benefitsHeading.className = "feat-reference-benefits-heading";
+    benefitsHeading.textContent = "What this feat does";
+    const benefits = document.createElement("ul");
+    for (const benefit of entry.benefits) {
+      const item = document.createElement("li");
+      item.textContent = benefit;
+      benefits.append(item);
+    }
+    body.append(benefitsHeading, benefits);
+  } else {
+    const customDescription = document.createElement("p");
+    customDescription.textContent = "This is a custom or campaign feat. Its complete rules can be recorded in Custom & Homebrew Features.";
+    body.append(customDescription);
+  }
+
+  if (removable && typeof onRemove === "function") {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.dataset.dmOnly = "";
+    remove.className = "button button--danger feat-reference-remove";
+    remove.textContent = "Remove feat";
+    remove.addEventListener("click", onRemove);
+    body.append(remove);
+  }
+  details.append(body);
+  return details;
+}
+
 function renderTraining() {
   if (!elements.backgroundOptions.childElementCount) {
     for (const background of BACKGROUND_OPTIONS) {
@@ -3894,7 +3946,7 @@ function renderTraining() {
   for (const definition of TRAINING_DEFINITIONS) {
     const selected = sheetState.training[definition.key];
     const group = document.createElement("section");
-    group.className = "training-group";
+    group.className = `training-group${definition.key === "feats" ? " training-group--feats" : ""}`;
     const heading = document.createElement("h3");
     heading.textContent = definition.label;
     const editor = document.createElement("div");
@@ -3941,9 +3993,40 @@ function renderTraining() {
     });
     editor.append(select, custom, add);
 
+    let choicePreview = null;
+    if (definition.key === "feats") {
+      choicePreview = document.createElement("div");
+      choicePreview.className = "feat-choice-preview";
+      const renderChoicePreview = () => {
+        choicePreview.replaceChildren();
+        if (!select.value) {
+          const prompt = document.createElement("small");
+          prompt.textContent = "Choose a feat above to review all of its benefits before adding it.";
+          choicePreview.append(prompt);
+          return;
+        }
+        choicePreview.append(createFeatReference(select.value, { preview: true }));
+      };
+      select.addEventListener("change", renderChoicePreview);
+      renderChoicePreview();
+    }
+
     const chips = document.createElement("div");
-    chips.className = "training-chips";
+    chips.className = `training-chips${definition.key === "feats" ? " training-chips--feats" : ""}`;
     for (const value of selected) {
+      if (definition.key === "feats") {
+        chips.append(createFeatReference(value, {
+          removable: canEditCharacterBuild() && trainingEditMode,
+          onRemove: () => {
+            sheetState.training[definition.key] = selected.filter((item) => item !== value);
+            renderTraining();
+            renderAutomaticFeatures();
+            applyRolePermissions();
+            markDirty();
+          },
+        }));
+        continue;
+      }
       const chip = document.createElement("span");
       chip.className = "training-chip";
       const description = trainingDescription(definition.key, value);
@@ -3975,7 +4058,9 @@ function renderTraining() {
       emptyState.textContent = "Nothing selected.";
       chips.append(emptyState);
     }
-    group.append(heading, editor, chips);
+    group.append(heading, editor);
+    if (choicePreview) group.append(choicePreview);
+    group.append(chips);
     elements.trainingEditors.append(group);
   }
 }

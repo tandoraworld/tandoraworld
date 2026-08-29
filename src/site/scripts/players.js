@@ -10,6 +10,7 @@ import { normalizeBacklashConfig, normalizeBacklashOutcome, backlashOutcomeForRo
 import { characterSheetFromNpc } from "./npcCharacterConversion.js";
 import { FEAT_CATALOG, featPlainText, featRecord } from "./featCatalog2014.js";
 import { deathSaveOutcomeForRoll, deathSaveTotals, privateDeathSaveResponse } from "./privateDeathSaves.js";
+import { createSectionCollapser } from "./collapsibleSections.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -2096,6 +2097,20 @@ const bestiaryController = createBestiaryController({
   onConvertToCharacterSheet: createCharacterSheetFromNpcRecord,
   onDeleteCreature: deleteBestiaryCreatureWithLinkedSheet,
 });
+
+const sectionCollapser = createSectionCollapser({
+  storageKey: "tandora-collapsed-sections",
+  getUserId: () => currentUser?.id,
+});
+
+function initCollapsibleSections() {
+  sectionCollapser.reload();
+  const sections = document.querySelectorAll("#portal-view .section-card");
+  for (const sectionEl of sections) {
+    const heading = sectionEl.querySelector(":scope > .section-heading");
+    if (heading) sectionCollapser.attach(sectionEl, heading, { key: sectionEl.id || undefined });
+  }
+}
 
 function dicePreferenceKey() {
   return `tandora-dice-mode:${currentUser?.id || "signed-out"}`;
@@ -7300,6 +7315,7 @@ async function fetchPortalData() {
   loadDicePreference();
   loadHelperPreference();
   loadSheetViewPreference();
+  initCollapsibleSections();
   loadRollHistoryCreaturePreference();
   loadRollHistory();
   await loadSharedRollHistory();

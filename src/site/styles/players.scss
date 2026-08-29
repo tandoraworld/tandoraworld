@@ -229,6 +229,18 @@ h2 { margin-bottom: 0; font-size: 1.25rem; letter-spacing: 0.015em; }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 19px; }
 .section-heading .eyebrow { margin-bottom: 5px; }
 .section-heading small { color: var(--ink-muted); font-size: 0.68rem; }
+.section-collapse-toggle {
+  display: grid; flex-shrink: 0; place-items: center; width: 28px; height: 28px; margin-left: auto;
+  border: 1px solid rgba(228, 201, 140, 0.24); border-radius: 999px; cursor: pointer;
+  color: var(--gold-bright); background: rgba(228, 201, 140, 0.08); font-size: 0.7rem; line-height: 1;
+}
+.section-collapse-toggle:hover { background: rgba(228, 201, 140, 0.16); }
+.section-collapse-toggle:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.section-card.section-collapsed { padding-bottom: clamp(20px, 2.5vw, 28px); }
+.section-card.section-collapsed .section-heading { margin-bottom: 0; }
+.bestiary-sheet-section.section-collapsed { padding-bottom: 13px; }
+.bestiary-sheet-section.section-collapsed .bestiary-sheet-section-heading { margin-bottom: 0; }
+.bestiary-sheet-section-heading .section-collapse-toggle { width: 24px; height: 24px; font-size: 0.62rem; }
 .roster-list { display: flex; gap: 10px; padding: 2px 2px 4px; overflow-x: auto; }
 .roster-button { min-width: 155px; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; cursor: pointer; text-align: left; color: var(--ink); background: rgba(0, 0, 0, 0.18); }
 .roster-button strong, .roster-button small { display: block; }

@@ -56,9 +56,11 @@ Updates save automatically, can be saved manually, and are broadcast live to ano
 
 ## Private death saves
 
-The DM can open a character, switch the sheet to **Edit**, expand **DM: private save settings**, and enable **Use anonymous server-rolled death saves**. Enter a success phrase and a failure phrase for that character, such as “Long live the Black Pearl” and “Dead men tell no tales.” Save the sheet normally.
+The DM can open a character, switch the sheet to **Edit**, expand **DM: private save settings**, and enable **Use private digital death saves**. Enter a success phrase and a failure phrase for that character, such as “Long live the Black Pearl” and “Dead men tell no tales.” Save the sheet normally.
 
-While this mode is enabled, **Make secret death save** asks Supabase to generate the d20 on the server. The roll never enters the shared party dice feed or the player's browser history. The player receives only the selected atmospheric phrase; the DM receives the character name, raw d20, success or failure, natural 1/20 effect, time, and cumulative secret tally in **Secret saves** at the top of the portal. A natural 1 records two failures, and a natural 20 resolves the sequence as three successes and tells the DM to restore 1 HP.
+While this mode is enabled, the player presses **Roll your secret death save** on their own character sheet. Supabase generates the d20 securely in response to that player's click, so the player is still making their own save without the hidden value ever entering their browser. They privately receive only the selected atmospheric phrase. Neither their identity, roll, nor phrase is broadcast to the party dice feed or any other player. The DM may also open that character and choose **Roll secretly for [character]** to make the save on the player's behalf.
+
+The DM receives the character name, raw d20, success or failure, natural 1/20 effect, time, and cumulative secret tally in **Secret saves** at the top of the portal. A natural 1 records two failures, and a natural 20 resolves the sequence as three successes and tells the DM to restore 1 HP.
 
 After three successes, three failures, or a natural 20, further rolls are locked until the DM chooses **Reset secret tally** on that character or clears the sequence from the DM ledger. The ledger is protected by Supabase RLS: players cannot select its rows even by making a direct database request. This feature requires the latest `supabase/dm-table-controls-upgrade.sql`.
 

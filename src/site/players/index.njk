@@ -449,7 +449,7 @@ eleventyExcludeFromCollections: true
           <div id="private-death-save-state" class="private-death-save-state" hidden>
             <span aria-hidden="true">◈</span>
             <strong>The veil is drawn</strong>
-            <small id="private-death-save-note">Only the DM can see the die and result.</small>
+            <small id="private-death-save-note">You make the roll. Only you receive the code phrase; only the DM sees the result.</small>
           </div>
           <div class="death-save-actions">
             <button id="roll-death-save" class="button button--primary" type="button">Roll death save</button>
@@ -457,10 +457,10 @@ eleventyExcludeFromCollections: true
           </div>
           <details id="death-save-privacy-config" class="death-save-privacy-config" data-dm-only>
             <summary>DM: private save settings</summary>
-            <label class="death-save-private-toggle"><input id="private-death-saves-enabled" data-dm-only type="checkbox"> Use anonymous server-rolled death saves</label>
+            <label class="death-save-private-toggle"><input id="private-death-saves-enabled" data-dm-only type="checkbox"> Use private digital death saves · player or DM may roll</label>
             <label>Success code <input id="private-death-success-code" data-dm-only maxlength="160" placeholder="Long live the Black Pearl"></label>
             <label>Failure code <input id="private-death-failure-code" data-dm-only maxlength="160" placeholder="Dead men tell no tales"></label>
-            <small>The player sees only the matching code phrase. The raw d20 and result go exclusively to the DM ledger.</small>
+            <small>The player rolls from their own sheet and receives only the matching code phrase. Nothing is broadcast to other players. The DM may also roll from the character's sheet; the raw d20 and result always go exclusively to the DM ledger.</small>
           </details>
         </section>
 

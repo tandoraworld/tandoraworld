@@ -6899,7 +6899,10 @@ function renderDeathSavePrivacy() {
   elements.privateDeathSuccessCode.value = settings.successCode || "Long live the Black Pearl";
   elements.privateDeathFailureCode.value = settings.failureCode || "Dead men tell no tales";
   elements.deathSavePrivacyConfig.hidden = !isDm();
-  elements.rollDeathSave.textContent = enabled ? "Make secret death save" : "Roll death save";
+  const characterName = sheetState?.identity?.name || activeRecord?.character_name || "this character";
+  elements.rollDeathSave.textContent = enabled
+    ? isDm() ? `Roll secretly for ${characterName}` : "Roll your secret death save"
+    : "Roll death save";
   elements.resetDeathSaves.textContent = enabled ? "Reset secret tally" : "Reset visible saves";
   elements.resetDeathSaves.hidden = enabled && !isDm();
   if (enabled && isDm()) {
@@ -6908,7 +6911,7 @@ function renderDeathSavePrivacy() {
       ? `DM tally: ${Math.min(3, totals.successes)} successes · ${Math.min(3, totals.failures)} failures`
       : "Run the private death-save Supabase upgrade to connect the DM ledger.";
   } else {
-    elements.privateDeathSaveNote.textContent = "Only the DM can see the die and result.";
+    elements.privateDeathSaveNote.textContent = "You make the roll. Only you receive the code phrase; only the DM sees the result.";
   }
 }
 
@@ -7623,7 +7626,7 @@ elements.privateDeathSavesEnabled.addEventListener("change", () => {
   renderDeathSavePrivacy();
   markDirty();
   notify(elements.privateDeathSavesEnabled.checked
-    ? "Secret death saves enabled. Players will see only the code phrase."
+    ? "Secret death saves enabled. Players roll for themselves and privately receive only the code phrase; the DM may also roll for them."
     : "Visible death saves restored.", { record: false });
 });
 for (const [control, field, fallback] of [

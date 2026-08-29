@@ -79,6 +79,7 @@ eleventyExcludeFromCollections: true
       <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
       <button id="private-death-history-toggle" class="button private-death-history-toggle" type="button" hidden><span>Secret saves</span><strong id="private-death-history-count">0</strong></button>
       <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
+      <button id="layout-reset" class="button layout-reset" type="button"><span>Layout</span><strong>Reset</strong></button>
       <span id="save-state" class="save-state" role="status">All changes saved</span>
       <button id="save-button" class="button button--secondary" type="button">Save now</button>
     </div>
@@ -138,6 +139,10 @@ eleventyExcludeFromCollections: true
       <span id="roster-count" class="count-chip">0 players</span>
     </div>
     <div id="roster-list" class="roster-list"></div>
+    <section id="public-roster-admin" class="public-roster-admin" hidden>
+      <div><strong>Player-visible roster</strong><small>Choose exactly which PC, NPC, and monster names players may see. This never grants sheet access.</small></div>
+      <div id="public-roster-admin-list" class="public-roster-admin-list"></div>
+    </section>
     <div id="player-edit-access" class="player-edit-access" hidden>
       <div>
         <strong id="player-edit-access-title">Player editing locked</strong>
@@ -148,7 +153,25 @@ eleventyExcludeFromCollections: true
         <span>Allow this player to edit the full character sheet</span>
       </label>
     </div>
+    <div id="full-npc-roll-privacy" class="player-edit-access npc-roll-privacy" hidden>
+      <div>
+        <strong>Full NPC roll privacy</strong>
+        <small>Private rolls remain visible to the DM but are never broadcast to players or added to their shared roll history.</small>
+      </div>
+      <label class="player-edit-toggle">
+        <input id="full-npc-hide-rolls" type="checkbox">
+        <span>Hide every roll from players</span>
+      </label>
+    </div>
   </div>
+
+  <section id="public-campaign-roster" class="public-campaign-roster glass-card" hidden aria-label="Campaign characters">
+    <div class="section-heading">
+      <div><p class="eyebrow">Known faces</p><h2>Campaign Roster</h2></div>
+      <span id="public-campaign-roster-count" class="count-chip">0 visible</span>
+    </div>
+    <div id="public-campaign-roster-list" class="public-campaign-roster-list"></div>
+  </section>
 
   <section id="dm-creature-roster" class="dm-creature-roster glass-card" hidden aria-label="Active NPC and monster roster">
     <div class="section-heading">
@@ -192,8 +215,8 @@ eleventyExcludeFromCollections: true
     </section>
 
     <div class="sheet-grid">
-      <div class="sheet-column sheet-column--main">
-        <section id="vitals-card" class="glass-card section-card">
+      <div id="sheet-column-main" class="sheet-column sheet-column--main" data-layout-column="main">
+        <section id="vitals-card" class="glass-card section-card" data-layout-id="vitals" data-layout-fixed="true">
           <div class="section-heading">
             <div><p class="eyebrow">At a glance</p><h2>Vitals</h2></div>
             <div class="vitals-rest-actions"><button id="short-rest-button" class="button button--secondary" type="button">Short rest</button><button id="long-rest-button" class="button button--secondary" type="button">Long rest</button></div>
@@ -243,7 +266,7 @@ eleventyExcludeFromCollections: true
           </div>
         </section>
 
-        <section id="class-resources-card" class="glass-card section-card class-resources-card" hidden>
+        <section id="class-resources-card" class="glass-card section-card class-resources-card" data-layout-id="class-resources" hidden>
           <div class="section-heading">
             <div><p class="eyebrow">Limited abilities</p><h2>Class Resources</h2></div>
             <small>Maximums follow class, subclass, level, and abilities</small>
@@ -251,7 +274,7 @@ eleventyExcludeFromCollections: true
           <div id="class-resources-list" class="class-resources-list"></div>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="abilities-card" class="glass-card section-card" data-layout-id="abilities">
           <div class="section-heading"><div><p class="eyebrow">Core traits</p><h2>Abilities</h2></div></div>
           <div class="abilities-grid">
             {% for ability in ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] %}
@@ -265,7 +288,7 @@ eleventyExcludeFromCollections: true
           </div>
         </section>
 
-        <section id="skills-card" class="glass-card section-card">
+        <section id="skills-card" class="glass-card section-card" data-layout-id="skills">
           <div class="section-heading">
             <div><p class="eyebrow">Core traits</p><h2>Skills</h2></div>
             <small>DM sets proficiency · Everyone can set advantage</small>
@@ -273,7 +296,7 @@ eleventyExcludeFromCollections: true
           <div id="skills-list" class="checks-list"></div>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="background-training-card" class="glass-card section-card" data-layout-id="background-training">
           <div class="section-heading">
             <div><p class="eyebrow">Character creation</p><h2>Background &amp; Training</h2></div>
             <div class="training-heading-actions">
@@ -306,7 +329,7 @@ eleventyExcludeFromCollections: true
           </section>
         </section>
 
-        <section id="attacks-card" class="glass-card section-card">
+        <section id="attacks-card" class="glass-card section-card" data-layout-id="attacks">
           <div class="section-heading">
             <div><p class="eyebrow">Combat</p><h2>Attacks &amp; Weapons</h2></div>
             <button id="add-attack-button" class="button button--secondary" data-dm-only type="button">Add attack</button>
@@ -317,7 +340,7 @@ eleventyExcludeFromCollections: true
           <p class="attack-help">Enter a standard weapon name to prefill its editable damage, type, range, and properties. Damage accepts entries such as <code>1d8 + 3</code>.</p>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="companions-card" class="glass-card section-card" data-layout-id="companions">
           <div class="section-heading">
             <div><p class="eyebrow">Allies</p><h2>Companions &amp; Familiars</h2></div>
             <div class="companion-heading-actions" data-dm-only>
@@ -333,7 +356,7 @@ eleventyExcludeFromCollections: true
           <p class="companion-help">The DM defines each companion's full stat block, attacks, inventory, and optional spellcasting. Players can manage live HP, conditions, carried items, rolls, availability, and field notes.</p>
         </section>
 
-        <section id="party-companions-panel" class="glass-card section-card party-companions-panel" hidden>
+        <section id="party-companions-panel" class="glass-card section-card party-companions-panel" data-layout-id="party-companions" hidden>
           <div class="section-heading">
             <div><p class="eyebrow">Travelling allies</p><h2>Party Companions</h2></div>
             <div class="party-companion-heading-actions">
@@ -347,7 +370,7 @@ eleventyExcludeFromCollections: true
           </div>
         </section>
 
-        <section id="spellbook-card" class="glass-card section-card">
+        <section id="spellbook-card" class="glass-card section-card" data-layout-id="spellbook">
           <div class="section-heading">
             <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
             <div class="spellbook-heading-actions">
@@ -429,15 +452,15 @@ eleventyExcludeFromCollections: true
           </div>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="notes-card" class="glass-card section-card" data-layout-id="notes">
           <div class="section-heading"><div><p class="eyebrow">Field notes</p><h2>Notes</h2></div></div>
           <label class="sr-only" for="character-notes">Character notes</label>
           <textarea id="character-notes" data-field="notes" rows="9" placeholder="Clues, promises, plans, and session notes…"></textarea>
         </section>
       </div>
 
-      <aside class="sheet-column sheet-column--side">
-        <section class="glass-card section-card">
+      <aside id="sheet-column-side" class="sheet-column sheet-column--side" data-layout-column="side">
+        <section id="conditions-card" class="glass-card section-card" data-layout-id="conditions">
           <div class="section-heading"><div><p class="eyebrow">Status</p><h2>Conditions</h2></div></div>
           <div id="condition-chips" class="condition-chips"></div>
           <p id="conditions-empty" class="conditions-empty">No active conditions.</p>
@@ -458,12 +481,12 @@ eleventyExcludeFromCollections: true
           <div id="exhaustion-description" class="exhaustion-description"></div>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="saving-throws-card" class="glass-card section-card" data-layout-id="saving-throws">
           <div class="section-heading"><div><p class="eyebrow">Defenses</p><h2>Saving Throws</h2></div></div>
           <div id="saving-throws-list" class="checks-list checks-list--compact"></div>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="death-saves-card" class="glass-card section-card" data-layout-id="death-saves">
           <div class="section-heading"><div><p class="eyebrow">When at 0 HP</p><h2>Death saves</h2></div></div>
           <div id="public-death-save-state">
             <div class="death-row"><span>Successes</span><div id="death-successes" class="death-pips" data-death-kind="successes"></div></div>
@@ -486,9 +509,10 @@ eleventyExcludeFromCollections: true
             <label>Failure code <input id="private-death-failure-code" data-dm-only maxlength="160" placeholder="Dead men tell no tales"></label>
             <small>The player always receives the matching code phrase. If the private-result option is checked, that rolling player also sees their own d20 and outcome. Nothing is broadcast to other players. The DM may also roll from the character's sheet; the full result always goes to the DM ledger.</small>
           </details>
+          <label id="death-lock-override-control" class="death-lock-override" data-dm-only><input id="death-lock-override" data-dm-only type="checkbox"> DM override: keep player sheet active at 0 HP</label>
         </section>
 
-        <section id="inventory-card" class="glass-card section-card">
+        <section id="inventory-card" class="glass-card section-card" data-layout-id="inventory">
           <div class="section-heading inventory-section-heading">
             <div><p class="eyebrow">Carried</p><h2>Inventory</h2></div>
             <div class="inventory-heading-actions">
@@ -518,7 +542,7 @@ eleventyExcludeFromCollections: true
           <p class="inventory-help">Every item remains on its owner's inventory. Choose <strong>Shared Bag of Holding</strong> as its location to also list it in the party bag. The DM can enable charges, roll tables, coin-flip outcomes, built-in spell slots, or stored spells only on items that need them.</p>
         </section>
 
-        <section class="glass-card section-card">
+        <section id="features-card" class="glass-card section-card" data-layout-id="features">
           <div class="section-heading"><div><p class="eyebrow">Known talents</p><h2>Features</h2></div></div>
           <section id="character-choices" class="character-choices" hidden>
             <div class="choice-heading">

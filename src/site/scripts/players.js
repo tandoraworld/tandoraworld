@@ -19,6 +19,7 @@ import {
 } from "./characterCalculations2014.js";
 import { combinedActiveStatBonuses, normalizeTemporaryStatBonuses, TEMPORARY_STAT_BONUS_FIELDS } from "./temporaryStatBonuses.js";
 import { spellbookCountingSummary, spellsKnownLimit2014 } from "./spellsKnown2014.js";
+import { additionalSpellRolls2014, extractSpellRolls2014 } from "./spellRolls2014.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -85,6 +86,7 @@ const elements = {
   versionHistoryPanel: $("version-history-panel"),
   versionHistoryClose: $("version-history-close"),
   versionHistoryList: $("version-history-list"),
+  layoutReset: $("layout-reset"),
   snapshotLabel: $("snapshot-label"),
   snapshotCreate: $("snapshot-create"),
   saveState: $("save-state"),
@@ -92,10 +94,17 @@ const elements = {
   dmPanel: $("dm-panel"),
   rosterList: $("roster-list"),
   rosterCount: $("roster-count"),
+  publicRosterAdmin: $("public-roster-admin"),
+  publicRosterAdminList: $("public-roster-admin-list"),
+  publicCampaignRoster: $("public-campaign-roster"),
+  publicCampaignRosterCount: $("public-campaign-roster-count"),
+  publicCampaignRosterList: $("public-campaign-roster-list"),
   playerEditAccess: $("player-edit-access"),
   playerEditAccessTitle: $("player-edit-access-title"),
   playerEditAccessNote: $("player-edit-access-note"),
   playerFullEditToggle: $("player-full-edit-toggle"),
+  fullNpcRollPrivacy: $("full-npc-roll-privacy"),
+  fullNpcHideRolls: $("full-npc-hide-rolls"),
   emptySheet: $("empty-sheet"),
   sheetForm: $("sheet-form"),
   monogram: $("character-monogram"),
@@ -135,6 +144,8 @@ const elements = {
   privateDeathSuccessCode: $("private-death-success-code"),
   privateDeathFailureCode: $("private-death-failure-code"),
   resetDeathSaves: $("reset-death-saves"),
+  deathLockOverride: $("death-lock-override"),
+  deathLockOverrideControl: $("death-lock-override-control"),
   inspirationTile: $("inspiration-tile"),
   inspirationToggle: $("inspiration-toggle"),
   inspirationDie: $("inspiration-die"),
@@ -258,6 +269,9 @@ let saving = false;
 let editRevision = 0;
 let saveTimer;
 let realtimeChannel;
+let publicRosterEntries = [];
+let publicRosterAvailable = false;
+let publicRosterChannel;
 let rollFeedChannel;
 let rollFeedPollTimer;
 let routeRevision = 0;
@@ -289,6 +303,7 @@ let sheetSnapshots = [];
 let snapshotLoadError = "";
 let weaponBacklashSecrets = new Map();
 let weaponBacklashSecretTimers = new Map();
+let inventoryDisclosureState = new Map();
 let inventoryCatalogSelectedId = "";
 let inventoryCatalogResultIds = [];
 let selectedCatalogSpellKey = "";
@@ -693,6 +708,17 @@ function normalizeSpellRecord(spell) {
   const catalog = catalogSpellFor(name);
   const isCustom = spell?.isCustom === true || !catalog;
   const source = isCustom ? (typeof spell === "object" ? spell : { name }) : catalog;
+  const extractedRolls = Array.isArray(source?.rolls) && source.rolls.length
+    ? source.rolls.map((roll, index) => ({
+      id: String(roll?.id || `roll-${index + 1}`),
+      kind: ["damage", "healing", "temporary hit points", "effect"].includes(roll?.kind) ? roll.kind : "effect",
+      label: String(roll?.label || "Spell effect").trim(),
+      formula: String(roll?.formula || "").trim(),
+      damageType: String(roll?.damageType || "").trim(),
+    })).filter((roll) => roll.formula)
+    : extractSpellRolls2014(source);
+  const firstDamageRoll = extractedRolls.find((roll) => roll.kind === "damage");
+  const firstHealingRoll = extractedRolls.find((roll) => roll.kind === "healing");
   return {
     name: String(source?.name || name).trim(),
     level: Math.min(9, Math.max(0, Number(source?.level) || 0)),
@@ -710,9 +736,10 @@ function normalizeSpellRecord(spell) {
     book: String(source?.book || (isCustom ? "Tandora Homebrew" : "2014/legacy rules")).trim(),
     saves: Array.isArray(source?.saves) ? source.saves.map((item) => String(item).toUpperCase()).filter(Boolean) : [],
     attack: ["melee", "ranged"].includes(source?.attack) ? source.attack : "",
-    damageFormula: String(source?.damageFormula || inferredSpellDamage(source)?.formula || "").trim(),
-    damageType: String(source?.damageType || inferredSpellDamage(source)?.type || "").trim(),
-    healingFormula: String(source?.healingFormula || inferredSpellHealing(source) || "").trim(),
+    damageFormula: String(source?.damageFormula || firstDamageRoll?.formula || inferredSpellDamage(source)?.formula || "").trim(),
+    damageType: String(source?.damageType || firstDamageRoll?.damageType || inferredSpellDamage(source)?.type || "").trim(),
+    healingFormula: String(source?.healingFormula || firstHealingRoll?.formula || inferredSpellHealing(source) || "").trim(),
+    rolls: extractedRolls,
     saveDamage: ["none", "half", "full"].includes(source?.saveDamage) ? source.saveDamage : inferredSpellSaveDamage(source),
     isCustom,
     campaignSpellId: String(source?.campaignSpellId || ""),
@@ -1179,6 +1206,11 @@ function defaultSheet(playerName = "") {
       autoSpellSlots: true, autoHitPoints: false, hitPointAdjustment: 0, inspirationDie: 0,
       autoDerivedVitals: { speed: true, initiative: true, passivePerception: true, proficiencyBonus: true },
       spellsKnownOverride: null,
+      layouts: {},
+      deathLockOverride: false,
+      hideNpcRollsFromPlayers: false,
+      confirmedChoices: {},
+      activeAutomaticFeatures: {},
       privateDeathSaves: {
         enabled: false,
         revealRollToPlayer: false,
@@ -1219,6 +1251,17 @@ function normalizeSheet(data, playerName = "") {
   normalized.settings.spellsKnownOverride = normalized.settings.spellsKnownOverride == null || normalized.settings.spellsKnownOverride === ""
     ? null
     : Math.max(0, Math.floor(Number(normalized.settings.spellsKnownOverride) || 0));
+  normalized.settings.layouts = normalized.settings.layouts && typeof normalized.settings.layouts === "object" && !Array.isArray(normalized.settings.layouts)
+    ? normalized.settings.layouts
+    : {};
+  normalized.settings.deathLockOverride = normalized.settings.deathLockOverride === true;
+  normalized.settings.hideNpcRollsFromPlayers = normalized.settings.hideNpcRollsFromPlayers === true;
+  normalized.settings.confirmedChoices = normalized.settings.confirmedChoices && typeof normalized.settings.confirmedChoices === "object" && !Array.isArray(normalized.settings.confirmedChoices)
+    ? Object.fromEntries(Object.entries(normalized.settings.confirmedChoices).map(([key, value]) => [String(key), value === true]))
+    : {};
+  normalized.settings.activeAutomaticFeatures = normalized.settings.activeAutomaticFeatures && typeof normalized.settings.activeAutomaticFeatures === "object" && !Array.isArray(normalized.settings.activeAutomaticFeatures)
+    ? Object.fromEntries(Object.entries(normalized.settings.activeAutomaticFeatures).map(([key, value]) => [String(key), value === true]))
+    : {};
   normalized.settings.inspirationDie = INSPIRATION_DICE.has(Number(normalized.settings.inspirationDie)) ? Number(normalized.settings.inspirationDie) : 0;
   normalized.settings.privateDeathSaves = normalized.settings.privateDeathSaves && typeof normalized.settings.privateDeathSaves === "object"
     ? normalized.settings.privateDeathSaves
@@ -1915,7 +1958,7 @@ async function makeDeathSave() {
         }
         sheetState.deathSaves.successes = Math.min(3, sheetState.deathSaves.successes + result.successes);
         sheetState.deathSaves.failures = Math.min(3, sheetState.deathSaves.failures + result.failures);
-        renderDeathPips("successes"); renderDeathPips("failures"); markDirty();
+        renderDeathPips("successes"); renderDeathPips("failures"); applyDeathAndConditionState(); markDirty();
         notifyRoll(`Death save: ${die} · ${result.outcome.replace("critical-", "critical ")}.`, { critical: die === 1 ? "critical-failure" : "" });
       },
     });
@@ -1932,7 +1975,7 @@ async function makeDeathSave() {
   }
   sheetState.deathSaves.successes = Math.min(3, sheetState.deathSaves.successes + result.successes);
   sheetState.deathSaves.failures = Math.min(3, sheetState.deathSaves.failures + result.failures);
-  renderDeathPips("successes"); renderDeathPips("failures"); markDirty();
+  renderDeathPips("successes"); renderDeathPips("failures"); applyDeathAndConditionState(); markDirty();
   notifyRoll(`Death save: d20 → ${die} · ${result.outcome === "success" ? "success" : result.outcome === "critical-failure" ? "natural 1 · two failures" : "failure"}.`, { critical: result.outcome === "critical-failure" ? "critical-failure" : "" });
 }
 
@@ -2155,6 +2198,7 @@ function notifyRoll(message, {
   critical = "", character: characterOverride = "", publish = true,
   actorType = "character", creatureId = null, sheetId: sheetIdOverride,
 } = {}) {
+  if (activeRecord?.sheet_kind === "dm-npc" && sheetState?.settings?.hideNpcRollsFromPlayers === true) publish = false;
   const character = String(characterOverride || sheetState?.identity?.name || activeRecord?.character_name || currentProfile?.display_name || "Character");
   const isCreature = actorType === "creature";
   const entry = {
@@ -2201,6 +2245,244 @@ function initCollapsibleSections() {
     const heading = sectionEl.querySelector(":scope > .section-heading");
     if (heading) sectionCollapser.attach(sectionEl, heading, { key: sectionEl.id || undefined });
   }
+}
+
+const DEFAULT_SHEET_LAYOUT = Object.freeze({
+  main: ["class-resources", "abilities", "skills", "background-training", "attacks", "companions", "party-companions", "spellbook", "notes"],
+  side: ["conditions", "saving-throws", "death-saves", "inventory", "features"],
+});
+const ALL_LAYOUT_IDS = new Set([...DEFAULT_SHEET_LAYOUT.main, ...DEFAULT_SHEET_LAYOUT.side]);
+let draggedLayoutId = "";
+let draggedToolbarId = "";
+
+function normalizeSheetLayout(source = {}) {
+  const seen = new Set();
+  const result = { main: [], side: [] };
+  for (const column of ["main", "side"]) {
+    for (const value of Array.isArray(source?.[column]) ? source[column] : []) {
+      const id = String(value || "");
+      if (!ALL_LAYOUT_IDS.has(id) || seen.has(id)) continue;
+      seen.add(id); result[column].push(id);
+    }
+  }
+  for (const column of ["main", "side"]) {
+    for (const id of DEFAULT_SHEET_LAYOUT[column]) {
+      if (!seen.has(id)) { seen.add(id); result[column].push(id); }
+    }
+  }
+  return result;
+}
+
+function currentUserLayout() {
+  const userKey = currentUser?.id || "signed-out";
+  return normalizeSheetLayout(sheetState?.settings?.layouts?.[userKey]);
+}
+
+function layoutPinState() {
+  const zeroHp = (Number(sheetState?.vitals?.currentHp) || 0) <= 0;
+  const deathActive = zeroHp || (Number(sheetState?.deathSaves?.successes) || 0) > 0 || (Number(sheetState?.deathSaves?.failures) || 0) > 0;
+  const conditionsActive = (sheetState?.conditions?.length || 0) > 0 || (Number(sheetState?.exhaustion) || 0) > 0;
+  return { zeroHp, deathActive, conditionsActive };
+}
+
+function setLayoutHandleState(section, pinned) {
+  section.classList.toggle("layout-section--pinned", pinned);
+  const controls = section.querySelector(":scope > .section-heading > .layout-controls");
+  if (controls) controls.hidden = pinned;
+}
+
+function attachLayoutControls(section) {
+  if (!section?.dataset.layoutId || section.dataset.layoutFixed === "true") return;
+  const heading = section.querySelector(":scope > .section-heading");
+  if (!heading || heading.querySelector(":scope > .layout-controls")) return;
+  const controls = document.createElement("span");
+  controls.className = "layout-controls";
+  const drag = document.createElement("span");
+  drag.className = "layout-drag-handle";
+  drag.draggable = true;
+  drag.tabIndex = 0;
+  drag.title = "Drag this section";
+  drag.setAttribute("aria-label", "Drag this section");
+  drag.textContent = "⠿";
+  drag.addEventListener("dragstart", (event) => {
+    draggedLayoutId = section.dataset.layoutId;
+    section.classList.add("layout-section--dragging");
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", draggedLayoutId);
+  });
+  drag.addEventListener("dragend", () => {
+    section.classList.remove("layout-section--dragging");
+    draggedLayoutId = "";
+    persistCurrentLayout();
+  });
+  const moveButton = (label, title, action) => {
+    const button = document.createElement("button");
+    button.type = "button"; button.textContent = label; button.title = title;
+    button.setAttribute("aria-label", title);
+    button.addEventListener("click", action);
+    return button;
+  };
+  controls.append(
+    drag,
+    moveButton("↑", "Move section up", () => moveLayoutSection(section, -1)),
+    moveButton("↓", "Move section down", () => moveLayoutSection(section, 1)),
+    moveButton("↔", "Move section to the other column", () => moveLayoutSection(section, 0, true)),
+  );
+  heading.append(controls);
+}
+
+function moveLayoutSection(section, direction, changeColumn = false) {
+  if (!section || section.classList.contains("layout-section--pinned")) return;
+  const currentColumn = section.parentElement;
+  if (changeColumn) {
+    const target = currentColumn?.dataset.layoutColumn === "main" ? $("sheet-column-side") : $("sheet-column-main");
+    target?.append(section);
+  } else {
+    const siblings = [...currentColumn.querySelectorAll(":scope > [data-layout-id]:not([data-layout-fixed])")]
+      .filter((candidate) => !candidate.classList.contains("layout-section--pinned"));
+    const index = siblings.indexOf(section);
+    const target = siblings[index + direction];
+    if (target) currentColumn.insertBefore(section, direction < 0 ? target : target.nextSibling);
+  }
+  persistCurrentLayout();
+}
+
+function persistCurrentLayout() {
+  if (!sheetState || !currentUser) return;
+  const previous = currentUserLayout();
+  const pinned = layoutPinState();
+  const pinnedIds = new Set([
+    ...(pinned.deathActive ? ["death-saves"] : []),
+    ...(pinned.conditionsActive ? ["conditions"] : []),
+  ]);
+  const next = { main: [], side: [] };
+  for (const column of ["main", "side"]) {
+    const container = $(`sheet-column-${column}`);
+    next[column] = [...container.querySelectorAll(":scope > [data-layout-id]:not([data-layout-fixed])")]
+      .map((section) => section.dataset.layoutId)
+      .filter((id) => !pinnedIds.has(id));
+  }
+  for (const id of pinnedIds) {
+    const previousColumn = previous.main.includes(id) ? "main" : "side";
+    const previousIndex = Math.max(0, previous[previousColumn].indexOf(id));
+    next[previousColumn].splice(Math.min(previousIndex, next[previousColumn].length), 0, id);
+  }
+  sheetState.settings.layouts[currentUser.id] = normalizeSheetLayout(next);
+  markDirty();
+}
+
+function applySheetLayout() {
+  if (!sheetState) return;
+  const main = $("sheet-column-main");
+  const side = $("sheet-column-side");
+  if (!main || !side) return;
+  const layout = currentUserLayout();
+  const pinned = layoutPinState();
+  const vitals = $("vitals-card");
+  if (vitals) main.prepend(vitals);
+  if (pinned.deathActive) side.prepend($("death-saves-card"));
+  if (pinned.conditionsActive) {
+    const death = pinned.deathActive ? $("death-saves-card") : null;
+    if (death) death.after($("conditions-card"));
+    else side.prepend($("conditions-card"));
+  }
+  for (const column of ["main", "side"]) {
+    const container = column === "main" ? main : side;
+    for (const id of layout[column]) {
+      if ((id === "death-saves" && pinned.deathActive) || (id === "conditions" && pinned.conditionsActive)) continue;
+      const section = document.querySelector(`[data-layout-id="${id}"]`);
+      if (section) container.append(section);
+    }
+  }
+  for (const section of document.querySelectorAll("#sheet-form [data-layout-id]")) {
+    attachLayoutControls(section);
+    const id = section.dataset.layoutId;
+    setLayoutHandleState(section, (id === "death-saves" && pinned.deathActive) || (id === "conditions" && pinned.conditionsActive));
+  }
+}
+
+function initializeLayoutDropZones() {
+  for (const column of document.querySelectorAll("[data-layout-column]")) {
+    if (column.dataset.layoutReady === "true") continue;
+    column.dataset.layoutReady = "true";
+    column.addEventListener("dragover", (event) => {
+      if (!draggedLayoutId) return;
+      event.preventDefault();
+      const dragged = document.querySelector(`[data-layout-id="${draggedLayoutId}"]`);
+      const target = event.target.closest("[data-layout-id]");
+      if (!dragged || dragged === target || target?.classList.contains("layout-section--pinned")) return;
+      if (target && target.parentElement === column) {
+        const rect = target.getBoundingClientRect();
+        column.insertBefore(dragged, event.clientY < rect.top + (rect.height / 2) ? target : target.nextSibling);
+      } else if (!target) column.append(dragged);
+    });
+    column.addEventListener("drop", (event) => { event.preventDefault(); persistCurrentLayout(); });
+  }
+}
+
+function toolbarOrderStorageKey() {
+  return `tandora-toolbar-order:${currentUser?.id || "signed-out"}`;
+}
+
+function persistToolbarOrder() {
+  const toolbar = document.querySelector(".save-cluster");
+  if (!toolbar || !isDm()) return;
+  try { localStorage.setItem(toolbarOrderStorageKey(), JSON.stringify([...toolbar.children].map((child) => child.id).filter(Boolean))); } catch { /* Session order still works. */ }
+}
+
+function initializeToolbarLayout() {
+  const toolbar = document.querySelector(".save-cluster");
+  if (!toolbar) return;
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem(toolbarOrderStorageKey()) || "[]"); } catch { saved = []; }
+  if (Array.isArray(saved)) for (const id of saved) { const child = $(id); if (child?.parentElement === toolbar) toolbar.append(child); }
+  for (const button of toolbar.querySelectorAll(":scope > button")) {
+    button.draggable = isDm();
+    button.classList.toggle("toolbar-draggable", isDm());
+    if (button.dataset.toolbarReady === "true") continue;
+    button.dataset.toolbarReady = "true";
+    button.addEventListener("dragstart", (event) => {
+      if (!isDm()) { event.preventDefault(); return; }
+      draggedToolbarId = button.id;
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", button.id);
+    });
+    button.addEventListener("dragover", (event) => {
+      if (!draggedToolbarId || draggedToolbarId === button.id) return;
+      event.preventDefault();
+      const dragged = $(draggedToolbarId);
+      if (!dragged) return;
+      const rect = button.getBoundingClientRect();
+      toolbar.insertBefore(dragged, event.clientX < rect.left + (rect.width / 2) ? button : button.nextSibling);
+    });
+    button.addEventListener("drop", (event) => { event.preventDefault(); persistToolbarOrder(); });
+    button.addEventListener("dragend", () => { draggedToolbarId = ""; persistToolbarOrder(); });
+  }
+}
+
+function applyDeathAndConditionState() {
+  if (!sheetState) return;
+  const { zeroHp, deathActive, conditionsActive } = layoutPinState();
+  const failed = (Number(sheetState.deathSaves?.failures) || 0) >= 3;
+  // The DM override is deliberately temporary. Healing above zero arms the
+  // automatic freeze again for the character's next drop to zero HP.
+  if (!zeroHp && sheetState.settings.deathLockOverride) sheetState.settings.deathLockOverride = false;
+  const override = sheetState.settings.deathLockOverride === true;
+  elements.sheetForm.classList.toggle("sheet--zero-hp", zeroHp && !override);
+  elements.sheetForm.classList.toggle("sheet--three-failures", failed);
+  const playerFrozen = !isDm() && ((zeroHp && !override) || failed);
+  elements.sheetForm.dataset.deathFrozen = String(playerFrozen);
+  elements.deathLockOverride.checked = override;
+  elements.deathLockOverrideControl.hidden = !isDm();
+  if (deathActive && sectionCollapser.isCollapsed("death-saves-card")) sectionCollapser.setCollapsed("death-saves-card", false);
+  if (conditionsActive && sectionCollapser.isCollapsed("conditions-card")) sectionCollapser.setCollapsed("conditions-card", false);
+  applySheetLayout();
+  for (const section of elements.sheetForm.querySelectorAll("[data-layout-id]")) {
+    const allowedAtZero = ["vitals", "conditions", "death-saves"].includes(section.dataset.layoutId);
+    section.inert = playerFrozen && (failed || !allowedAtZero);
+  }
+  const hero = elements.sheetForm.querySelector(".character-hero");
+  if (hero) hero.inert = playerFrozen;
 }
 
 function dicePreferenceKey() {
@@ -2578,6 +2860,13 @@ function renderPlayerEditAccess() {
     : `${characterName}'s player may edit live play values, but protected character-building fields remain DM-only.`;
 }
 
+function renderFullNpcRollPrivacy() {
+  const visible = isDm() && activeRecord?.sheet_kind === "dm-npc";
+  elements.fullNpcRollPrivacy.hidden = !visible;
+  if (!visible) return;
+  elements.fullNpcHideRolls.checked = sheetState?.settings?.hideNpcRollsFromPlayers === true;
+}
+
 function applyRolePermissions() {
   const dm = isDm();
   const canBuild = canEditCharacterBuild();
@@ -2598,6 +2887,7 @@ function applyRolePermissions() {
   elements.permissionNote.dataset.access = access;
   elements.customFeatureBuilder.hidden = playMode || !canBuild;
   renderPlayerEditAccess();
+  renderFullNpcRollPrivacy();
   renderInventoryCatalogResults(false);
   syncAutomaticSlotControls();
   syncAutomaticHitPointControls();
@@ -2765,7 +3055,36 @@ function currentStatBonusState() {
     available: item.location !== "bag" && Number(item.quantity) > 0,
   }));
   const features = (sheetState.customFeatures || []).map((feature) => ({ ...feature, available: true }));
-  return combinedActiveStatBonuses([...inventory, ...features]);
+  const automatic = automaticFeatureBonusSources();
+  return combinedActiveStatBonuses([...inventory, ...features, ...automatic]);
+}
+
+function automaticFeatureBonusDefinition(featureName) {
+  const name = normalizeCatalogKey(featureName);
+  if (name === "bladesong") return { armorClass: Math.max(0, abilityModifier("intelligence")), speed: 10, note: "While Bladesong is active" };
+  if (name === "durablemagic") return { armorClass: 2, note: "While concentrating on a spell" };
+  if (name === "agileparry") return { armorClass: 2, note: "After the qualifying unarmed strike" };
+  return null;
+}
+
+function automaticFeatureBonusSources() {
+  if (!sheetState) return [];
+  const result = deriveCurrentCharacterFeatures();
+  const sources = [];
+  for (const section of result.sections) {
+    for (const feature of section.items) {
+      const definition = automaticFeatureBonusDefinition(feature.name);
+      const key = normalizeCatalogKey(feature.name);
+      if (!definition || sheetState.settings.activeAutomaticFeatures[key] !== true) continue;
+      const values = Object.fromEntries(TEMPORARY_STAT_BONUS_FIELDS.map((field) => [field, Number(definition[field]) || 0]));
+      sources.push({
+        name: feature.name,
+        available: true,
+        statBonuses: { enabled: true, active: true, values },
+      });
+    }
+  }
+  return sources;
 }
 
 function statBonusSourceText(field) {
@@ -2865,6 +3184,7 @@ function renderDerivedValues() {
   renderCustomFeatures();
   if (preparedSpellsChanged) markDirty();
   applyRolePermissions();
+  applyDeathAndConditionState();
 }
 
 function conditionDescription(name) {
@@ -2889,6 +3209,7 @@ function renderConditions() {
     chip.addEventListener("click", () => {
       sheetState.conditions = sheetState.conditions.filter((item) => item !== condition);
       renderConditions();
+      applyDeathAndConditionState();
       markDirty();
     });
     elements.conditionChips.append(chip);
@@ -2926,6 +3247,7 @@ function renderConditions() {
         sheetState.conditions = sheetState.conditions.filter((condition) => condition.toLowerCase() !== definition.name.toLowerCase());
       }
       renderConditions();
+      applyDeathAndConditionState();
       markDirty();
     });
     label.append(input, copy);
@@ -3099,6 +3421,17 @@ function makeInventoryField(labelText, value, onInput, { type = "text", minimum 
   if (rerenderOnChange) input.addEventListener("change", renderInventory);
   label.append(caption, input);
   return label;
+}
+
+function inventoryDisclosure(item) {
+  const key = `${activeRecord?.id || "draft"}:${item.id}`;
+  if (!inventoryDisclosureState.has(key)) inventoryDisclosureState.set(key, {});
+  return inventoryDisclosureState.get(key);
+}
+
+function refreshInventorySummary() {
+  const totals = inventoryTotals();
+  elements.inventorySummary.innerHTML = `<span><strong>${sheetState.inventory.reduce((sum, item) => sum + Math.max(0, Number(item.quantity) || 0), 0)}</strong> total units</span><span><strong>${compactNumber(totals.carriedWeight)} lb</strong> carried</span>`;
 }
 
 function renderInventoryEffectEditor(item, index) {
@@ -3290,6 +3623,7 @@ function rollItemSpellDamage(item, spell) {
 
 function renderInventorySpellcasting(item) {
   const magic = item.spellcasting;
+  const disclosure = inventoryDisclosure(item);
   const section = document.createElement("section");
   section.className = "inventory-spellcasting";
   const heading = document.createElement("header");
@@ -3384,6 +3718,8 @@ function renderInventorySpellcasting(item) {
 
   if (canEditCharacterBuild()) {
     const editor = document.createElement("details"); editor.className = "inventory-spell-editor";
+    editor.open = disclosure.spellEditorOpen === true;
+    editor.addEventListener("toggle", () => { disclosure.spellEditorOpen = editor.open; });
     const summary = document.createElement("summary"); summary.textContent = "Configure item magic";
     const fields = document.createElement("div"); fields.className = "inventory-spell-editor-fields";
     const modeLabel = document.createElement("label"); modeLabel.textContent = "Magic type";
@@ -3446,8 +3782,7 @@ function renderInventoryStatBonusEditor(item) {
 function renderInventory() {
   elements.inventoryList.replaceChildren();
   elements.inventoryEmpty.hidden = sheetState.inventory.length > 0;
-  const totals = inventoryTotals();
-  elements.inventorySummary.innerHTML = `<span><strong>${sheetState.inventory.reduce((sum, item) => sum + Math.max(0, Number(item.quantity) || 0), 0)}</strong> total units</span><span><strong>${compactNumber(totals.carriedWeight)} lb</strong> carried</span>`;
+  refreshInventorySummary();
 
   sheetState.inventory.forEach((item, index) => {
     const card = document.createElement("article");
@@ -3456,8 +3791,12 @@ function renderInventory() {
     top.className = "inventory-item-top";
     const name = makeInventoryField("Item", item.name, (value) => { item.name = value; markDirty(); });
     name.classList.add("inventory-field--name");
-    const quantity = makeInventoryField("Quantity", item.quantity, (value) => { item.quantity = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: false });
-    quantity.querySelector("input").addEventListener("change", () => renderDerivedValues());
+    const quantity = makeInventoryField("Quantity", item.quantity, (value) => {
+      item.quantity = value;
+      refreshInventorySummary();
+      renderEffectiveVitals(); renderAttacks(); renderSpellbook();
+      markDirty();
+    }, { type: "number", minimum: 0, rerenderOnChange: false });
     quantity.classList.add("inventory-field--quantity");
     const locationLabel = document.createElement("label");
     locationLabel.className = "inventory-field inventory-field--location";
@@ -3535,13 +3874,18 @@ function renderInventory() {
 
     const details = document.createElement("details");
     details.className = "inventory-item-details";
+    const disclosure = inventoryDisclosure(item);
+    details.open = disclosure.detailsOpen == null
+      ? Boolean(item.effectEnabled || item.spellcasting.enabled || item.statBonuses.enabled)
+      : disclosure.detailsOpen;
+    details.addEventListener("toggle", () => { disclosure.detailsOpen = details.open; });
     const summary = document.createElement("summary");
     summary.textContent = item.effectEnabled || item.spellcasting.enabled ? "Item details & magical effects" : "Item details";
     const detailFields = document.createElement("div");
     detailFields.className = "inventory-detail-fields";
     detailFields.append(
-      makeInventoryField("Weight each (lb)", item.unitWeight, (value) => { item.unitWeight = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: true }),
-      makeInventoryField("Volume each (ft³)", item.unitVolume, (value) => { item.unitVolume = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: true }),
+      makeInventoryField("Weight each (lb)", item.unitWeight, (value) => { item.unitWeight = value; refreshInventorySummary(); markDirty(); }, { type: "number", minimum: 0 }),
+      makeInventoryField("Volume each (ft³)", item.unitVolume, (value) => { item.unitVolume = value; markDirty(); }, { type: "number", minimum: 0 }),
       makeInventoryField("Wrapped notes", item.notes, (value) => { item.notes = value; markDirty(); }, { textarea: true }),
     );
     detailFields.lastElementChild.classList.add("inventory-field--notes");
@@ -4414,12 +4758,32 @@ function renderCharacterChoices(result) {
 
   elements.characterChoicesList.replaceChildren();
   for (const choice of choices.values()) {
+    const savedValue = choice.aliases.map((key) => sheetState.choices[key]).find((value) => String(value ?? "").trim()) ?? "";
+    const confirmed = sheetState.settings.confirmedChoices[choice.key] === true && String(savedValue).trim();
+    if (confirmed) {
+      const card = document.createElement("article");
+      card.className = "character-choice-confirmed";
+      const copy = document.createElement("div");
+      const caption = document.createElement("span"); caption.textContent = choice.label;
+      const value = document.createElement("strong"); value.textContent = String(savedValue);
+      copy.append(caption, value);
+      const change = document.createElement("button");
+      change.type = "button"; change.className = "text-button"; change.textContent = "Change"; change.dataset.dmOnly = "";
+      change.disabled = !canEditCharacterBuild();
+      change.addEventListener("click", () => {
+        if (!canEditCharacterBuild()) return;
+        sheetState.settings.confirmedChoices[choice.key] = false;
+        renderCharacterChoices(result); applyRolePermissions(); markDirty();
+      });
+      card.append(copy, change); elements.characterChoicesList.append(card);
+      continue;
+    }
     const label = document.createElement("label");
     label.className = "character-choice-field";
     const caption = document.createElement("span");
     caption.textContent = choice.label;
     const input = document.createElement("input");
-    input.value = choice.aliases.map((key) => sheetState.choices[key]).find((value) => String(value ?? "").trim()) ?? "";
+    input.value = savedValue;
     input.placeholder = `Enter ${choice.label.toLowerCase()}`;
     input.autocomplete = "off";
     input.dataset.choiceKey = choice.key;
@@ -4431,7 +4795,19 @@ function renderCharacterChoices(result) {
       renderAutomaticFeatures();
       markDirty();
     });
-    label.append(caption, input);
+    const submit = document.createElement("button");
+    submit.type = "button"; submit.className = "button button--secondary character-choice-submit"; submit.textContent = "Confirm choice"; submit.dataset.dmOnly = "";
+    submit.disabled = !canEditCharacterBuild();
+    submit.addEventListener("click", () => {
+      if (!canEditCharacterBuild()) return;
+      const value = input.value.trim();
+      if (!value) { notify(`Enter ${choice.label.toLowerCase()} before confirming.`); input.focus(); return; }
+      sheetState.choices[choice.key] = value;
+      sheetState.settings.confirmedChoices[choice.key] = true;
+      renderDerivedValues(); markDirty();
+      notify(`${choice.label} confirmed. Its feature controls are now active.`, { record: false });
+    });
+    label.append(caption, input, submit);
     elements.characterChoicesList.append(label);
   }
   elements.characterChoices.hidden = choices.size === 0;
@@ -4459,6 +4835,124 @@ function namedSpellGrantsForFeature(feature, sectionTitle) {
     castingResource: free ? "free" : "slots",
     countsAgainstKnown: !excluded,
   }));
+}
+
+function featureMechanicTags(feature) {
+  const text = cleanRulesText(feature.summary || "");
+  const tags = [];
+  const timing = text.match(/\b(bonus action|reaction|action|once per turn|after (?:a|you)|when (?:a|you)|on a hit)\b/i)?.[1];
+  const recharge = text.match(/\b(short or long rest|short rest|long rest|once per day|at will)\b/i)?.[1];
+  const savingThrow = text.match(/\b(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) (?:saving throw|save)\b/i)?.[1];
+  if (timing) tags.push(titleWords(timing));
+  if (savingThrow) tags.push(`${savingThrow.slice(0, 3).toUpperCase()} save`);
+  if (recharge) tags.push(titleWords(recharge));
+  if (/advantage/i.test(text)) tags.push("Advantage");
+  if (/temporary hit points?/i.test(text)) tags.push("Temporary HP");
+  if (/resistance/i.test(text)) tags.push("Resistance");
+  return [...new Set(tags)].slice(0, 6);
+}
+
+function featureRolls(feature) {
+  const level = Math.max(1, Number(sheetState?.identity?.level) || 1);
+  const replacements = {
+    "fighter level": level, "monk level": level, "rogue level": level, "ranger level": level,
+    "bard level": level, "cleric level": level, "druid level": level, "paladin level": level,
+    "sorcerer level": level, "warlock level": level, "wizard level": level, "class level": level,
+    "proficiency bonus": Number(sheetState?.vitals?.proficiencyBonus) || 0,
+    "strength modifier": abilityModifier("strength"), "dexterity modifier": abilityModifier("dexterity"),
+    "constitution modifier": abilityModifier("constitution"), "intelligence modifier": abilityModifier("intelligence"),
+    "wisdom modifier": abilityModifier("wisdom"), "charisma modifier": abilityModifier("charisma"),
+  };
+  let text = cleanRulesText(feature.summary || "");
+  for (const [label, value] of Object.entries(replacements)) text = text.replace(new RegExp(`(?:your\\s+)?${label}`, "gi"), String(value));
+  const regex = /\b(\d+d(?:100|20|12|10|8|6|4)(?!\d)(?:\s*[+-]\s*\d+)?)/gi;
+  const rolls = [];
+  const seen = new Set();
+  let match;
+  while ((match = regex.exec(text))) {
+    const formula = match[1].replace(/\s+/g, " ");
+    if (seen.has(formula.toLowerCase())) continue;
+    seen.add(formula.toLowerCase());
+    const context = text.slice(Math.max(0, match.index - 100), match.index + match[0].length + 130);
+    const label = /regain|heal|hit points?/i.test(context) ? "Healing" : /reduce|reduction/i.test(context) ? "Damage reduction" : /damage/i.test(context) ? "Damage" : "Feature roll";
+    rolls.push({ formula, label });
+  }
+  return rolls;
+}
+
+function spendFeatureResourceIfMatched(featureName) {
+  const resource = (deriveCurrentCharacterFeatures().resources || []).find((candidate) => normalizeCatalogKey(candidate.name) === normalizeCatalogKey(featureName));
+  if (!resource || resource.unlimited) return true;
+  const state = reconcileClassResource(resource);
+  if (state.current < 1) { notify(`${resource.name} has no uses remaining.`); return false; }
+  state.current -= 1;
+  sheetState.classResources[resource.id] = state;
+  renderClassResources(); markDirty();
+  return true;
+}
+
+function rollAutomaticFeature(feature, roll) {
+  if (!spendFeatureResourceIfMatched(feature.name)) return;
+  const title = `${feature.name} · ${roll.label}`;
+  if (physicalDice) {
+    promptPhysicalRoll({
+      title,
+      instructions: `Roll ${roll.formula}, then enter the result.`,
+      fields: [{ key: "result", label: roll.label, formula: roll.formula }],
+      onSubmit: ({ result }) => notifyRoll(`${title}: ${result} (physical ${roll.formula}).`),
+    });
+    return;
+  }
+  const parsed = parseDiceCombo(roll.formula);
+  if (!parsed) { notify(`${feature.name} needs a standard dice expression before it can roll.`); return; }
+  const result = rollDiceCombo(parsed);
+  notifyRoll(`${title}: ${roll.formula} → ${result.total}.`);
+}
+
+function renderFeatureMechanics(item, feature) {
+  const tags = featureMechanicTags(feature);
+  const rolls = featureRolls(feature);
+  const bonus = automaticFeatureBonusDefinition(feature.name);
+  if (!tags.length && !rolls.length && !bonus && normalizeCatalogKey(feature.name) !== "darkonesblessing") return;
+  const mechanics = document.createElement("div");
+  mechanics.className = "automatic-feature-mechanics";
+  if (tags.length) {
+    const tagList = document.createElement("div"); tagList.className = "automatic-feature-tags";
+    for (const tag of tags) { const chip = document.createElement("span"); chip.textContent = tag; tagList.append(chip); }
+    mechanics.append(tagList);
+  }
+  const actions = document.createElement("div"); actions.className = "automatic-feature-actions";
+  for (const roll of rolls) {
+    const button = document.createElement("button"); button.type = "button"; button.className = "button button--secondary";
+    button.textContent = `${roll.label} · ${roll.formula}`;
+    button.addEventListener("click", () => rollAutomaticFeature(feature, roll));
+    actions.append(button);
+  }
+  if (normalizeCatalogKey(feature.name) === "darkonesblessing") {
+    const button = document.createElement("button"); button.type = "button"; button.className = "button button--heal";
+    const amount = Math.max(1, (Number(sheetState.identity.level) || 1) + abilityModifier("charisma"));
+    button.textContent = `Gain ${amount} temporary HP`;
+    button.addEventListener("click", () => {
+      sheetState.vitals.tempHp = Math.max(Number(sheetState.vitals.tempHp) || 0, amount);
+      hydrateSheet(); markDirty(); notify(`${feature.name}: ${amount} temporary HP available.`);
+    });
+    actions.append(button);
+  }
+  if (bonus) {
+    const key = normalizeCatalogKey(feature.name);
+    const active = sheetState.settings.activeAutomaticFeatures[key] === true;
+    const toggle = document.createElement("button"); toggle.type = "button";
+    toggle.className = `button temporary-bonus-toggle${active ? " is-active" : ""}`;
+    toggle.textContent = active ? `${feature.name} active` : `Activate ${feature.name}`;
+    toggle.title = bonus.note;
+    toggle.addEventListener("click", () => {
+      sheetState.settings.activeAutomaticFeatures[key] = !active;
+      renderDerivedValues(); markDirty();
+    });
+    actions.append(toggle);
+  }
+  if (actions.childElementCount) mechanics.append(actions);
+  item.append(mechanics);
 }
 
 function addAutomaticFeatureSpell(grant, featureName) {
@@ -4498,6 +4992,7 @@ function renderAutomaticFeatures(result = deriveCurrentCharacterFeatures()) {
       summary.textContent = cleanRulesText(feature.summary);
       titleRow.append(name, unlock);
       item.append(titleRow, summary);
+      renderFeatureMechanics(item, feature);
       const grants = namedSpellGrantsForFeature(feature, section.title);
       if (grants.length) {
         const actions = document.createElement("div");
@@ -5006,7 +5501,26 @@ function renderClassResources(result = deriveCurrentCharacterFeatures()) {
         markDirty();
         notify(`${resource.name}: ${state.current} of ${state.maximum} available.`);
       });
-      controls.append(amountLabel, spend, restore);
+      const resourceRoll = resource.die || featureRolls({ summary: resource.description })[0]?.formula;
+      if (resourceRoll) {
+        const roll = document.createElement("button");
+        roll.type = "button"; roll.className = "button button--secondary"; roll.textContent = resource.die ? `Spend & roll d${resource.die}` : `Spend & roll ${resourceRoll}`;
+        roll.disabled = state.current < 1;
+        roll.addEventListener("click", () => {
+          const change = Math.max(1, Math.floor(Number(amount.value) || 1));
+          if (state.current < change) { notify(`${resource.name} has only ${state.current} remaining.`); return; }
+          const formula = resource.die ? `${change}d${resource.die}` : resourceRoll;
+          state.current -= change; sheetState.classResources[resource.id] = state; renderClassResources(); markDirty();
+          const healing = /heal|regain|hit points?/i.test(resource.description || "");
+          if (physicalDice) {
+            promptPhysicalRoll({ title: resource.name, instructions: `Roll ${formula}, then enter the result.`, fields: [{ key: "result", label: healing ? "Healing" : "Feature result", formula }], onSubmit: ({ result }) => notifyRoll(`${resource.name}: ${result}${healing ? " HP" : ""} (physical ${formula}).`) });
+          } else {
+            const parsed = parseDiceCombo(formula); const result = parsed ? rollDiceCombo(parsed) : null;
+            if (result) notifyRoll(`${resource.name}: ${formula} → ${result.total}${healing ? " HP" : ""}.`);
+          }
+        });
+        controls.append(amountLabel, spend, roll, restore);
+      } else controls.append(amountLabel, spend, restore);
       card.append(controls);
     }
     elements.classResourcesList.append(card);
@@ -5471,6 +5985,26 @@ function rollSpellHealing(spell, castLevel) {
   const result = rollDamage(formula);
   notifyRoll(`${spell.name}${castText} healing: ${formatDamageRoll(result)} HP.`);
   return true;
+}
+
+function rollAdditionalSpellMechanic(spell, roll, castLevel) {
+  const formula = scaledSpellFormula(spell, roll.formula, castLevel) || String(roll.formula || "");
+  const parsed = parseDamageExpression(formula);
+  if (!parsed) { notify(`${spell.name}'s ${roll.label.toLowerCase()} needs a rollable dice expression.`); return; }
+  const type = roll.damageType ? ` ${roll.damageType.toLowerCase()}` : "";
+  const suffix = roll.kind === "damage" ? `${type} damage` : roll.kind === "healing" ? "HP restored" : roll.kind === "temporary hit points" ? "temporary HP" : "effect result";
+  const title = `${spell.name} · ${roll.label}`;
+  if (physicalDice) {
+    promptPhysicalRoll({
+      title,
+      instructions: `Roll ${formula}, then enter the ${roll.label.toLowerCase()} result.`,
+      fields: [{ key: "result", label: roll.label, formula }],
+      onSubmit: ({ result }) => notifyRoll(`${title}: ${result} ${suffix} (physical ${formula}).`),
+    });
+    return;
+  }
+  const result = rollDamage(formula);
+  notifyRoll(`${title}: ${formatDamageRoll(result)} ${suffix}.`);
 }
 
 function calculatedAttackBonus(attack) {
@@ -7159,6 +7693,19 @@ function renderSpellbook() {
       healingButton.addEventListener("click", () => rollSpellHealing(spell, Number(slotSelect.value) || spell.level));
       spellActions.append(healingButton);
     }
+    for (const roll of additionalSpellRolls2014(spell)) {
+      const mechanicButton = document.createElement("button");
+      mechanicButton.type = "button";
+      mechanicButton.className = `button button--spell-mechanic button--spell-mechanic-${roll.kind.replace(/\s+/g, "-")}`;
+      const updateMechanicButton = () => {
+        const formula = scaledSpellFormula(spell, roll.formula, Number(slotSelect.value) || spell.level) || roll.formula;
+        mechanicButton.textContent = `${roll.label} · ${formula}`;
+      };
+      updateMechanicButton();
+      slotSelect.addEventListener("change", updateMechanicButton);
+      mechanicButton.addEventListener("click", () => rollAdditionalSpellMechanic(spell, roll, Number(slotSelect.value) || spell.level));
+      spellActions.append(mechanicButton);
+    }
 
     const metadata = document.createElement("div");
     metadata.className = "spellbook-metadata";
@@ -7830,6 +8377,128 @@ async function setPlayerFullEditAccess() {
     : `${data.character_name}'s protected build fields are locked again.`);
 }
 
+function rosterPortrait(data = {}) {
+  return String(data?.identity?.portraitUrl || data?.identity?.portrait || data?.portraitUrl || data?.portrait || data?.image || "").trim();
+}
+
+function renderPublicCampaignRoster() {
+  const visible = publicRosterEntries.filter((entry) => entry.is_visible === true)
+    .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || a.display_name.localeCompare(b.display_name));
+  elements.publicCampaignRoster.hidden = visible.length === 0;
+  elements.publicCampaignRosterCount.textContent = `${visible.length} visible`;
+  elements.publicCampaignRosterList.replaceChildren();
+  for (const entry of visible) {
+    const card = document.createElement("article");
+    card.className = `public-roster-card public-roster-card--${entry.entry_kind}`;
+    if (entry.portrait_url) {
+      const portrait = document.createElement("img");
+      portrait.src = entry.portrait_url; portrait.alt = ""; portrait.loading = "lazy";
+      card.append(portrait);
+    } else {
+      const monogram = document.createElement("span");
+      monogram.textContent = entry.display_name.trim().charAt(0).toUpperCase() || "?";
+      card.append(monogram);
+    }
+    const copy = document.createElement("div");
+    const name = document.createElement("strong"); name.textContent = entry.display_name;
+    const kind = document.createElement("small"); kind.textContent = entry.entry_kind === "pc" ? "Player character" : entry.entry_kind === "npc" ? "NPC" : "Monster";
+    copy.append(name, kind); card.append(copy);
+    elements.publicCampaignRosterList.append(card);
+  }
+
+  elements.publicRosterAdmin.hidden = !isDm() || !publicRosterAvailable;
+  elements.publicRosterAdminList.replaceChildren();
+  if (!isDm() || !publicRosterAvailable) return;
+  for (const entry of [...publicRosterEntries].sort((a, b) => a.entry_kind.localeCompare(b.entry_kind) || a.display_name.localeCompare(b.display_name))) {
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = entry.is_visible === true;
+    const controls = document.createElement("span"); controls.className = "public-roster-admin-controls";
+    const text = document.createElement("strong"); text.textContent = `${entry.display_name} · ${entry.entry_kind.toUpperCase()}`;
+    const portrait = document.createElement("input"); portrait.type = "url"; portrait.placeholder = "Optional portrait image URL"; portrait.value = entry.portrait_url || "";
+    portrait.setAttribute("aria-label", `${entry.display_name} portrait image URL`);
+    portrait.addEventListener("change", async () => {
+      portrait.disabled = true;
+      const requested = portrait.value.trim();
+      const { error } = await supabase.from("campaign_roster_entries").update({ portrait_url: requested }).eq("id", entry.id);
+      portrait.disabled = false;
+      if (error) { portrait.value = entry.portrait_url || ""; notify("The roster portrait could not be saved."); return; }
+      entry.portrait_url = requested; renderPublicCampaignRoster();
+      notify(`${entry.display_name}'s roster portrait was updated.`, { record: false });
+    });
+    controls.append(text, portrait);
+    checkbox.addEventListener("change", async () => {
+      checkbox.disabled = true;
+      const { error } = await supabase.from("campaign_roster_entries").update({ is_visible: checkbox.checked }).eq("id", entry.id);
+      checkbox.disabled = false;
+      if (error) { checkbox.checked = !checkbox.checked; notify("Roster visibility could not be changed. Run public-campaign-roster.sql if needed."); return; }
+      entry.is_visible = checkbox.checked;
+      renderPublicCampaignRoster();
+      notify(`${entry.display_name} is ${entry.is_visible ? "now visible" : "now hidden"} on the player roster.`, { record: false });
+    });
+    label.append(checkbox, controls); elements.publicRosterAdminList.append(label);
+  }
+}
+
+async function loadPublicCampaignRoster({ quiet = false } = {}) {
+  const { data, error } = await supabase.from("campaign_roster_entries")
+    .select("id, source_type, source_id, display_name, entry_kind, portrait_url, is_visible, sort_order")
+    .order("sort_order").order("display_name");
+  if (error) {
+    publicRosterAvailable = false; publicRosterEntries = []; renderPublicCampaignRoster();
+    if (!quiet && isDm() && !/campaign_roster_entries|schema cache|does not exist/i.test(error.message || "")) notify(friendlyError(error));
+    return false;
+  }
+  publicRosterAvailable = true; publicRosterEntries = data || []; renderPublicCampaignRoster();
+  return true;
+}
+
+async function syncPublicRosterSources() {
+  if (!isDm()) return loadPublicCampaignRoster({ quiet: true });
+  const creatureResult = await supabase.from("dm_creatures").select("id, name, creature_kind, archived, data").eq("archived", false);
+  if (creatureResult.error) return loadPublicCampaignRoster({ quiet: true });
+  const linkedCreatureIds = new Set(rosterSheets.map((sheet) => sheet.source_creature_id).filter(Boolean));
+  const existingBySource = new Map(publicRosterEntries.map((entry) => [`${entry.source_type}:${entry.source_id}`, entry]));
+  const savedPortrait = (sourceType, sourceId, fallback) => existingBySource.get(`${sourceType}:${sourceId}`)?.portrait_url || fallback;
+  const sources = [
+    ...rosterSheets.map((sheet, index) => ({
+      source_type: "character_sheet", source_id: sheet.id,
+      display_name: sheet.character_name || sheet.data?.identity?.name || "Unnamed character",
+      entry_kind: sheet.sheet_kind === "dm-npc" || !sheet.owner_id ? "npc" : "pc",
+      portrait_url: savedPortrait("character_sheet", sheet.id, rosterPortrait(sheet.data)), sort_order: index,
+    })),
+    ...(creatureResult.data || []).filter((creature) => !linkedCreatureIds.has(creature.id)).map((creature, index) => ({
+      source_type: "dm_creature", source_id: creature.id,
+      display_name: creature.name || creature.data?.name || "Unnamed creature",
+      entry_kind: creature.creature_kind === "npc" ? "npc" : "monster",
+      portrait_url: savedPortrait("dm_creature", creature.id, rosterPortrait(creature.data)), sort_order: rosterSheets.length + index,
+    })),
+  ];
+  const { error } = await supabase.from("campaign_roster_entries").upsert(sources, { onConflict: "source_type,source_id" });
+  if (error) { publicRosterAvailable = false; renderPublicCampaignRoster(); return false; }
+  const loaded = await loadPublicCampaignRoster({ quiet: true });
+  if (!loaded) return false;
+  const sourceKeys = new Set(sources.map((entry) => `${entry.source_type}:${entry.source_id}`));
+  const stale = publicRosterEntries.filter((entry) => !sourceKeys.has(`${entry.source_type}:${entry.source_id}`));
+  if (stale.length) {
+    await supabase.from("campaign_roster_entries").delete().in("id", stale.map((entry) => entry.id));
+    await loadPublicCampaignRoster({ quiet: true });
+  }
+  return true;
+}
+
+function unsubscribePublicRoster() {
+  if (publicRosterChannel && supabase) supabase.removeChannel(publicRosterChannel);
+  publicRosterChannel = null;
+}
+
+function subscribeToPublicRoster() {
+  unsubscribePublicRoster();
+  if (!publicRosterAvailable) return;
+  publicRosterChannel = supabase.channel("public-campaign-roster")
+    .on("postgres_changes", { event: "*", schema: "public", table: "campaign_roster_entries" }, () => void loadPublicCampaignRoster({ quiet: true }))
+    .subscribe();
+}
+
 function renderRosterSelection() {
   if (!currentProfile || currentProfile.role !== "dm") return;
   elements.rosterList.replaceChildren();
@@ -7897,6 +8566,7 @@ async function createSheetFor(player) {
     return;
   }
   rosterSheets.push(data);
+  await syncPublicRosterSources();
   await loadRecord(data);
   renderRosterSelection();
   notify(`Character sheet created for ${player.display_name}.`);
@@ -7931,6 +8601,7 @@ async function createCharacterSheetFromNpcRecord(creatureRecord) {
     return null;
   }
   rosterSheets.push(data);
+  await syncPublicRosterSources();
   await bestiaryController.close();
   await loadRecord(data);
   renderRosterSelection();
@@ -7956,6 +8627,7 @@ async function deleteFullNpcSheet(record, { ask = true, announce = true } = {}) 
     if (next) await loadRecord(next);
   }
   renderRosterSelection();
+  await syncPublicRosterSources();
   if (announce) notify(`${record.character_name}'s full NPC sheet was deleted.`);
   return true;
 }
@@ -7971,6 +8643,7 @@ async function deleteBestiaryCreatureWithLinkedSheet(creatureRecord) {
   const { error } = await supabase.from("dm_creatures").delete().eq("id", creatureRecord.id);
   if (error) { notify(error.message || "The creature could not be deleted."); return false; }
   if (deleteLinked) await deleteFullNpcSheet(linkedSheet, { ask: false, announce: false });
+  await syncPublicRosterSources();
   return true;
 }
 
@@ -7985,6 +8658,8 @@ async function fetchPortalData() {
   if (profileError) throw new Error("Your portal profile is missing. Ask the DM to finish setting up your account.");
 
   currentProfile = profile;
+  await loadPublicCampaignRoster({ quiet: true });
+  subscribeToPublicRoster();
   await loadCampaignSpellbook({ quiet: true });
   subscribeToCampaignSpellbook();
   await loadPartyBag();
@@ -7993,6 +8668,8 @@ async function fetchPortalData() {
   loadHelperPreference();
   loadSheetViewPreference();
   initCollapsibleSections();
+  initializeLayoutDropZones();
+  initializeToolbarLayout();
   loadRollHistoryCreaturePreference();
   loadRollHistory();
   await loadSharedRollHistory();
@@ -8020,6 +8697,8 @@ async function fetchPortalData() {
     if (sheetsResult.error) throw sheetsResult.error;
     rosterProfiles = profilesResult.data || [];
     rosterSheets = sheetsResult.data || [];
+    await syncPublicRosterSources();
+    subscribeToPublicRoster();
     renderRosterSelection();
     const preferredRecord = rosterSheets.find((record) => record.id === preferredSheetId());
     if (rosterSheets.length) await loadRecord(preferredRecord || rosterSheets[0]);
@@ -8072,6 +8751,7 @@ async function handleSession(session, event = "") {
     unsubscribePartyBag();
     unsubscribePartyCompanions();
     unsubscribeCampaignSpellbook();
+    unsubscribePublicRoster();
     unsubscribePrivateDeathSaves();
     sharedRollsEnabled = false;
     latestSharedRollTimestamp = "";
@@ -8084,6 +8764,9 @@ async function handleSession(session, event = "") {
     renderPartyCompanions();
     campaignSpells = [];
     campaignSpellbookAvailable = false;
+    publicRosterEntries = [];
+    publicRosterAvailable = false;
+    renderPublicCampaignRoster();
     elements.signOut.hidden = true;
     setConnection("Secure sign-in");
     showView("login-view");
@@ -8165,6 +8848,28 @@ elements.sheetModeToggle.addEventListener("click", () => {
   saveSheetViewPreference();
   if (sheetState) renderDerivedValues();
   notify(sheetViewMode === "play" ? "Clean play view on." : "Editing controls are visible.", { record: false });
+});
+elements.layoutReset.addEventListener("click", () => {
+  if (!sheetState || !currentUser) return;
+  delete sheetState.settings.layouts[currentUser.id];
+  if (isDm()) {
+    try { localStorage.removeItem(toolbarOrderStorageKey()); } catch { /* The visible reset still works. */ }
+    const toolbar = document.querySelector(".save-cluster");
+    for (const id of ["helper-mode-toggle", "sheet-mode-toggle", "dice-mode-toggle", "quick-dice-toggle", "bestiary-toggle", "roll-history-toggle", "message-history-toggle", "private-death-history-toggle", "version-history-toggle", "layout-reset", "save-state", "save-button"]) {
+      const child = $(id); if (child?.parentElement === toolbar) toolbar.append(child);
+    }
+  }
+  applySheetLayout();
+  markDirty();
+  notify("This user's sheet layout has been reset.", { record: false });
+});
+elements.deathLockOverride.addEventListener("change", () => {
+  if (!isDm() || !sheetState) return;
+  sheetState.settings.deathLockOverride = elements.deathLockOverride.checked;
+  applyRolePermissions();
+  applyDeathAndConditionState();
+  markDirty();
+  notify(sheetState.settings.deathLockOverride ? "The zero-HP player lock is overridden." : "Automatic zero-HP locking is active.", { record: false });
 });
 for (const button of elements.helperModePanel.querySelectorAll("[data-helper-target]")) {
   button.addEventListener("click", () => activateHelperTarget(button.dataset.helperTarget));
@@ -8321,6 +9026,7 @@ elements.addCustomCondition.addEventListener("click", () => {
   if (!sheetState.conditions.some((item) => item.toLowerCase() === condition.toLowerCase())) sheetState.conditions.push(condition);
   elements.customCondition.value = "";
   renderConditions();
+  applyDeathAndConditionState();
   markDirty();
 });
 elements.customCondition.addEventListener("keydown", (event) => {
@@ -8331,6 +9037,7 @@ elements.customCondition.addEventListener("keydown", (event) => {
 elements.exhaustionLevel.addEventListener("change", () => {
   sheetState.exhaustion = Math.min(6, Math.max(0, Number(elements.exhaustionLevel.value) || 0));
   renderConditions();
+  applyDeathAndConditionState();
   markDirty();
   notify(sheetState.exhaustion ? `Exhaustion set to level ${sheetState.exhaustion}.` : "Exhaustion cleared.");
 });
@@ -8396,6 +9103,14 @@ document.addEventListener("pointerdown", (event) => {
 });
 elements.partyBagCarrier.addEventListener("change", assignPartyBagCarrier);
 elements.playerFullEditToggle.addEventListener("change", setPlayerFullEditAccess);
+elements.fullNpcHideRolls.addEventListener("change", () => {
+  if (!isDm() || activeRecord?.sheet_kind !== "dm-npc" || !sheetState) return;
+  sheetState.settings.hideNpcRollsFromPlayers = elements.fullNpcHideRolls.checked;
+  markDirty();
+  notify(elements.fullNpcHideRolls.checked
+    ? `${sheetState.identity.name}'s rolls are now DM-only.`
+    : `${sheetState.identity.name}'s rolls may now appear in the shared player feed.`, { record: false });
+});
 elements.addCompanionButton.addEventListener("click", () => {
   if (!canEditCharacterBuild()) return;
   const companion = elements.companionPreset.value === "cat" ? catCompanion() : blankCompanion();

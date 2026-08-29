@@ -63,6 +63,11 @@ declare
   companion_id text;
   maximum_companion_hp integer;
   current_companion_hp integer;
+  old_settings jsonb;
+  new_settings jsonb;
+  saved_layouts jsonb;
+  requested_layouts jsonb;
+  current_user_key text;
 begin
   -- Service-role work and DM updates remain unrestricted.
   if auth.uid() is null or public.is_dm() then
@@ -89,7 +94,23 @@ begin
   new.data := jsonb_set(new.data, '{features}', coalesce(old.data -> 'features', '[]'::jsonb), true);
   new.data := jsonb_set(new.data, '{customFeatures}', coalesce(old.data -> 'customFeatures', '[]'::jsonb), true);
   new.data := jsonb_set(new.data, '{training}', coalesce(old.data -> 'training', '{}'::jsonb), true);
-  new.data := jsonb_set(new.data, '{settings}', coalesce(old.data -> 'settings', '{"autoSpellSlots": true}'::jsonb), true);
+  -- Settings are protected, except that each player owns exactly their own
+  -- saved card layout. They cannot replace the DM's settings or another
+  -- person's layout entry. Omitting their entry performs Reset layout.
+  old_settings := coalesce(old.data -> 'settings', '{"autoSpellSlots": true}'::jsonb);
+  new_settings := coalesce(new.data -> 'settings', '{}'::jsonb);
+  saved_layouts := case when jsonb_typeof(old_settings -> 'layouts') = 'object'
+    then old_settings -> 'layouts' else '{}'::jsonb end;
+  requested_layouts := case when jsonb_typeof(new_settings -> 'layouts') = 'object'
+    then new_settings -> 'layouts' else '{}'::jsonb end;
+  current_user_key := auth.uid()::text;
+  if requested_layouts ? current_user_key then
+    saved_layouts := jsonb_set(saved_layouts, array[current_user_key], requested_layouts -> current_user_key, true);
+  else
+    saved_layouts := saved_layouts - current_user_key;
+  end if;
+  old_settings := jsonb_set(old_settings, '{layouts}', saved_layouts, true);
+  new.data := jsonb_set(new.data, '{settings}', old_settings, true);
 
   -- Current and temporary HP remain live; the remaining vitals are DM-controlled.
   old_vitals := coalesce(old.data -> 'vitals', '{}'::jsonb);
@@ -384,8 +405,8 @@ begin
 
   -- Inspiration, current/temp HP, conditions, exhaustion, death saves, check
   -- roll modes, current weapon and item charges, ordinary inventory, companion
-  -- live state, player-authored chronicle entries, expended slots, spells, and
-  -- notes remain player-editable.
+  -- live state, player-authored chronicle entries, expended slots, spells,
+  -- notes, and that player's own saved sheet layout remain player-editable.
   return new;
 end;
 $$;

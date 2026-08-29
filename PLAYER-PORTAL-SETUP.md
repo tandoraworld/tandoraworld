@@ -188,6 +188,22 @@ Spell cards provide damage and healing rolls inferred from the full catalog desc
 
 Physical dice mode opens a centered result prompt instead of merely showing a transient instruction. Attacks and checks accept the natural d20 so modifiers and critical results remain automatic. Damage, healing, and multi-part charged releases use separately labeled result boxes, and submitted results follow the normal visibility and roll-history settings. The same prompt is used by player, companion, and Bestiary/NPC dice controls.
 
+## Gameplay layout, death state, and DM visibility
+
+Every signed-in player and the DM can arrange the movable sheet cards with the drag handle or the accessible arrow controls. The identity header and **At a glance** vitals remain fixed. Each person's arrangement is saved on that character sheet and returns on another browser after the sheet synchronizes. The DM may also rearrange the dashboard toolbar; that toolbar preference is personal to the DM's browser. **Reset layout** restores the defaults without changing character data.
+
+Active **Conditions** return to their normal top position automatically. Active **Death Saves** pin above Conditions. At zero HP, Death Saves expands and highlights, the remaining gameplay cards minimize and freeze for the player, and Vitals, Death Saves, and Conditions remain usable. Three failed saves grey and lock the player's sheet. The DM can temporarily check **Override zero-HP sheet lock** while controlling the sheet; healing the character above zero removes the automatic lock.
+
+Converted full NPC sheets have a DM-only **Keep every roll from this full NPC hidden from players** control. When enabled, those rolls remain usable and visible to the DM locally but are never published to player popups or shared roll history.
+
+The DM dashboard includes **Player-visible campaign roster**. Its checkboxes independently choose which player characters, converted full NPC sheets, and saved Bestiary creatures appear to players, and its optional portrait field accepts an image URL for each entry. Players receive only the visible entry's name, kind, and portrait—not a link to or permission for its sheet. Install this pass by rerunning `supabase/lock-character-build-fields.sql` so each player can save only their own layout, then running `supabase/public-campaign-roster.sql` once. Choose **Run and enable RLS** if the editor asks.
+
+Permanent choices in **Character choices** now use **Confirm choice**. Confirmation updates the corresponding automatic feature card and replaces the editor with a clean summary; **Change** reopens it for the DM or a player who currently has delegated full-sheet editing.
+
+Automatic class and subclass feature cards expose relevant action, reaction, recharge, saving-throw, advantage, resistance, temporary-HP, and dice mechanics found in their rules. Tracked pools can be spent and rolled together where a feature uses resource dice. Toggleable feature bonuses are applied to the live derived totals only while active; permanent automatic bonuses remain applied. Dark One's Blessing includes its Warlock-level-plus-Charisma temporary-HP control.
+
+Spell cards now extract every relevant dice expression from the complete spell description, in addition to their primary damage and healing buttons. Multi-part damage, secondary damage, healing, temporary HP, bonus dice, random tables, and other effect rolls stay inside the Spellbook. Digital mode rolls and reports the result; Physical mode opens the centered entry prompt with the exact dice instruction. Spells with no dice in their rules continue to show their attack, saving throw, cast, and description controls without an invented roll.
+
 ## Local verification
 
 Create a local `.env` from `.env.example`, add the two public Supabase values, then run the normal project commands:

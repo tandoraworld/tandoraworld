@@ -8,6 +8,8 @@ The table-control update adds a no-popup active-creature console, server-verifie
 
 The calculations and gameplay update adds 2014 proficiency, initiative, passive Perception, speed, spells-known/prepared guidance, automatic weapon damage modifiers with DM overrides, toggleable item and custom-feature bonuses, feature-granted spell controls, complete short/long-rest recovery, healing-spell rolls, a centered physical-dice result workflow, and the simplified **Edit / Play** switch.
 
+The gameplay-and-DM layout update keeps magical-item bonuses and spells visible together without interrupting editing, adds remembered player/DM section arrangements, and enforces the zero-HP/death-save table state. It also adds full-NPC roll privacy, a DM-curated name-and-portrait campaign roster for players, confirmable permanent character choices, richer automatic-feature mechanics and resource rolls, and catalog-wide damage, healing, temporary-HP, effect-table, and other relevant spell rolls in both Digital and Physical dice modes.
+
 See [PLAYER-PORTAL-SETUP.md](PLAYER-PORTAL-SETUP.md) for the Supabase schema, account setup, Vercel environment variables, and deployment checklist.
 This is the template to be used together with the [Digital Garden Obsidian Plugin](https://github.com/oleeskild/Obsidian-Digital-Garden).
 See the README in the plugin repo for information on how to set it up.

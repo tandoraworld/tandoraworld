@@ -2249,7 +2249,7 @@ for (const [classKey, selectedClass] of resolvedClasses) {
 
   if (classKey === "druid") {
     if (level >= 2) addResource({ id: "druid.wild-shape", name: "Wild Shape", max: level >= 20 ? null : 2, unlimited: level >= 20, recharge: "short", source: classSource, description: level >= 20 ? "Wild Shape uses are unlimited." : "Spent by Wild Shape and subclass features such as Starry Form, Symbiotic Entity, or a Wildfire Spirit." });
-    if (subclassKey === "dreams" && level >= 2) addResource({ id: "druid.dreams.balm", name: "Balm of the Summer Court", max: level, unit: "d6 dice", source: classSource, description: "Spend dice to heal a nearby creature and grant temporary hit points." });
+    if (subclassKey === "dreams" && level >= 2) addResource({ id: "druid.dreams.balm", name: "Balm of the Summer Court", max: level, die: 6, unit: "d6 dice", source: classSource, description: "Spend dice to heal a nearby creature and grant temporary hit points." });
     if (subclassKey === "shepherd" && level >= 2) addResource({ id: "druid.shepherd.spirit-totem", name: "Spirit Totem", max: 1, recharge: "short", source: classSource, description: "Summon the Bear, Hawk, or Unicorn spirit; recharges on a short or long rest." });
     if (subclassKey === "stars" && level >= 6) addResource({ id: "druid.stars.cosmic-omen", name: "Cosmic Omen", max: proficiencyBonus, source: classSource, description: "Use the day's Weal or Woe reaction this many times per long rest." });
   }
@@ -2311,7 +2311,7 @@ for (const [classKey, selectedClass] of resolvedClasses) {
     }
     if (subclassKey === "archfey" && level >= 1) addResource({ id: "warlock.archfey.fey-presence", name: "Fey Presence", max: 1, recharge: "short", source: classSource, description: "Attempt to charm or frighten creatures in a nearby cube." });
     if (subclassKey === "greatoldone" && level >= 6) addResource({ id: "warlock.great-old-one.entropic-ward", name: "Entropic Ward", max: 1, recharge: "short", source: classSource, description: "Reaction: impose disadvantage on an attack and potentially gain advantage against its attacker." });
-    if (subclassKey === "celestial" && level >= 1) addResource({ id: "warlock.celestial.healing-light", name: "Healing Light", max: level + 1, unit: "d6 dice", source: classSource, description: "Spend dice as a bonus action to heal a creature you can see." });
+    if (subclassKey === "celestial" && level >= 1) addResource({ id: "warlock.celestial.healing-light", name: "Healing Light", max: level + 1, die: 6, unit: "d6 dice", source: classSource, description: "Spend dice as a bonus action to heal a creature you can see." });
     if (subclassKey === "hexblade" && level >= 1) addResource({ id: "warlock.hexblade.hexblades-curse", name: "Hexblade's Curse", max: 1, recharge: "short", source: classSource, description: "Curse one creature for improved damage, critical range, and healing when it dies." });
     if (subclassKey === "fathomless" && level >= 1) addResource({ id: "warlock.fathomless.tentacle", name: "Tentacle of the Deeps", max: proficiencyBonus, source: classSource, description: "Summon and command the spectral tentacle this many times per long rest." });
     if (subclassKey === "genie" && level >= 1) addResource({ id: "warlock.genie.bottled-respite", name: "Bottled Respite", max: 1, source: classSource, description: "Enter your Genie's Vessel once per long rest." });

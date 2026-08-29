@@ -16,6 +16,7 @@ function slugify(text) {
 
 export function createSectionCollapser({ storageKey, getUserId }) {
   let collapsedKeys = new Set();
+  const attached = new Map();
   let loaded = false;
 
   function stateStorageKey() {
@@ -77,7 +78,21 @@ export function createSectionCollapser({ storageKey, getUserId }) {
     });
 
     headingEl.append(button);
+    attached.set(sectionKey, applyState);
     applyState();
+  }
+
+  function setCollapsed(key, collapsed) {
+    ensureLoaded();
+    if (collapsed) collapsedKeys.add(key);
+    else collapsedKeys.delete(key);
+    persist();
+    attached.get(key)?.();
+  }
+
+  function isCollapsed(key) {
+    ensureLoaded();
+    return collapsedKeys.has(key);
   }
 
   // Re-reads persisted state (e.g. after a different user signs in on the same
@@ -86,5 +101,5 @@ export function createSectionCollapser({ storageKey, getUserId }) {
     load();
   }
 
-  return { attach, reload };
+  return { attach, reload, setCollapsed, isCollapsed };
 }

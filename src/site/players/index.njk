@@ -71,7 +71,7 @@ eleventyExcludeFromCollections: true
     </div>
     <div class="save-cluster">
       <button id="helper-mode-toggle" class="button helper-mode-toggle" type="button" aria-pressed="false"><span>Guide</span><strong>Off</strong></button>
-      <button id="sheet-mode-toggle" class="button sheet-mode-toggle" type="button" aria-pressed="false"><span>Sheet view</span><strong>Play</strong></button>
+      <button id="sheet-mode-toggle" class="button sheet-mode-toggle" type="button" aria-pressed="false"><strong>Play</strong></button>
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
       <button id="quick-dice-toggle" class="button quick-dice-toggle" type="button" aria-expanded="false"><span>Quick Dice</span><strong>Roll</strong></button>
       <button id="bestiary-toggle" class="button bestiary-toggle" type="button" hidden><span>DM tools</span><strong>Bestiary &amp; NPCs</strong></button>
@@ -102,6 +102,16 @@ eleventyExcludeFromCollections: true
       <button id="quick-dice-roll" class="button button--primary" type="button">Roll dice</button>
     </div>
     <small id="quick-dice-note">Combine dice and modifiers, for example 2d4 + 2, 3d6 + 1d8, or 1d100.</small>
+  </section>
+
+  <div id="physical-roll-backdrop" class="physical-roll-backdrop" hidden></div>
+  <section id="physical-roll-panel" class="physical-roll-panel glass-card" hidden role="dialog" aria-modal="true" aria-labelledby="physical-roll-title">
+    <header><div><p class="eyebrow">Physical dice</p><h2 id="physical-roll-title">Enter your roll</h2></div><button id="physical-roll-cancel" class="text-button" type="button">Cancel</button></header>
+    <p id="physical-roll-instructions"></p>
+    <form id="physical-roll-form">
+      <div id="physical-roll-fields" class="physical-roll-fields"></div>
+      <button class="button button--primary" type="submit">Record result</button>
+    </form>
   </section>
 
   <section id="helper-mode-panel" class="helper-mode-panel glass-card" hidden aria-label="New player guide">
@@ -186,12 +196,13 @@ eleventyExcludeFromCollections: true
         <section id="vitals-card" class="glass-card section-card">
           <div class="section-heading">
             <div><p class="eyebrow">At a glance</p><h2>Vitals</h2></div>
+            <div class="vitals-rest-actions"><button id="short-rest-button" class="button button--secondary" type="button">Short rest</button><button id="long-rest-button" class="button button--secondary" type="button">Long rest</button></div>
           </div>
           <div class="vitals-grid">
-            <label class="stat-tile"><span>Armor class</span><input data-field="vitals.armorClass" data-dm-only type="number" inputmode="numeric"></label>
-            <label class="stat-tile"><span>Speed</span><div class="input-suffix"><input data-field="vitals.speed" data-dm-only type="number" inputmode="numeric"><small>ft</small></div></label>
-            <label class="stat-tile"><span>Initiative</span><input data-field="vitals.initiative" data-dm-only type="number" inputmode="numeric"></label>
-            <label class="stat-tile"><span>Passive perception</span><input data-field="vitals.passivePerception" data-dm-only type="number" inputmode="numeric"></label>
+            <label class="stat-tile stat-tile--effective"><span>Armor class</span><strong id="armor-class-total">10</strong><span class="stat-tile-base">Base <input data-field="vitals.armorClass" data-dm-only type="number" inputmode="numeric"></span><small id="armor-class-bonus"></small></label>
+            <label class="stat-tile stat-tile--effective"><span>Speed</span><strong id="speed-total">30 ft</strong><span class="stat-tile-base">Base <span class="input-suffix"><input data-field="vitals.speed" data-dm-only type="number" inputmode="numeric"><small>ft</small></span></span><small id="speed-bonus"></small></label>
+            <label class="stat-tile stat-tile--effective"><span>Initiative</span><strong id="initiative-total">+0</strong><span class="stat-tile-base">Base <input data-field="vitals.initiative" data-dm-only type="number" inputmode="numeric"></span><small id="initiative-bonus"></small></label>
+            <label class="stat-tile stat-tile--effective"><span>Passive perception</span><strong id="passive-perception-total">10</strong><span class="stat-tile-base">Base <input data-field="vitals.passivePerception" data-dm-only type="number" inputmode="numeric"></span><small id="passive-perception-bonus"></small></label>
             <label class="stat-tile"><span>Proficiency</span><div class="input-prefix"><small>+</small><input data-field="vitals.proficiencyBonus" data-dm-only type="number" inputmode="numeric"></div></label>
             <div id="inspiration-tile" class="stat-tile inspiration-tile">
               <button id="inspiration-toggle" class="inspiration-toggle" type="button" aria-pressed="false"><span>Inspiration</span><strong aria-hidden="true">✦</strong><small>Available</small></button>
@@ -201,6 +212,14 @@ eleventyExcludeFromCollections: true
                 <label id="inspiration-held-control" class="inspiration-held-control"><span>Held</span><input id="inspiration-held" data-field="inspirationHeld" type="number" min="0" step="1" inputmode="numeric" aria-label="Held inspiration result"></label>
               </div>
             </div>
+          </div>
+          <div class="derived-vitals-controls" data-dm-only>
+            <strong>Automatic vitals</strong>
+            <small>Uncheck a value to use the number entered above as a DM override.</small>
+            <label><input type="checkbox" data-auto-vital="speed" data-dm-only> Speed</label>
+            <label><input type="checkbox" data-auto-vital="initiative" data-dm-only> Initiative</label>
+            <label><input type="checkbox" data-auto-vital="passivePerception" data-dm-only> Passive Perception</label>
+            <label><input type="checkbox" data-auto-vital="proficiencyBonus" data-dm-only> Proficiency</label>
           </div>
 
           <div class="health-panel">
@@ -333,9 +352,8 @@ eleventyExcludeFromCollections: true
             <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
             <div class="spellbook-heading-actions">
               <span id="spells-known-count" class="count-chip">0 known</span>
+              <label class="spells-known-override" data-dm-only>Known override <input id="spells-known-override" data-dm-only type="number" min="0" inputmode="numeric" placeholder="Auto"></label>
               <button id="spell-browser-open" class="button button--secondary" type="button">Browse all spells</button>
-              <button id="short-rest-button" class="button button--secondary" type="button">Short rest</button>
-              <button id="long-rest-button" class="button button--secondary" type="button">Long rest</button>
             </div>
           </div>
 
@@ -351,6 +369,10 @@ eleventyExcludeFromCollections: true
             <button id="custom-spell-toggle" class="text-button spell-custom-toggle" type="button">Create a custom spell</button>
             <small id="spell-catalog-note" class="spell-catalog-note">Choose a spell from Tandora’s 2014/legacy spell database.</small>
             <datalist id="spell-catalog-options"></datalist>
+          </div>
+          <div class="spellcasting-totals">
+            <div><span>Spell attack</span><strong id="spell-attack-total">+0</strong><small id="spell-attack-item-bonus"></small></div>
+            <div><span>Spell save DC</span><strong id="spell-save-dc-total">10</strong><small id="spell-save-dc-item-bonus"></small></div>
           </div>
 
           <section id="custom-spell-builder" class="custom-spell-builder" hidden>
@@ -378,6 +400,7 @@ eleventyExcludeFromCollections: true
               <label>Spell attack <select id="custom-spell-attack"><option value="">None</option><option value="melee">Melee</option><option value="ranged">Ranged</option></select></label>
               <label>Damage dice <input id="custom-spell-damage" autocomplete="off" placeholder="3d8"></label>
               <label>Damage type <input id="custom-spell-damage-type" autocomplete="off" placeholder="Radiant"></label>
+              <label>Healing dice <input id="custom-spell-healing" autocomplete="off" placeholder="1d8 + spellcasting ability modifier"></label>
               <label>Successful save <select id="custom-spell-save-damage"><option value="none">No damage</option><option value="half">Half damage</option><option value="full">Full damage</option></select></label>
               <label class="custom-spell-checkbox"><input id="custom-spell-concentration" type="checkbox"> Concentration</label>
               <label class="custom-spell-checkbox"><input id="custom-spell-ritual" type="checkbox"> Ritual</label>

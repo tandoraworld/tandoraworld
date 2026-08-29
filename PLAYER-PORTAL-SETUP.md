@@ -170,6 +170,24 @@ The portal also derives relevant **Class Resources** from class, subclass, level
 
 **Custom & Homebrew Features** is a DM-only structured builder. Each feature has a name, source/category, unlock level, uses, recharge rule, and a full multiline description. Finished entries populate as polished feature cards for the player. Existing one-line custom features are automatically preserved as starter cards the first time the updated sheet is saved. The rules engine intentionally uses 2014/legacy progression and does not mix in the 2024 revised rules.
 
+## Calculations and gameplay controls
+
+The top-bar switch now reads simply **Edit** or **Play**. Play preserves all table controls while hiding builders, and locked fields use a normal cursor rather than a prohibited symbol.
+
+Proficiency bonus, initiative, passive Perception, and walking speed can update automatically from the 2014 character build. The speed calculation includes supported ancestry, class, subclass, and feat bonuses; features that depend on armor or another situational requirement may be overridden by the DM. Each automatic value has its own DM switch so a homebrew total can be entered without disabling the other calculations.
+
+Standard weapons add Strength to melee damage, Dexterity to ranged damage, and the better modifier to finesse damage. The DM can choose another ability, remove the automatic modifier, or add a separate attack or damage bonus. Legacy formulas that already end in a numeric modifier are preserved without doubling it.
+
+Inventory items and Custom & Homebrew Features can carry toggleable bonuses to AC, speed, initiative, passive Perception, weapon attack/damage, spell attack, or spell-save DC. Players may activate finished bonuses during play; only the DM defines their numbers. Multiple active sources stack, while an item at quantity zero or in the shared Bag of Holding does not affect its owner. Base character values are never overwritten by these temporary bonuses.
+
+Custom features may grant catalog spells once and label each as slot-using, Ki-powered, or at-will, including whether it counts against spells known. Named spells found in supported automatic feature descriptions receive the same one-time add control. The spellbook reports the 2014 class/level known-spell limit or prepared capacity; always-prepared and excluded feature spells do not consume that limit, and a DM override remains available for homebrew known casters.
+
+Short Rest and Long Rest are located in Vitals. They restore class pools, Pact Magic, weapon charges, item charges, and item spell slots according to each resource's saved recharge rule. A long rest additionally restores normal spell slots and HP, clears temporary HP and death-save marks, and restores companion/item magic already tagged for long-rest recovery.
+
+Spell cards provide damage and healing rolls inferred from the full catalog descriptions, including applicable cantrip and higher-slot scaling. Custom spells have a separate healing-dice field.
+
+Physical dice mode opens a centered result prompt instead of merely showing a transient instruction. Attacks and checks accept the natural d20 so modifiers and critical results remain automatic. Damage, healing, and multi-part charged releases use separately labeled result boxes, and submitted results follow the normal visibility and roll-history settings. The same prompt is used by player, companion, and Bestiary/NPC dice controls.
+
 ## Local verification
 
 Create a local `.env` from `.env.example`, add the two public Supabase values, then run the normal project commands:

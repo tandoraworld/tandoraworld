@@ -6,6 +6,8 @@ This Tandora deployment includes a private Supabase-backed player area at `/play
 
 The table-control update adds a no-popup active-creature console, server-verified NPC/monster roll attribution, a personal creature-roll history filter, one-click NPC conversion into a complete DM-controlled player-style sheet, customizable public or RLS-protected DM-only weapon backlash tables, and server-rolled private death saves with per-character code phrases and a live DM-only ledger.
 
+The calculations and gameplay update adds 2014 proficiency, initiative, passive Perception, speed, spells-known/prepared guidance, automatic weapon damage modifiers with DM overrides, toggleable item and custom-feature bonuses, feature-granted spell controls, complete short/long-rest recovery, healing-spell rolls, a centered physical-dice result workflow, and the simplified **Edit / Play** switch.
+
 See [PLAYER-PORTAL-SETUP.md](PLAYER-PORTAL-SETUP.md) for the Supabase schema, account setup, Vercel environment variables, and deployment checklist.
 This is the template to be used together with the [Digital Garden Obsidian Plugin](https://github.com/oleeskild/Obsidian-Digital-Garden).
 See the README in the plugin repo for information on how to set it up.

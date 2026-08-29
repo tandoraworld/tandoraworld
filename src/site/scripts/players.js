@@ -11,6 +11,14 @@ import { characterSheetFromNpc } from "./npcCharacterConversion.js";
 import { FEAT_CATALOG, featPlainText, featRecord } from "./featCatalog2014.js";
 import { deathSaveOutcomeForRoll, deathSaveTotals, privateDeathSaveResponse } from "./privateDeathSaves.js";
 import { createSectionCollapser } from "./collapsibleSections.js";
+import {
+  calculatedDerivedVitals,
+  effectiveWeaponDamageFormula,
+  proficiencyBonusForLevel,
+  weaponAbilityModifier,
+} from "./characterCalculations2014.js";
+import { combinedActiveStatBonuses, normalizeTemporaryStatBonuses, TEMPORARY_STAT_BONUS_FIELDS } from "./temporaryStatBonuses.js";
+import { spellbookCountingSummary, spellsKnownLimit2014 } from "./spellsKnown2014.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -44,6 +52,13 @@ const elements = {
   quickDiceExpression: $("quick-dice-expression"),
   quickDiceRoll: $("quick-dice-roll"),
   quickDiceNote: $("quick-dice-note"),
+  physicalRollBackdrop: $("physical-roll-backdrop"),
+  physicalRollPanel: $("physical-roll-panel"),
+  physicalRollTitle: $("physical-roll-title"),
+  physicalRollInstructions: $("physical-roll-instructions"),
+  physicalRollForm: $("physical-roll-form"),
+  physicalRollFields: $("physical-roll-fields"),
+  physicalRollCancel: $("physical-roll-cancel"),
   rollHistoryToggle: $("roll-history-toggle"),
   rollHistoryCount: $("roll-history-count"),
   rollHistoryPanel: $("roll-history-panel"),
@@ -91,6 +106,14 @@ const elements = {
   hpCurrent: $("hp-current-display"),
   hpMax: $("hp-max-display"),
   healthFill: $("health-fill"),
+  armorClassTotal: $("armor-class-total"),
+  armorClassBonus: $("armor-class-bonus"),
+  speedTotal: $("speed-total"),
+  speedBonus: $("speed-bonus"),
+  initiativeTotal: $("initiative-total"),
+  initiativeBonus: $("initiative-bonus"),
+  passivePerceptionTotal: $("passive-perception-total"),
+  passivePerceptionBonus: $("passive-perception-bonus"),
   hpAmount: $("hp-amount"),
   classResourcesCard: $("class-resources-card"),
   classResourcesList: $("class-resources-list"),
@@ -163,6 +186,11 @@ const elements = {
   spellbookList: $("spellbook-list"),
   spellbookEmpty: $("spellbook-empty"),
   spellsKnownCount: $("spells-known-count"),
+  spellsKnownOverride: $("spells-known-override"),
+  spellAttackTotal: $("spell-attack-total"),
+  spellAttackItemBonus: $("spell-attack-item-bonus"),
+  spellSaveDcTotal: $("spell-save-dc-total"),
+  spellSaveDcItemBonus: $("spell-save-dc-item-bonus"),
   newSpellName: $("new-spell-name"),
   newSpellLevel: $("new-spell-level"),
   addSpellButton: $("add-spell-button"),
@@ -198,6 +226,7 @@ const elements = {
   customSpellAttack: $("custom-spell-attack"),
   customSpellDamage: $("custom-spell-damage"),
   customSpellDamageType: $("custom-spell-damage-type"),
+  customSpellHealing: $("custom-spell-healing"),
   customSpellSaveDamage: $("custom-spell-save-damage"),
   customSpellConcentration: $("custom-spell-concentration"),
   customSpellRitual: $("custom-spell-ritual"),
@@ -233,6 +262,7 @@ let rollFeedChannel;
 let rollFeedPollTimer;
 let routeRevision = 0;
 let physicalDice = false;
+let pendingPhysicalRoll = null;
 let rollHistory = [];
 let showCreatureRolls = true;
 let sharedRollsEnabled = false;
@@ -653,6 +683,7 @@ function applyStandardWeapon(attack, weapon, { onlyMissing = false } = {}) {
     attack.name = weapon.name;
     attack.attackMode = standardWeaponMode(weapon);
     attack.attackProficient = true;
+    attack.damageAbilityMode = "auto";
   }
   return attack;
 }
@@ -681,6 +712,7 @@ function normalizeSpellRecord(spell) {
     attack: ["melee", "ranged"].includes(source?.attack) ? source.attack : "",
     damageFormula: String(source?.damageFormula || inferredSpellDamage(source)?.formula || "").trim(),
     damageType: String(source?.damageType || inferredSpellDamage(source)?.type || "").trim(),
+    healingFormula: String(source?.healingFormula || inferredSpellHealing(source) || "").trim(),
     saveDamage: ["none", "half", "full"].includes(source?.saveDamage) ? source.saveDamage : inferredSpellSaveDamage(source),
     isCustom,
     campaignSpellId: String(source?.campaignSpellId || ""),
@@ -690,6 +722,8 @@ function normalizeSpellRecord(spell) {
     campaignApprovedAt: String(source?.campaignApprovedAt || ""),
     alwaysPreparedSource: String(spell?.alwaysPreparedSource || ""),
     alwaysPreparedAutoAdded: spell?.alwaysPreparedAutoAdded === true,
+    grantedByFeatureId: String(spell?.grantedByFeatureId || ""),
+    countsAgainstKnown: spell?.countsAgainstKnown !== false,
     ...normalizeSpellCastingFields(typeof spell === "object" ? spell : {}),
   };
 }
@@ -712,6 +746,14 @@ function inferredSpellSaveDamage(spell) {
   if (/half\s+(?:as\s+much\s+)?damage\s+on\s+a\s+successful/i.test(description)
       || /successful\s+(?:saving throw|save)[^.]{0,80}half\s+(?:as\s+much\s+)?damage/i.test(description)) return "half";
   return "none";
+}
+
+function inferredSpellHealing(spell) {
+  const text = `${spell?.description || ""} ${spell?.upcast || ""}`;
+  const match = text.match(/\b(?:regains?|restore(?:s|d)?)\b[^.]{0,100}?\b(?:hit points|hp)\s+(?:equal\s+to\s+)?(\d+d\d+(?:\s*[+-]\s*(?:\d+|(?:your\s+)?spellcasting ability modifier))?)/i)
+    || text.match(/\b(?:regains?|restore(?:s|d)?)\b[^.]{0,100}?\b(\d+d\d+(?:\s*[+-]\s*(?:\d+|(?:your\s+)?spellcasting ability modifier))?)\s+(?:hit points|hp)\b/i)
+    || text.match(/\b(\d+d\d+(?:\s*[+-]\s*(?:\d+|(?:your\s+)?spellcasting ability modifier))?)\s+(?:hit points|hp)\b/i);
+  return match ? match[1].replace(/\s+/g, " ") : "";
 }
 
 function legacyInventoryParts(value) {
@@ -773,7 +815,7 @@ function normalizeInventoryItem(item) {
     effectSpend: INVENTORY_SPEND_MODES.has(source.effectSpend) ? source.effectSpend : "none",
     maxCharges,
     currentCharges: Math.min(maxCharges, Math.max(0, Math.floor(Number(source.currentCharges) || 0))),
-    recharge: source.recharge === "longRest" ? "longRest" : "manual",
+    recharge: ["shortRest", "longRest"].includes(source.recharge) ? source.recharge : "manual",
     coin: {
       heads: normalizeCoinFace(coinSource.heads, "Heads"),
       tails: normalizeCoinFace(coinSource.tails, "Tails"),
@@ -785,9 +827,11 @@ function normalizeInventoryItem(item) {
       ability: String(spellcastingSource.ability || "Item").trim(),
       attackBonus: String(spellcastingSource.attackBonus ?? "").trim(),
       saveDc: String(spellcastingSource.saveDc ?? "").trim(),
+      recharge: spellcastingSource.recharge === "shortRest" ? "shortRest" : "longRest",
       slots: itemSlots,
       spells: itemSpells,
     },
+    statBonuses: normalizeTemporaryStatBonuses(source.statBonuses),
   };
 }
 
@@ -1133,6 +1177,8 @@ function defaultSheet(playerName = "") {
     notes: "",
     settings: {
       autoSpellSlots: true, autoHitPoints: false, hitPointAdjustment: 0, inspirationDie: 0,
+      autoDerivedVitals: { speed: true, initiative: true, passivePerception: true, proficiencyBonus: true },
+      spellsKnownOverride: null,
       privateDeathSaves: {
         enabled: false,
         revealRollToPlayer: false,
@@ -1164,6 +1210,15 @@ function normalizeSheet(data, playerName = "") {
   normalized.settings.autoSpellSlots = normalized.settings.autoSpellSlots !== false;
   normalized.settings.autoHitPoints = normalized.settings.autoHitPoints === true;
   normalized.settings.hitPointAdjustment = Math.round(Number(normalized.settings.hitPointAdjustment) || 0);
+  const autoDerived = normalized.settings.autoDerivedVitals && typeof normalized.settings.autoDerivedVitals === "object"
+    ? normalized.settings.autoDerivedVitals
+    : {};
+  normalized.settings.autoDerivedVitals = Object.fromEntries(
+    ["speed", "initiative", "passivePerception", "proficiencyBonus"].map((field) => [field, autoDerived[field] !== false]),
+  );
+  normalized.settings.spellsKnownOverride = normalized.settings.spellsKnownOverride == null || normalized.settings.spellsKnownOverride === ""
+    ? null
+    : Math.max(0, Math.floor(Number(normalized.settings.spellsKnownOverride) || 0));
   normalized.settings.inspirationDie = INSPIRATION_DICE.has(Number(normalized.settings.inspirationDie)) ? Number(normalized.settings.inspirationDie) : 0;
   normalized.settings.privateDeathSaves = normalized.settings.privateDeathSaves && typeof normalized.settings.privateDeathSaves === "object"
     ? normalized.settings.privateDeathSaves
@@ -1311,13 +1366,17 @@ function normalizeSheet(data, playerName = "") {
       attackProficient: attack?.attackProficient == null ? Boolean(standardWeapon) : attack.attackProficient === true,
       attackExtraBonus: Number(attack?.attackExtraBonus) || 0,
       damage: String(attack?.damage || "").trim(),
+      damageAbilityMode: ["auto", "strength", "dexterity", "spell", "none"].includes(attack?.damageAbilityMode)
+        ? attack.damageAbilityMode
+        : standardWeapon && !/[+-]\s*\d+\s*$/.test(String(attack?.damage || "")) ? "auto" : "none",
+      damageExtraBonus: Number(attack?.damageExtraBonus) || 0,
       damageType: String(attack?.damageType || attack?.type || "").trim(),
       range: String(attack?.range || "").trim(),
       notes: String(attack?.notes || "").trim(),
       usesCharges: attack?.usesCharges === true,
       currentCharges: Math.min(maxCharges, Math.max(0, Math.floor(Number(attack?.currentCharges) || 0))),
       maxCharges,
-      recharge: attack?.recharge === "longRest" ? "longRest" : "manual",
+      recharge: ["shortRest", "longRest"].includes(attack?.recharge) ? attack.recharge : "manual",
       rechargeNotes: String(attack?.rechargeNotes || "").trim(),
       gainChargeOnHit: attack?.gainChargeOnHit === true,
       chargeActions,
@@ -1346,6 +1405,14 @@ function normalizeSheet(data, playerName = "") {
     uses: String(feature?.uses || "").trim(),
     recharge: String(feature?.recharge || "").trim(),
     description: String(feature?.description || "").trim(),
+    statBonuses: normalizeTemporaryStatBonuses(feature?.statBonuses),
+    grantedSpells: Array.isArray(feature?.grantedSpells) ? feature.grantedSpells.map((grant) => ({
+      id: String(grant?.id || makeEntryId()),
+      name: String(grant?.name || "").trim(),
+      castingMode: ["slot", "free", "ki"].includes(grant?.castingMode) ? grant.castingMode : "free",
+      resourceCost: Math.max(1, Math.floor(Number(grant?.resourceCost) || 1)),
+      countsAgainstKnown: grant?.countsAgainstKnown === true,
+    })).filter((grant) => grant.name) : [],
   }));
   if (!normalized.customFeatures.length && normalized.features.length) {
     normalized.customFeatures = normalized.features.map((feature) => ({
@@ -1356,6 +1423,8 @@ function normalizeSheet(data, playerName = "") {
       uses: "",
       recharge: "",
       description: "Imported from the original one-line custom feature list. The DM can add a complete description here.",
+      statBonuses: normalizeTemporaryStatBonuses(),
+      grantedSpells: [],
     }));
   }
   const existingSlots = Array.isArray(normalized.spellSlots) ? normalized.spellSlots : [];
@@ -1830,7 +1899,28 @@ async function makeDeathSave() {
     return;
   }
 
-  if (physicalDice) { notifyRoll("Death save: roll 1d20. 10 or higher succeeds; a natural 1 counts twice and a natural 20 restores 1 HP."); return; }
+  if (physicalDice) {
+    promptPhysicalRoll({
+      title: "Death saving throw",
+      instructions: "Roll 1d20. A 10 or higher succeeds, a natural 1 counts as two failures, and a natural 20 restores 1 HP.",
+      fields: [{ key: "die", label: "Natural d20", formula: "1d20", min: 1, max: 20 }],
+      onSubmit: ({ die }) => {
+        const result = deathSaveOutcomeForRoll(die);
+        if (result.outcome === "critical-success") {
+          sheetState.vitals.currentHp = 1;
+          sheetState.deathSaves = { successes: 0, failures: 0 };
+          renderDerivedValues(); markDirty();
+          notifyRoll("Death save: natural 20 · regain 1 HP.", { critical: "critical-success" });
+          return;
+        }
+        sheetState.deathSaves.successes = Math.min(3, sheetState.deathSaves.successes + result.successes);
+        sheetState.deathSaves.failures = Math.min(3, sheetState.deathSaves.failures + result.failures);
+        renderDeathPips("successes"); renderDeathPips("failures"); markDirty();
+        notifyRoll(`Death save: ${die} · ${result.outcome.replace("critical-", "critical ")}.`, { critical: die === 1 ? "critical-failure" : "" });
+      },
+    });
+    return;
+  }
   const die = 1 + Math.floor(Math.random() * 20);
   const result = deathSaveOutcomeForRoll(die);
   if (result.outcome === "critical-success") {
@@ -2094,6 +2184,7 @@ const bestiaryController = createBestiaryController({
   isPhysicalDice: () => physicalDice,
   notify,
   onRoll: notifyRoll,
+  onPhysicalRoll: promptPhysicalRoll,
   onConvertToCharacterSheet: createCharacterSheetFromNpcRecord,
   onDeleteCreature: deleteBestiaryCreatureWithLinkedSheet,
 });
@@ -2141,6 +2232,48 @@ function saveDicePreference() {
     // The preference still works for this page when browser storage is unavailable.
   }
   renderDiceMode();
+}
+
+function closePhysicalRollPrompt() {
+  elements.physicalRollPanel.hidden = true;
+  elements.physicalRollBackdrop.hidden = true;
+  pendingPhysicalRoll = null;
+}
+
+function promptPhysicalRoll({ title, instructions, fields, onSubmit }) {
+  pendingPhysicalRoll = { fields, onSubmit };
+  elements.physicalRollTitle.textContent = title || "Enter your roll";
+  elements.physicalRollInstructions.textContent = instructions || "Roll the indicated physical dice, then enter each result.";
+  elements.physicalRollFields.replaceChildren();
+  for (const field of fields) {
+    const label = document.createElement("label");
+    const caption = document.createElement("span");
+    caption.textContent = field.label;
+    const formula = document.createElement("small");
+    formula.textContent = field.formula || "Enter the rolled result";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.inputMode = "numeric";
+    input.required = true;
+    input.min = field.min == null ? "0" : String(field.min);
+    if (field.max != null) input.max = String(field.max);
+    input.name = field.key;
+    input.placeholder = field.placeholder || "Result";
+    label.append(caption, formula, input);
+    elements.physicalRollFields.append(label);
+  }
+  elements.physicalRollBackdrop.hidden = false;
+  elements.physicalRollPanel.hidden = false;
+  elements.physicalRollFields.querySelector("input")?.focus();
+}
+
+function promptPhysicalTotal({ title, formula, messagePrefix = title, character, critical = "" }) {
+  promptPhysicalRoll({
+    title,
+    instructions: `Roll ${formula}, add its listed modifiers, and enter the final result.`,
+    fields: [{ key: "total", label: "Final result", formula }],
+    onSubmit: ({ total }) => notifyRoll(`${messagePrefix}: ${total} (physical ${formula}).`, { character, critical }),
+  });
 }
 
 function helperPreferenceKey() {
@@ -2606,9 +2739,68 @@ function populateIdentitySelectors({ resetInvalid = false } = {}) {
   elements.identitySubclass.disabled = !canEditCharacterBuild() || !classKey;
 }
 
+function applyAutomaticDerivedVitals() {
+  if (!sheetState) return;
+  const calculated = calculatedDerivedVitals(sheetState);
+  const settings = sheetState.settings.autoDerivedVitals;
+  for (const [field, value] of Object.entries(calculated)) {
+    if (settings[field] !== false) {
+      sheetState.vitals[field] = value;
+      const valueControl = elements.sheetForm.querySelector(`[data-field="vitals.${field}"]`);
+      if (valueControl) valueControl.value = value;
+    }
+  }
+  for (const control of elements.sheetForm.querySelectorAll("[data-auto-vital]")) {
+    const field = control.dataset.autoVital;
+    control.checked = settings[field] !== false;
+    const valueControl = elements.sheetForm.querySelector(`[data-field="vitals.${field}"]`);
+    if (valueControl) valueControl.dataset.calculationDisabled = String(settings[field] !== false);
+  }
+}
+
+function currentStatBonusState() {
+  if (!sheetState) return combinedActiveStatBonuses([]);
+  const inventory = (sheetState.inventory || []).map((item) => ({
+    ...item,
+    available: item.location !== "bag" && Number(item.quantity) > 0,
+  }));
+  const features = (sheetState.customFeatures || []).map((feature) => ({ ...feature, available: true }));
+  return combinedActiveStatBonuses([...inventory, ...features]);
+}
+
+function statBonusSourceText(field) {
+  const active = currentStatBonusState();
+  if (!active.totals[field]) return "";
+  return `${signedNumber(active.totals[field])} active · ${active.sources.join(", ")}`;
+}
+
+function renderEffectiveVitals() {
+  const bonuses = currentStatBonusState().totals;
+  const values = {
+    armorClass: (Number(sheetState?.vitals?.armorClass) || 10) + bonuses.armorClass,
+    speed: (Number(sheetState?.vitals?.speed) || 0) + bonuses.speed,
+    initiative: (Number(sheetState?.vitals?.initiative) || 0) + bonuses.initiative,
+    passivePerception: (Number(sheetState?.vitals?.passivePerception) || 10) + bonuses.passivePerception,
+  };
+  elements.armorClassTotal.textContent = values.armorClass;
+  elements.speedTotal.textContent = `${values.speed} ft`;
+  elements.initiativeTotal.textContent = signedNumber(values.initiative);
+  elements.passivePerceptionTotal.textContent = values.passivePerception;
+  for (const [field, output, note] of [
+    ["armorClass", elements.armorClassTotal, elements.armorClassBonus],
+    ["speed", elements.speedTotal, elements.speedBonus],
+    ["initiative", elements.initiativeTotal, elements.initiativeBonus],
+    ["passivePerception", elements.passivePerceptionTotal, elements.passivePerceptionBonus],
+  ]) {
+    output.dataset.buffed = String(Boolean(bonuses[field]));
+    note.textContent = statBonusSourceText(field);
+  }
+}
+
 function hydrateSheet() {
   const automaticSlotResult = applyAutomaticSpellSlots();
   const automaticHitPointResult = applyAutomaticHitPoints();
+  applyAutomaticDerivedVitals();
   populateIdentitySelectors();
   for (const control of elements.sheetForm.querySelectorAll("[data-field]")) {
     const value = getPath(sheetState, control.dataset.field);
@@ -2627,6 +2819,7 @@ function hydrateSheet() {
 }
 
 function renderDerivedValues() {
+  applyAutomaticDerivedVitals();
   let current = Math.max(0, Math.floor(Number(sheetState?.vitals?.currentHp) || 0));
   const maximum = Math.max(1, Number(sheetState?.vitals?.maxHp) || 1);
   const currentControl = elements.sheetForm.querySelector('[data-field="vitals.currentHp"]');
@@ -2653,6 +2846,7 @@ function renderDerivedValues() {
   const preparedSpellsChanged = syncAlwaysPreparedSpells(featureResult);
 
   renderConditions();
+  renderEffectiveVitals();
   renderDeathPips("successes");
   renderDeathPips("failures");
   renderDeathSavePrivacy();
@@ -2825,16 +3019,23 @@ function useInventoryEffect(item) {
   }
   if (physicalDice) {
     const table = item.effectRows.map((row) => `${effectRowLabel(row)}: ${row.description || "No description entered"}`).join("; ");
-    spendInventoryEffectResource(item);
-    renderInventory();
-    markDirty();
-    notifyRoll(`${item.name}: roll d${item.effectDie}. ${table}`);
+    promptPhysicalRoll({
+      title: item.name,
+      instructions: `Roll d${item.effectDie}. ${table}`,
+      fields: [{ key: "result", label: `d${item.effectDie} result`, formula: `1d${item.effectDie}`, min: 1, max: item.effectDie }],
+      onSubmit: ({ result }) => {
+        const row = item.effectRows.find((effect) => result >= effect.min && result <= effect.max);
+        spendInventoryEffectResource(item);
+        renderDerivedValues(); markDirty();
+        notifyRoll(`${item.name}: d${item.effectDie} → ${result}. ${row ? `${row.name}: ${row.description || "No description entered."}` : "No effect is configured for this result."}`);
+      },
+    });
     return;
   }
   const result = 1 + Math.floor(Math.random() * item.effectDie);
   const row = item.effectRows.find((effect) => result >= effect.min && result <= effect.max);
   spendInventoryEffectResource(item);
-  renderInventory();
+  renderDerivedValues();
   markDirty();
   notifyRoll(`${item.name}: d${item.effectDie} → ${result}. ${row ? `${row.name}: ${row.description || "No description entered."}` : "No effect is configured for this result."}`);
 }
@@ -2850,7 +3051,7 @@ function useFixedInventoryEffect(item) {
     return;
   }
   spendInventoryEffectResource(item);
-  renderInventory();
+  renderDerivedValues();
   markDirty();
   const remaining = item.effectSpend === "charge"
     ? `${item.currentCharges} of ${item.maxCharges} charges remain.`
@@ -2862,15 +3063,25 @@ function useCoinInventoryEffect(item) {
   if (!item.effectEnabled) return;
   if (item.effectSpend === "quantity" && item.quantity <= 0) { notify(`${item.name} has no uses remaining.`); return; }
   if (item.effectSpend === "charge" && item.currentCharges <= 0) { notify(`${item.name} has no charges remaining.`); return; }
-  const faceName = physicalDice ? "Heads or Tails" : (Math.random() < 0.5 ? "Heads" : "Tails");
-  const face = faceName === "Heads" ? item.coin.heads : faceName === "Tails" ? item.coin.tails : null;
-  spendInventoryEffectResource(item);
-  renderInventory();
-  markDirty();
   if (physicalDice) {
-    notifyRoll(`${item.name}: flip a coin. Heads — ${item.coin.heads.name}: ${item.coin.heads.description || "No outcome entered."}${item.coin.heads.backlash ? ` Backlash: ${item.coin.heads.backlash}` : ""} Tails — ${item.coin.tails.name}: ${item.coin.tails.description || "No outcome entered."}${item.coin.tails.backlash ? ` Backlash: ${item.coin.tails.backlash}` : ""}`);
+    promptPhysicalRoll({
+      title: `${item.name} coin flip`,
+      instructions: `Flip the coin, then enter 1 for Heads or 2 for Tails. Heads — ${item.coin.heads.name}: ${item.coin.heads.description || "No outcome entered."} Tails — ${item.coin.tails.name}: ${item.coin.tails.description || "No outcome entered."}`,
+      fields: [{ key: "face", label: "1 = Heads · 2 = Tails", formula: "Physical coin", min: 1, max: 2 }],
+      onSubmit: ({ face: faceNumber }) => {
+        const faceName = faceNumber === 1 ? "Heads" : "Tails";
+        const face = faceName === "Heads" ? item.coin.heads : item.coin.tails;
+        spendInventoryEffectResource(item); renderDerivedValues(); markDirty();
+        notifyRoll(`${item.name}: ${faceName}. ${face.name}: ${face.description || "No outcome entered."}${face.backlash ? ` Backlash: ${face.backlash}` : ""}`);
+      },
+    });
     return;
   }
+  const faceName = Math.random() < 0.5 ? "Heads" : "Tails";
+  const face = faceName === "Heads" ? item.coin.heads : faceName === "Tails" ? item.coin.tails : null;
+  spendInventoryEffectResource(item);
+  renderDerivedValues();
+  markDirty();
   notifyRoll(`${item.name}: ${faceName}. ${face.name}: ${face.description || "No outcome entered."}${face.backlash ? ` Backlash: ${face.backlash}` : ""}`);
 }
 
@@ -2966,7 +3177,7 @@ function renderInventoryEffectEditor(item, index) {
     rechargeLabel.textContent = "Recharge";
     const recharge = document.createElement("select");
     recharge.dataset.dmOnly = "";
-    recharge.innerHTML = '<option value="manual">Manual</option><option value="longRest">Long rest</option>';
+    recharge.innerHTML = '<option value="manual">Manual</option><option value="shortRest">Short rest</option><option value="longRest">Long rest</option>';
     recharge.value = item.recharge;
     recharge.addEventListener("change", () => { item.recharge = recharge.value; markDirty(); });
     rechargeLabel.append(recharge);
@@ -3070,7 +3281,7 @@ function rollItemSpellDamage(item, spell) {
   const parsed = parseDiceCombo(spell.damageFormula);
   if (!parsed) { notify(`${spell.name} does not have a rollable damage formula.`); return; }
   if (physicalDice) {
-    notifyRoll(`${item.name} · ${spell.name} damage: roll ${spell.damageFormula}${spell.damageType ? ` ${spell.damageType}` : ""}.`);
+    promptPhysicalTotal({ title: `${item.name} · ${spell.name} damage`, formula: spell.damageFormula, messagePrefix: `${item.name} · ${spell.name} damage` });
     return;
   }
   const result = rollDiceCombo(parsed);
@@ -3186,11 +3397,50 @@ function renderInventorySpellcasting(item) {
       makeInventoryField("Spell save DC", magic.saveDc, (value) => { magic.saveDc = value; markDirty(); }, { dmOnly: true }),
       makeInventoryField("Stored spell-level capacity", magic.storageCapacity, (value) => { magic.storageCapacity = Math.max(1, Math.floor(value)); markDirty(); }, { type: "number", minimum: 1, dmOnly: true }),
     );
+    const rechargeLabel = document.createElement("label"); rechargeLabel.textContent = "Slots recharge";
+    const recharge = document.createElement("select"); recharge.dataset.dmOnly = "";
+    recharge.innerHTML = '<option value="longRest">Long rest</option><option value="shortRest">Short rest</option>';
+    recharge.value = magic.recharge;
+    recharge.addEventListener("change", () => { magic.recharge = recharge.value; markDirty(); });
+    rechargeLabel.append(recharge); fields.append(rechargeLabel);
     const slotGrid = document.createElement("div"); slotGrid.className = "inventory-spell-slot-editor";
     magic.slots.forEach((slot) => slotGrid.append(makeInventoryField(`Level ${slot.level} slots`, slot.max, (value) => { slot.max = Math.floor(value); slot.used = Math.min(slot.used, slot.max); markDirty(); }, { type: "number", minimum: 0, dmOnly: true })));
     editor.append(summary, fields, slotGrid); section.append(editor);
   }
   return section;
+}
+
+function temporaryBonusSummary(statBonuses) {
+  return TEMPORARY_STAT_BONUS_FIELDS
+    .filter((field) => statBonuses.values[field])
+    .map((field) => `${field.replace(/([A-Z])/g, " $1").toLowerCase()} ${signedNumber(statBonuses.values[field])}`)
+    .join(" · ") || "No bonuses configured";
+}
+
+function renderInventoryStatBonusEditor(item) {
+  const editor = document.createElement("section");
+  editor.className = "temporary-bonus-editor inventory-stat-bonus-editor";
+  const heading = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = "Character bonuses while active";
+  const note = document.createElement("small");
+  note.textContent = "These adjust the live totals without changing the character's base numbers. Multiple active items stack.";
+  heading.append(title, note);
+  const grid = document.createElement("div");
+  grid.className = "temporary-bonus-grid";
+  for (const field of TEMPORARY_STAT_BONUS_FIELDS) {
+    grid.append(makeInventoryField(
+      field.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase()),
+      item.statBonuses.values[field],
+      (value) => {
+        item.statBonuses.values[field] = Number(value) || 0;
+        renderEffectiveVitals(); renderAttacks(); renderSpellbook(); markDirty();
+      },
+      { type: "number", minimum: -20, dmOnly: true },
+    ));
+  }
+  editor.append(heading, grid);
+  return editor;
 }
 
 function renderInventory() {
@@ -3201,12 +3451,13 @@ function renderInventory() {
 
   sheetState.inventory.forEach((item, index) => {
     const card = document.createElement("article");
-    card.className = `inventory-item${item.effectEnabled ? " inventory-item--enchanted" : ""}${item.location === "bag" ? " inventory-item--stored" : ""}`;
+    card.className = `inventory-item${item.effectEnabled ? " inventory-item--enchanted" : ""}${item.location === "bag" ? " inventory-item--stored" : ""}${item.statBonuses.enabled && item.statBonuses.active && item.location !== "bag" && item.quantity > 0 ? " inventory-item--bonus-active" : ""}`;
     const top = document.createElement("div");
     top.className = "inventory-item-top";
     const name = makeInventoryField("Item", item.name, (value) => { item.name = value; markDirty(); });
     name.classList.add("inventory-field--name");
-    const quantity = makeInventoryField("Quantity", item.quantity, (value) => { item.quantity = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: true });
+    const quantity = makeInventoryField("Quantity", item.quantity, (value) => { item.quantity = value; markDirty(); }, { type: "number", minimum: 0, rerenderOnChange: false });
+    quantity.querySelector("input").addEventListener("change", () => renderDerivedValues());
     quantity.classList.add("inventory-field--quantity");
     const locationLabel = document.createElement("label");
     locationLabel.className = "inventory-field inventory-field--location";
@@ -3215,16 +3466,16 @@ function renderInventory() {
     location.innerHTML = '<option value="carried">Carried by this character</option><option value="bag">Shared Bag of Holding</option>';
     location.value = item.location;
     location.querySelector('[value="bag"]').disabled = !partyBagAvailable;
-    location.addEventListener("change", () => { item.location = location.value; renderInventory(); markDirty(); });
+    location.addEventListener("change", () => { item.location = location.value; renderDerivedValues(); markDirty(); });
     locationLabel.append(location);
     const quantityButtons = document.createElement("div");
     quantityButtons.className = "inventory-quantity-actions";
     const minus = document.createElement("button");
     minus.type = "button"; minus.textContent = "−"; minus.title = "Use or remove one"; minus.disabled = item.quantity <= 0;
-    minus.addEventListener("click", () => { item.quantity = Math.max(0, item.quantity - 1); renderInventory(); markDirty(); });
+    minus.addEventListener("click", () => { item.quantity = Math.max(0, item.quantity - 1); renderDerivedValues(); markDirty(); });
     const plus = document.createElement("button");
     plus.type = "button"; plus.textContent = "+"; plus.title = "Add one";
-    plus.addEventListener("click", () => { item.quantity += 1; renderInventory(); markDirty(); });
+    plus.addEventListener("click", () => { item.quantity += 1; renderDerivedValues(); markDirty(); });
     quantityButtons.append(minus, plus);
     top.append(name, quantity, quantityButtons, locationLabel);
 
@@ -3263,6 +3514,23 @@ function renderInventory() {
         liveActions.append(charges, restore);
       }
     }
+    if (item.statBonuses.enabled) {
+      const active = document.createElement("button");
+      active.type = "button";
+      active.className = `button temporary-bonus-toggle${item.statBonuses.active ? " is-active" : ""}`;
+      active.textContent = item.statBonuses.active ? "Bonuses active" : "Activate bonuses";
+      active.disabled = item.location === "bag" || item.quantity <= 0;
+      active.title = item.location === "bag" ? "Move the item to the character before activating it" : "Toggle this item's temporary character bonuses";
+      active.addEventListener("click", () => {
+        item.statBonuses.active = !item.statBonuses.active;
+        renderDerivedValues(); markDirty();
+        notify(`${item.name}: bonuses ${item.statBonuses.active ? "activated" : "deactivated"}.`);
+      });
+      const summary = document.createElement("span");
+      summary.className = "temporary-bonus-summary";
+      summary.textContent = temporaryBonusSummary(item.statBonuses);
+      liveActions.append(active, summary);
+    }
     if (liveActions.childElementCount) card.append(top, liveActions); else card.append(top);
 
     const details = document.createElement("details");
@@ -3295,7 +3563,17 @@ function renderInventory() {
     spellcastingCheckbox.type = "checkbox"; spellcastingCheckbox.checked = item.spellcasting.enabled; spellcastingCheckbox.dataset.dmOnly = "";
     spellcastingCheckbox.addEventListener("change", () => { item.spellcasting.enabled = spellcastingCheckbox.checked; renderInventory(); applyRolePermissions(); markDirty(); });
     spellcastingToggle.append(spellcastingCheckbox, document.createTextNode(" This item casts or stores spells"));
-    detailFields.append(effectToggle, spellcastingToggle);
+    const bonusToggle = document.createElement("label");
+    bonusToggle.className = "inventory-effect-toggle"; bonusToggle.dataset.dmOnly = "";
+    const bonusCheckbox = document.createElement("input");
+    bonusCheckbox.type = "checkbox"; bonusCheckbox.checked = item.statBonuses.enabled; bonusCheckbox.dataset.dmOnly = "";
+    bonusCheckbox.addEventListener("change", () => {
+      item.statBonuses.enabled = bonusCheckbox.checked;
+      if (!bonusCheckbox.checked) item.statBonuses.active = false;
+      renderDerivedValues(); markDirty();
+    });
+    bonusToggle.append(bonusCheckbox, document.createTextNode(" This item grants toggleable character bonuses"));
+    detailFields.append(effectToggle, spellcastingToggle, bonusToggle);
     details.append(summary, detailFields);
 
     if (item.effectEnabled) {
@@ -3346,13 +3624,20 @@ function renderInventory() {
       if (canEditCharacterBuild()) details.append(renderInventoryEffectEditor(item, index));
     }
     if (item.spellcasting.enabled) details.append(renderInventorySpellcasting(item));
+    if (item.statBonuses.enabled) {
+      const readout = document.createElement("p");
+      readout.className = "temporary-bonus-readout";
+      readout.textContent = temporaryBonusSummary(item.statBonuses);
+      details.append(readout);
+      if (canEditCharacterBuild()) details.append(renderInventoryStatBonusEditor(item));
+    }
 
     const remove = document.createElement("button");
     remove.type = "button"; remove.className = "inventory-remove"; remove.textContent = "Remove item";
-    if (item.effectEnabled) remove.dataset.dmOnly = "";
+    if (item.effectEnabled || item.spellcasting.enabled || item.statBonuses.enabled) remove.dataset.dmOnly = "";
     remove.addEventListener("click", () => {
-      if (item.effectEnabled && !canEditCharacterBuild()) return;
-      sheetState.inventory.splice(index, 1); renderInventory(); markDirty();
+      if ((item.effectEnabled || item.spellcasting.enabled || item.statBonuses.enabled) && !canEditCharacterBuild()) return;
+      sheetState.inventory.splice(index, 1); renderDerivedValues(); markDirty();
     });
     details.append(remove);
     card.append(details);
@@ -3828,7 +4113,15 @@ function makeCompanionField(labelText, value, onInput, { type = "text", dmOnly =
 
 function rollCompanionAttack(companion, attack) {
   const bonus = Number(String(attack.attackBonus || "0").replace(/[^0-9+-]/g, "")) || 0;
-  if (physicalDice) { notifyRoll(`${attack.name}: roll 1d20 ${signedNumber(bonus)} to hit.`, { character: companion.name }); return; }
+  if (physicalDice) {
+    promptPhysicalRoll({
+      title: `${companion.name} · ${attack.name}`,
+      instructions: `Roll 1d20. The portal applies ${signedNumber(bonus)}.`,
+      fields: [{ key: "natural", label: "Natural d20", formula: "1d20", min: 1, max: 20 }],
+      onSubmit: ({ natural }) => notifyRoll(`${attack.name}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${natural + bonus} to hit.`, { character: companion.name, critical: natural === 20 ? "critical-success" : natural === 1 ? "critical-failure" : "" }),
+    });
+    return;
+  }
   const die = 1 + Math.floor(Math.random() * 20);
   const critical = die === 20 ? "critical-success" : die === 1 ? "critical-failure" : "";
   notifyRoll(`${attack.name}: d20 ${signedNumber(bonus)} → ${die + bonus} to hit${die === 20 ? " · NATURAL 20" : die === 1 ? " · NATURAL 1" : ""}.`, { character: companion.name, critical });
@@ -3839,7 +4132,7 @@ function rollCompanionDamage(companion, attack) {
   const fixed = /^\d+$/.test(String(attack.damageFormula || "").trim()) ? Number(attack.damageFormula) : null;
   if (!parsed && fixed == null) { notify(`${attack.name} needs a damage formula first.`); return; }
   if (fixed != null) { notifyRoll(`${attack.name}: ${fixed}${attack.damageType ? ` ${attack.damageType}` : ""} damage.`, { character: companion.name }); return; }
-  if (physicalDice) { notifyRoll(`${attack.name}: roll ${attack.damageFormula}${attack.damageType ? ` ${attack.damageType}` : ""} damage.`, { character: companion.name }); return; }
+  if (physicalDice) { promptPhysicalTotal({ title: `${companion.name} · ${attack.name} damage`, formula: attack.damageFormula, messagePrefix: `${attack.name} damage`, character: companion.name }); return; }
   const result = rollDiceCombo(parsed);
   notifyRoll(`${attack.name}: ${attack.damageFormula} → ${result.total}${attack.damageType ? ` ${attack.damageType}` : ""} damage.`, { character: companion.name });
 }
@@ -3857,7 +4150,7 @@ function castCompanionSpell(companion, spell) {
 function rollCompanionSpellDamage(companion, spell) {
   const parsed = parseDiceCombo(spell.damageFormula);
   if (!parsed) { notify(`${spell.name} does not have a rollable damage formula.`); return; }
-  if (physicalDice) { notifyRoll(`${spell.name} damage: roll ${spell.damageFormula}${spell.damageType ? ` ${spell.damageType}` : ""}.`, { character: companion.name }); return; }
+  if (physicalDice) { promptPhysicalTotal({ title: `${companion.name} · ${spell.name} damage`, formula: spell.damageFormula, messagePrefix: `${spell.name} damage`, character: companion.name }); return; }
   const result = rollDiceCombo(parsed);
   notifyRoll(`${spell.name} damage: ${spell.damageFormula} → ${result.total}${spell.damageType ? ` ${spell.damageType}` : ""}.`, { character: companion.name });
 }
@@ -4144,6 +4437,44 @@ function renderCharacterChoices(result) {
   elements.characterChoices.hidden = choices.size === 0;
 }
 
+function namedSpellGrantsForFeature(feature, sectionTitle) {
+  const text = `${feature.name || ""} ${feature.summary || ""}`;
+  const named = SPELL_CATALOG.filter((spell) => {
+    const escaped = spell.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:learn|cast|prepare|benefit from|add)[^.]{0,70}\\b${escaped}\\b`, "i").test(text);
+  });
+  const choiceKey = /spell mastery/i.test(feature.name) ? "spell_mastery" : /signature spells/i.test(feature.name) ? "signature_spells" : /magical secrets/i.test(feature.name) ? "magical_secrets" : "";
+  if (choiceKey) {
+    const selected = Array.isArray(sheetState?.choices?.[choiceKey]) ? sheetState.choices[choiceKey] : String(sheetState?.choices?.[choiceKey] || "").split(",");
+    for (const value of selected) {
+      const match = catalogSpellFor(String(value).trim());
+      if (match && !named.some((spell) => spell.name === match.name)) named.push(match);
+    }
+  }
+  const free = /at will|freely|as a ritual|once per (?:short |long )?rest|without (?:expending )?(?:a )?spell slot|without a slot/i.test(text);
+  const excluded = free || /always prepare|always known|additional|bonus cantrip|among the dead|doesn['’]t count/i.test(text);
+  return named.map((spell) => ({
+    spell,
+    grantId: `automatic:${sectionTitle}:${feature.name}:${spell.name}`.toLowerCase(),
+    castingResource: free ? "free" : "slots",
+    countsAgainstKnown: !excluded,
+  }));
+}
+
+function addAutomaticFeatureSpell(grant, featureName) {
+  if (sheetState.spells.some((spell) => spell.grantedByFeatureId === grant.grantId)) return;
+  sheetState.spells.push(normalizeSpellRecord({
+    ...grant.spell,
+    grantedByFeatureId: grant.grantId,
+    castingResource: grant.castingResource,
+    resourceCost: grant.castingResource === "free" ? 0 : null,
+    countsAgainstKnown: grant.countsAgainstKnown,
+  }));
+  sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  renderSpellbook(); markDirty();
+  notify(`${grant.spell.name} added from ${featureName}. It will not be added twice.`);
+}
+
 function renderAutomaticFeatures(result = deriveCurrentCharacterFeatures()) {
 
   elements.automaticFeatures.replaceChildren();
@@ -4167,6 +4498,23 @@ function renderAutomaticFeatures(result = deriveCurrentCharacterFeatures()) {
       summary.textContent = cleanRulesText(feature.summary);
       titleRow.append(name, unlock);
       item.append(titleRow, summary);
+      const grants = namedSpellGrantsForFeature(feature, section.title);
+      if (grants.length) {
+        const actions = document.createElement("div");
+        actions.className = "feature-spell-grants";
+        for (const grant of grants) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button button--secondary";
+          const added = sheetState.spells.some((spell) => spell.grantedByFeatureId === grant.grantId);
+          button.disabled = added;
+          button.textContent = added ? `${grant.spell.name} added` : `Add ${grant.spell.name}`;
+          button.title = grant.castingResource === "free" ? "Adds this as a no-slot feature spell" : "Adds this as a spell-slot spell";
+          button.addEventListener("click", () => addAutomaticFeatureSpell(grant, feature.name));
+          actions.append(button);
+        }
+        item.append(actions);
+      }
       list.append(item);
     }
     group.append(heading, list);
@@ -4212,6 +4560,57 @@ function renderCustomFeatures() {
     const description = document.createElement("p");
     description.textContent = feature.description || "The DM has not added a description yet.";
     card.append(header, description);
+    if (feature.statBonuses.enabled) {
+      const bonusActions = document.createElement("div");
+      bonusActions.className = "temporary-bonus-actions";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = `button temporary-bonus-toggle${feature.statBonuses.active ? " is-active" : ""}`;
+      toggle.textContent = feature.statBonuses.active ? "Active bonus · On" : "Activate bonus";
+      toggle.addEventListener("click", () => {
+        feature.statBonuses.active = !feature.statBonuses.active;
+        renderDerivedValues();
+        markDirty();
+        notify(`${feature.name}: temporary bonuses ${feature.statBonuses.active ? "activated" : "deactivated"}.`);
+      });
+      const summary = document.createElement("span");
+      summary.textContent = TEMPORARY_STAT_BONUS_FIELDS
+        .filter((field) => feature.statBonuses.values[field])
+        .map((field) => `${field.replace(/([A-Z])/g, " $1").toLowerCase()} ${signedNumber(feature.statBonuses.values[field])}`)
+        .join(" · ") || "No bonuses configured";
+      bonusActions.append(toggle, summary);
+      card.append(bonusActions);
+    }
+    if (feature.grantedSpells.length) {
+      const grants = document.createElement("div");
+      grants.className = "feature-spell-grants";
+      for (const grant of feature.grantedSpells) {
+        const alreadyAdded = sheetState.spells.some((spell) => spell.grantedByFeatureId === grant.id);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "button button--secondary";
+        button.disabled = alreadyAdded;
+        button.textContent = alreadyAdded ? `${grant.name} added` : `Add ${grant.name} to spellbook`;
+        button.addEventListener("click", () => {
+          if (sheetState.spells.some((spell) => spell.grantedByFeatureId === grant.id)) return;
+          const spell = normalizeSpellRecord({
+            ...(catalogSpellFor(grant.name) || { name: grant.name, level: 0 }),
+            grantedByFeatureId: grant.id,
+            countsAgainstKnown: grant.countsAgainstKnown,
+            castingResource: grant.castingMode === "slot" ? "slots" : grant.castingMode,
+            resourceCost: grant.castingMode === "ki" ? grant.resourceCost : 0,
+          });
+          sheetState.spells.push(spell);
+          sheetState.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+          renderSpellbook();
+          renderCustomFeatures();
+          markDirty();
+          notify(`${grant.name} added from ${feature.name}. It will not be added twice.`);
+        });
+        grants.append(button);
+      }
+      card.append(grants);
+    }
     if (feature.uses || feature.recharge) {
       const meta = document.createElement("div");
       meta.className = "custom-feature-meta";
@@ -4268,14 +4667,100 @@ function renderCustomFeatures() {
       makeField("Recharge", "recharge", "Long rest"),
       makeField("Complete description", "description", "Describe exactly what the feature does, its action type, range, targets, rolls, and limits."),
     );
+
+    const bonusEditor = document.createElement("section");
+    bonusEditor.className = "temporary-bonus-editor";
+    const bonusToggle = document.createElement("label");
+    const bonusEnabled = document.createElement("input");
+    bonusEnabled.type = "checkbox";
+    bonusEnabled.checked = feature.statBonuses.enabled;
+    bonusEnabled.dataset.dmOnly = "";
+    bonusToggle.append(bonusEnabled, document.createTextNode(" This feature can modify character totals"));
+    bonusEditor.append(bonusToggle);
+    if (feature.statBonuses.enabled) {
+      const bonusGrid = document.createElement("div");
+      bonusGrid.className = "temporary-bonus-grid";
+      for (const field of TEMPORARY_STAT_BONUS_FIELDS) {
+        const label = document.createElement("label");
+        label.textContent = field.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+        const input = document.createElement("input");
+        input.type = "number";
+        input.inputMode = "numeric";
+        input.value = feature.statBonuses.values[field];
+        input.dataset.dmOnly = "";
+        input.addEventListener("input", () => {
+          feature.statBonuses.values[field] = Number(input.value) || 0;
+          renderEffectiveVitals();
+          renderAttacks();
+          renderSpellbook();
+          markDirty();
+        });
+        label.append(input);
+        bonusGrid.append(label);
+      }
+      bonusEditor.append(bonusGrid);
+    }
+    bonusEnabled.addEventListener("change", () => {
+      feature.statBonuses.enabled = bonusEnabled.checked;
+      if (!bonusEnabled.checked) feature.statBonuses.active = false;
+      renderDerivedValues();
+      markDirty();
+    });
+    editor.append(bonusEditor);
+
+    const spellGrantEditor = document.createElement("section");
+    spellGrantEditor.className = "feature-spell-grant-editor";
+    const grantHeading = document.createElement("strong");
+    grantHeading.textContent = "Spells granted by this feature";
+    const grantNote = document.createElement("small");
+    grantNote.textContent = "Players can add each configured spell once. Choose whether it uses a slot, Ki, or no resource and whether it counts against spells known.";
+    spellGrantEditor.append(grantHeading, grantNote);
+    for (const grant of feature.grantedSpells) {
+      const row = document.createElement("div");
+      const name = document.createElement("input");
+      name.value = grant.name;
+      name.setAttribute("list", "spell-catalog-options");
+      name.placeholder = "Spell name";
+      const mode = document.createElement("select");
+      for (const [value, label] of [["free", "At will / no slot"], ["slot", "Uses spell slot"], ["ki", "Uses Ki"]]) {
+        const option = document.createElement("option"); option.value = value; option.textContent = label; mode.append(option);
+      }
+      mode.value = grant.castingMode;
+      const counts = document.createElement("label");
+      const countsBox = document.createElement("input");
+      countsBox.type = "checkbox"; countsBox.checked = grant.countsAgainstKnown;
+      counts.append(countsBox, document.createTextNode(" Counts as known"));
+      const removeGrant = document.createElement("button");
+      removeGrant.type = "button"; removeGrant.textContent = "×"; removeGrant.setAttribute("aria-label", `Remove ${grant.name}`);
+      name.addEventListener("change", () => { grant.name = name.value.trim(); renderCustomFeatures(); markDirty(); });
+      mode.addEventListener("change", () => { grant.castingMode = mode.value; markDirty(); });
+      countsBox.addEventListener("change", () => { grant.countsAgainstKnown = countsBox.checked; renderSpellbook(); markDirty(); });
+      removeGrant.addEventListener("click", () => {
+        feature.grantedSpells = feature.grantedSpells.filter((entry) => entry.id !== grant.id);
+        sheetState.spells = sheetState.spells.filter((spell) => spell.grantedByFeatureId !== grant.id);
+        renderSpellbook(); renderCustomFeatures(); markDirty();
+      });
+      row.append(name, mode, counts, removeGrant);
+      spellGrantEditor.append(row);
+    }
+    const addGrant = document.createElement("button");
+    addGrant.type = "button"; addGrant.className = "button button--secondary"; addGrant.textContent = "Add granted spell";
+    addGrant.addEventListener("click", () => {
+      feature.grantedSpells.push({ id: makeEntryId(), name: "", castingMode: "free", resourceCost: 1, countsAgainstKnown: false });
+      renderCustomFeatures(); markDirty();
+    });
+    spellGrantEditor.append(addGrant);
+    editor.append(spellGrantEditor);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "custom-feature-remove";
     remove.dataset.dmOnly = "";
     remove.textContent = "Remove feature";
     remove.addEventListener("click", () => {
+      const grantIds = new Set(feature.grantedSpells.map((grant) => grant.id));
+      sheetState.spells = sheetState.spells.filter((spell) => !grantIds.has(spell.grantedByFeatureId));
       sheetState.customFeatures.splice(index, 1);
-      renderCustomFeatures();
+      renderDerivedValues();
       markDirty();
       notify(`${feature.name || "Custom feature"} removed.`);
     });
@@ -4298,14 +4783,22 @@ function signedNumber(value) {
   return value >= 0 ? `+${value}` : String(value);
 }
 
-function rollCheck(label, modifier, mode) {
+function rollCheck(label, modifier, mode, onResolved = null) {
   if (physicalDice) {
-    const dice = mode === "advantage"
-      ? "roll 2d20 and keep the higher die"
-      : mode === "disadvantage"
-        ? "roll 2d20 and keep the lower die"
-        : "roll 1d20";
-    notifyRoll(`${label}: ${dice}, then ${modifier >= 0 ? "add" : "subtract"} ${Math.abs(modifier)}.`);
+    const multiple = mode !== "normal";
+    promptPhysicalRoll({
+      title: label,
+      instructions: `${multiple ? `Roll two d20s and keep the ${mode === "advantage" ? "higher" : "lower"}` : "Roll one d20"}. The portal will apply ${signedNumber(modifier)}.`,
+      fields: multiple
+        ? [{ key: "first", label: "First d20", formula: "1d20", min: 1, max: 20 }, { key: "second", label: "Second d20", formula: "1d20", min: 1, max: 20 }]
+        : [{ key: "first", label: "Natural d20", formula: "1d20", min: 1, max: 20 }],
+      onSubmit: ({ first, second }) => {
+        const natural = multiple ? (mode === "advantage" ? Math.max(first, second) : Math.min(first, second)) : first;
+        const critical = natural === 20 ? "critical-success" : natural === 1 ? "critical-failure" : "";
+        notifyRoll(`${label}: ${multiple ? `[${first}, ${second}] → ` : ""}${natural} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${natural + modifier}.`, { critical });
+        onResolved?.({ die: natural, total: natural + modifier, critical });
+      },
+    });
     return null;
   }
   const first = 1 + Math.floor(Math.random() * 20);
@@ -4321,7 +4814,9 @@ function rollCheck(label, modifier, mode) {
       ? " · NATURAL 1 — serious complication; the DM decides the outcome"
       : "";
   notifyRoll(`${label}${modeText}: ${diceText} ${modifier >= 0 ? "+" : "−"} ${Math.abs(modifier)} = ${total}${specialResult}.`, { critical });
-  return { die, total, critical };
+  const result = { die, total, critical };
+  onResolved?.(result);
+  return result;
 }
 
 function renderChecks(container, definitions, stateMap, allowExpertise) {
@@ -4885,16 +5380,21 @@ function spellcastingAbility() {
 }
 
 function spellAttackBonus() {
-  return abilityModifier(spellcastingAbility()) + (Number(sheetState?.vitals?.proficiencyBonus) || 0);
+  return abilityModifier(spellcastingAbility())
+    + (Number(sheetState?.vitals?.proficiencyBonus) || 0)
+    + currentStatBonusState().totals.spellAttackBonus;
 }
 
 function spellSaveDc() {
-  return 8 + spellAttackBonus();
+  return 8
+    + abilityModifier(spellcastingAbility())
+    + (Number(sheetState?.vitals?.proficiencyBonus) || 0)
+    + currentStatBonusState().totals.spellSaveDc;
 }
 
-function spellDamageFormula(spell, castLevel = spell.level) {
+function scaledSpellFormula(spell, baseFormula, castLevel = spell.level) {
   const spellcastingModifier = abilityModifier(spellcastingAbility());
-  const resolvedFormula = String(spell.damageFormula || "").replace(
+  const resolvedFormula = String(baseFormula || "").replace(
     /\+\s*(?:your\s+)?spellcasting ability modifier/i,
     spellcastingModifier >= 0 ? `+ ${spellcastingModifier}` : `- ${Math.abs(spellcastingModifier)}`,
   );
@@ -4914,6 +5414,14 @@ function spellDamageFormula(spell, castLevel = spell.level) {
   return `${count}d${parsed.sides}${modifier}`;
 }
 
+function spellDamageFormula(spell, castLevel = spell.level) {
+  return scaledSpellFormula(spell, spell.damageFormula, castLevel);
+}
+
+function spellHealingFormula(spell, castLevel = spell.level) {
+  return scaledSpellFormula(spell, spell.healingFormula, castLevel);
+}
+
 function rollSpellDamage(spell, castLevel, { critical = false } = {}) {
   const formula = spellDamageFormula(spell, castLevel);
   const parsed = parseDamageExpression(formula);
@@ -4924,8 +5432,14 @@ function rollSpellDamage(spell, castLevel, { critical = false } = {}) {
   const type = spell.damageType ? ` ${spell.damageType.toLowerCase()}` : "";
   const castText = spell.level > 0 && castLevel > spell.level ? ` at level ${castLevel}` : "";
   if (physicalDice) {
-    notifyRoll(`${spell.name}${castText}${critical ? " critical" : ""} damage: roll ${damageRollFormula(parsed, { critical })}${type}${critical ? " (damage dice doubled)" : ""}.`, {
-      critical: critical ? "critical-success" : "",
+    const rollFormula = damageRollFormula(parsed, { critical });
+    promptPhysicalRoll({
+      title: `${spell.name}${castText} damage`,
+      instructions: `Roll ${rollFormula}${type}${critical ? " with damage dice doubled" : ""}, then enter the damage total.`,
+      fields: [{ key: "damage", label: `${spell.damageType || "Spell"} damage`, formula: rollFormula }],
+      onSubmit: ({ damage }) => notifyRoll(`${spell.name}${castText}${critical ? " critical" : ""} damage: ${damage}${type} (physical ${rollFormula}).`, {
+        critical: critical ? "critical-success" : "",
+      }),
     });
     return true;
   }
@@ -4933,6 +5447,29 @@ function rollSpellDamage(spell, castLevel, { critical = false } = {}) {
   notifyRoll(`${spell.name}${castText}${critical ? " critical" : ""} damage: ${formatDamageRoll(result)}${type}${critical ? " · CRITICAL — damage dice rolled twice" : ""}.`, {
     critical: critical ? "critical-success" : "",
   });
+  return true;
+}
+
+function rollSpellHealing(spell, castLevel) {
+  const formula = spellHealingFormula(spell, castLevel);
+  const parsed = parseDamageExpression(formula);
+  if (!parsed) {
+    notify("This spell needs healing dice in a format such as 1d8 + spellcasting ability modifier before it can roll healing.");
+    return false;
+  }
+  const castText = spell.level > 0 && castLevel > spell.level ? ` at level ${castLevel}` : "";
+  if (physicalDice) {
+    const rollFormula = damageRollFormula(parsed);
+    promptPhysicalRoll({
+      title: `${spell.name}${castText} healing`,
+      instructions: `Roll ${rollFormula}, then enter the healing total.`,
+      fields: [{ key: "healing", label: "Hit points restored", formula: rollFormula }],
+      onSubmit: ({ healing }) => notifyRoll(`${spell.name}${castText} healing: ${healing} HP (physical ${rollFormula}).`),
+    });
+    return true;
+  }
+  const result = rollDamage(formula);
+  notifyRoll(`${spell.name}${castText} healing: ${formatDamageRoll(result)} HP.`);
   return true;
 }
 
@@ -4948,7 +5485,7 @@ function calculatedAttackBonus(attack) {
         ? Math.max(strength, dexterity)
         : abilityModifier(spellcastingAbility());
   const proficiency = attack.attackProficient ? Number(sheetState?.vitals?.proficiencyBonus) || 0 : 0;
-  return ability + proficiency + (Number(attack.attackExtraBonus) || 0);
+  return ability + proficiency + (Number(attack.attackExtraBonus) || 0) + currentStatBonusState().totals.weaponAttackBonus;
 }
 
 function attackBonusFormula(attack) {
@@ -4960,7 +5497,15 @@ function attackBonusFormula(attack) {
   const parts = [labels[attack.attackMode]];
   if (attack.attackProficient) parts.push(`PB +${Number(sheetState?.vitals?.proficiencyBonus) || 0}`);
   if (Number(attack.attackExtraBonus)) parts.push(`extra ${signedNumber(Number(attack.attackExtraBonus))}`);
+  if (currentStatBonusState().totals.weaponAttackBonus) parts.push(`active buffs ${signedNumber(currentStatBonusState().totals.weaponAttackBonus)}`);
   return parts.join(" · ");
+}
+
+function calculatedWeaponDamageFormula(attack) {
+  const formula = effectiveWeaponDamageFormula(attack, sheetState?.abilities || {}, spellcastingAbility());
+  const bonus = currentStatBonusState().totals.weaponDamageBonus;
+  if (!bonus) return formula;
+  return effectiveWeaponDamageFormula({ damage: formula, damageAbilityMode: "none", damageExtraBonus: bonus }, {}, spellcastingAbility());
 }
 
 function createAttackBonusField(attack, index) {
@@ -5083,7 +5628,7 @@ function rollQuickDice() {
   elements.quickDiceExpression.value = parsed.normalized.replace(/−/g, "-");
   const label = elements.quickDiceLabel.value.trim() || "Quick Dice";
   if (physicalDice) {
-    notifyRoll(`${label}: roll ${parsed.normalized}.`);
+    promptPhysicalTotal({ title: label, formula: parsed.normalized, messagePrefix: label });
     return;
   }
   const result = rollDiceCombo(parsed);
@@ -5091,7 +5636,8 @@ function rollQuickDice() {
 }
 
 function rollAttackDamage(attack, { critical = false } = {}) {
-  const parsed = parseDamageExpression(attack.damage);
+  const formula = calculatedWeaponDamageFormula(attack);
+  const parsed = parseDamageExpression(formula);
   if (!parsed) {
     notify("Enter damage in dice format, such as 1d8 + 3.");
     return false;
@@ -5100,12 +5646,18 @@ function rollAttackDamage(attack, { critical = false } = {}) {
   const type = attack.damageType ? ` ${attack.damageType.toLowerCase()}` : "";
   if (physicalDice) {
     const criticalNote = critical ? " (damage dice doubled; modifier added once)" : "";
-    notifyRoll(`${name}${critical ? " critical" : ""} damage: roll ${damageRollFormula(parsed, { critical })}${type}${criticalNote}.`, {
-      critical: critical ? "critical-success" : "",
+    const rollFormula = damageRollFormula(parsed, { critical });
+    promptPhysicalRoll({
+      title: `${name}${critical ? " critical" : ""} damage`,
+      instructions: `Roll ${rollFormula}${type}${criticalNote}, then enter that damage total.`,
+      fields: [{ key: "primary", label: `Primary${type} damage`, formula: rollFormula }],
+      onSubmit: ({ primary }) => notifyRoll(`${name}${critical ? " critical" : ""} damage: ${primary}${type} (physical ${rollFormula}).`, {
+        critical: critical ? "critical-success" : "",
+      }),
     });
     return true;
   }
-  const result = rollDamage(attack.damage, { critical });
+  const result = rollDamage(formula, { critical });
   const modifier = result.modifier ? ` ${result.modifier > 0 ? "+" : "−"} ${Math.abs(result.modifier)}` : "";
   const criticalNote = critical ? " · CRITICAL — damage dice rolled twice" : "";
   notifyRoll(`${name}${critical ? " critical" : ""} damage: [${result.dice.join(", ")}]${modifier} = ${result.total}${type}${criticalNote}.`, {
@@ -5192,22 +5744,35 @@ function releaseChargeAction(attack, action) {
   }
 
   if (physicalDice) {
-    attack.currentCharges -= cost;
     const damageType = action.damageType ? ` ${action.damageType.toLowerCase()}` : "";
     const instructions = action.damage ? [`roll ${action.damage}${damageType} for the main target`] : [];
+    const fields = action.damage ? [{ key: "primary", label: `Primary${damageType} damage`, formula: action.damage }] : [];
     if (secondaryCount > 0) {
       const label = action.secondaryLabel || "Secondary target";
       const secondaryType = action.secondaryDamageType ? ` ${action.secondaryDamageType.toLowerCase()}` : "";
       instructions.push(`roll ${action.secondaryDamage}${secondaryType} separately for each of ${secondaryCount} ${label.toLowerCase()}${secondaryCount === 1 ? "" : "s"}`);
+      for (let index = 0; index < secondaryCount; index += 1) fields.push({ key: `secondary${index}`, label: `${label} ${index + 1}${secondaryType}`, formula: action.secondaryDamage });
     }
     const backlash = resolveChargeBacklash(attack, action);
     if (backlash) instructions.push(backlash);
     if (action.notes) instructions.push(action.notes);
     if (!instructions.length) instructions.push("resolve the configured release effect");
-    const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
-    renderAttacks();
-    markDirty();
-    notifyRoll(`${action.name || "Charge release"}: ${instructions.join("; ")}. ${remaining}.`, { publish: !(isDm() && action.backlashSecret) });
+    if (!fields.length) fields.push({ key: "resolved", label: "Resolution / result", formula: "Enter a numeric result, or 0 when none" });
+    promptPhysicalRoll({
+      title: action.name || "Charge release",
+      instructions: `${instructions.join("; ")}. Charges are spent only after you record the result.`,
+      fields,
+      onSubmit: (values) => {
+        attack.currentCharges -= cost;
+        const results = [];
+        if (action.damage) results.push(`Main ${values.primary}${damageType} damage`);
+        const secondaryType = action.secondaryDamageType ? ` ${action.secondaryDamageType.toLowerCase()}` : "";
+        for (let index = 0; index < secondaryCount; index += 1) results.push(`${action.secondaryLabel || "Secondary"} ${index + 1}: ${values[`secondary${index}`]}${secondaryType} damage`);
+        const remaining = `${attack.currentCharges}/${attack.maxCharges} charges remain`;
+        renderAttacks(); markDirty();
+        notifyRoll(`${action.name || "Charge release"}: ${results.join("; ") || "effect resolved"}. ${remaining}.`, { publish: !(isDm() && action.backlashSecret) });
+      },
+    });
     return;
   }
 
@@ -5245,7 +5810,18 @@ function resolveHitEffect(attack, effect, outcome = "failure") {
     }
     const damageType = effect.damageType ? ` ${effect.damageType.toLowerCase()}` : "";
     if (physicalDice) {
-      parts.push(`roll ${effect.damage}${damageType} damage${damageMode === "half" ? " and halve the result" : ""}`);
+      promptPhysicalRoll({
+        title: `${attack.name || "Attack"} · ${effect.name || "additional effect"}`,
+        instructions: `Roll ${effect.damage}${damageType}${damageMode === "half" ? " and enter the halved result" : ""}.`,
+        fields: [{ key: "secondary", label: `Secondary${damageType} damage`, formula: effect.damage }],
+        onSubmit: ({ secondary }) => {
+          const appliedEffect = succeeded ? effect.successEffect : effect.failureEffect;
+          const outcomeLabel = hasSave ? `${ABILITY_LABELS[effect.saveAbility]} save ${succeeded ? "succeeds" : "fails"}` : "On-hit effect";
+          const extras = [appliedEffect ? `${appliedEffect}${effect.duration ? ` (${effect.duration})` : ""}` : "", effect.notes].filter(Boolean);
+          notifyRoll(`${attack.name || "Attack"} — ${effect.name || "additional effect"}: ${outcomeLabel}; ${secondary}${damageType} damage${extras.length ? `; ${extras.join("; ")}` : ""}.`);
+        },
+      });
+      return;
     } else {
       const damage = rollDamage(effect.damage);
       const total = damageMode === "half" ? Math.floor(damage.total / 2) : damage.total;
@@ -5347,7 +5923,44 @@ function renderAttacks() {
 
       const formula = document.createElement("output");
       formula.textContent = `${attackBonusFormula(attack)} = ${signedNumber(calculatedAttackBonus(attack))}`;
-      calculation.append(modeLabel, proficientLabel, extraLabel, formula);
+      const damageModeLabel = document.createElement("label");
+      damageModeLabel.append(document.createTextNode("Damage modifier"));
+      const damageMode = document.createElement("select");
+      damageMode.dataset.dmOnly = "";
+      for (const [value, label] of [
+        ["auto", "Match attack (normal)"], ["strength", "Strength"], ["dexterity", "Dexterity"],
+        ["spell", "Spellcasting ability"], ["none", "None / already typed"],
+      ]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        damageMode.append(option);
+      }
+      damageMode.value = attack.damageAbilityMode;
+      damageMode.addEventListener("change", () => {
+        attack.damageAbilityMode = damageMode.value;
+        renderAttacks();
+        markDirty();
+      });
+      damageModeLabel.append(damageMode);
+
+      const damageExtraLabel = document.createElement("label");
+      damageExtraLabel.append(document.createTextNode("Extra damage bonus"));
+      const damageExtra = document.createElement("input");
+      damageExtra.type = "number";
+      damageExtra.inputMode = "numeric";
+      damageExtra.value = attack.damageExtraBonus;
+      damageExtra.dataset.dmOnly = "";
+      damageExtra.addEventListener("change", () => {
+        attack.damageExtraBonus = Number(damageExtra.value) || 0;
+        renderAttacks();
+        markDirty();
+      });
+      damageExtraLabel.append(damageExtra);
+
+      const damageFormula = document.createElement("output");
+      damageFormula.textContent = `Damage roll: ${calculatedWeaponDamageFormula(attack) || "enter dice"}`;
+      calculation.append(modeLabel, proficientLabel, extraLabel, formula, damageModeLabel, damageExtraLabel, damageFormula);
       fields.append(calculation);
 
       const chargeBuilder = document.createElement("div");
@@ -5398,7 +6011,7 @@ function renderAttacks() {
         rechargeLabel.append(document.createTextNode("Automatic recharge"));
         const recharge = document.createElement("select");
         recharge.dataset.dmOnly = "";
-        for (const [value, label] of [["manual", "Manual only"], ["longRest", "Refill on long rest"]]) {
+        for (const [value, label] of [["manual", "Manual only"], ["shortRest", "Refill on short rest"], ["longRest", "Refill on long rest"]]) {
           const option = document.createElement("option");
           option.value = value;
           option.textContent = label;
@@ -5821,7 +6434,7 @@ function renderAttacks() {
       chargeStatus.append(label, value, track);
 
       const chargeRule = document.createElement("p");
-      chargeRule.textContent = attack.rechargeNotes || (attack.recharge === "longRest" ? "Refills on a long rest." : "Recharges manually.");
+      chargeRule.textContent = attack.rechargeNotes || (attack.recharge === "longRest" ? "Refills on a long rest." : attack.recharge === "shortRest" ? "Refills on a short or long rest." : "Recharges manually.");
 
       const chargeActions = document.createElement("div");
       chargeActions.className = "attack-charge-actions";
@@ -5989,20 +6602,39 @@ function renderAttacks() {
     attackButton.addEventListener("click", () => {
       const bonus = calculatedAttackBonus(attack);
       if (physicalDice) {
-        notifyRoll(`${attack.name || "Attack"}: roll 1d20, then ${bonus >= 0 ? "add" : "subtract"} ${Math.abs(bonus)}. A natural 20 is a critical hit; use Critical damage. A natural 1 automatically misses.`);
+        promptPhysicalRoll({
+          title: `${attack.name || "Attack"} attack`,
+          instructions: `Roll 1d20. The portal applies ${signedNumber(bonus)} and primes critical damage on a natural 20.`,
+          fields: [{ key: "natural", label: "Natural d20", formula: "1d20", min: 1, max: 20 }],
+          onSubmit: ({ natural }) => {
+            const total = natural + bonus;
+            if (natural === 20) {
+              pendingCriticalAttacks.add(attack);
+              damageButton.textContent = `Critical damage · ${calculatedWeaponDamageFormula(attack)}`;
+              damageButton.classList.add("is-critical-ready");
+              notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total} · NATURAL 20 — CRITICAL HIT!`, { critical: "critical-success" });
+            } else if (natural === 1) {
+              pendingCriticalAttacks.delete(attack);
+              notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total} · NATURAL 1 — automatic miss.`, { critical: "critical-failure" });
+            } else {
+              pendingCriticalAttacks.delete(attack);
+              notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total}.`);
+            }
+          },
+        });
         return;
       }
       const natural = 1 + Math.floor(Math.random() * 20);
       const total = natural + bonus;
       if (natural === 20) {
         pendingCriticalAttacks.add(attack);
-        damageButton.textContent = "Critical damage";
+        damageButton.textContent = `Critical damage · ${calculatedWeaponDamageFormula(attack)}`;
         damageButton.classList.add("is-critical-ready");
         notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total} · NATURAL 20 — CRITICAL HIT! Damage dice are primed to roll twice.`, { critical: "critical-success" });
         return;
       }
       pendingCriticalAttacks.delete(attack);
-      damageButton.textContent = "Damage";
+      damageButton.textContent = `Damage · ${calculatedWeaponDamageFormula(attack)}`;
       damageButton.classList.remove("is-critical-ready");
       if (natural === 1) {
         notifyRoll(`${attack.name || "Attack"}: ${natural} ${bonus >= 0 ? "+" : "−"} ${Math.abs(bonus)} = ${total} · NATURAL 1 — automatic miss.`, { critical: "critical-failure" });
@@ -6031,7 +6663,9 @@ function renderAttacks() {
     const damageButton = document.createElement("button");
     damageButton.type = "button";
     damageButton.className = "button button--damage-roll";
-    damageButton.textContent = pendingCriticalAttacks.has(attack) ? "Critical damage" : "Damage";
+    damageButton.textContent = pendingCriticalAttacks.has(attack)
+      ? `Critical damage · ${calculatedWeaponDamageFormula(attack)}`
+      : `Damage · ${calculatedWeaponDamageFormula(attack)}`;
     damageButton.classList.toggle("is-critical-ready", pendingCriticalAttacks.has(attack));
     damageButton.addEventListener("click", () => {
       const critical = pendingCriticalAttacks.has(attack);
@@ -6085,7 +6719,7 @@ function addAttack() {
   sheetState.attacks.push({
     id: makeEntryId(),
     name: "", catalogKey: "", attackBonus: 0, damage: "", damageType: "", range: "", notes: "",
-    attackMode: "melee", attackProficient: true, attackExtraBonus: 0,
+    attackMode: "melee", attackProficient: true, attackExtraBonus: 0, damageAbilityMode: "auto", damageExtraBonus: 0,
     usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
     gainChargeOnHit: false, chargeActions: [], hitEffects: [],
   });
@@ -6258,6 +6892,7 @@ function renderCustomSpellEditor(spell, index) {
     customSpellEditField(spell, "Spell attack", "attack", { options: [["", "None"], ["melee", "Melee"], ["ranged", "Ranged"]] }),
     customSpellEditField(spell, "Damage dice", "damageFormula"),
     customSpellEditField(spell, "Damage type", "damageType"),
+    customSpellEditField(spell, "Healing dice", "healingFormula"),
     customSpellEditField(spell, "Successful save", "saveDamage", { options: [["none", "No damage"], ["half", "Half damage"], ["full", "Full damage"]] }),
     customSpellEditField(spell, "Full description", "description", { type: "textarea", wide: true }),
     customSpellEditField(spell, "At higher levels", "upcast", { type: "textarea", wide: true }),
@@ -6339,9 +6974,37 @@ function castSpell(spell, slotLevel) {
 function renderSpellbook() {
   elements.spellbookList.replaceChildren();
   const spells = sheetState?.spells || [];
+  const activeBonuses = currentStatBonusState().totals;
+  elements.spellAttackTotal.textContent = signedNumber(spellAttackBonus());
+  elements.spellSaveDcTotal.textContent = spellSaveDc();
+  elements.spellAttackTotal.dataset.buffed = String(Boolean(activeBonuses.spellAttackBonus));
+  elements.spellSaveDcTotal.dataset.buffed = String(Boolean(activeBonuses.spellSaveDc));
+  elements.spellAttackItemBonus.textContent = statBonusSourceText("spellAttackBonus");
+  elements.spellSaveDcItemBonus.textContent = statBonusSourceText("spellSaveDc");
   elements.spellbookEmpty.hidden = spells.length > 0;
-  const cantrips = spells.filter((spell) => spell.level === 0).length;
-  elements.spellsKnownCount.textContent = `${spells.length} known${cantrips ? ` · ${cantrips} cantrip${cantrips === 1 ? "" : "s"}` : ""}`;
+  const spellLimit = spellsKnownLimit2014({
+    className: sheetState?.identity?.className,
+    subclass: sheetState?.identity?.subclass,
+    level: sheetState?.identity?.level,
+    spellcastingModifier: abilityModifier(spellcastingAbility()),
+  });
+  const summary = spellbookCountingSummary(spells, spellLimit);
+  const override = sheetState?.settings?.spellsKnownOverride;
+  elements.spellsKnownOverride.closest("label").hidden = spellLimit.mode !== "known";
+  const leveledLimit = override == null ? spellLimit.leveled : override;
+  const cantripText = spellLimit.cantrips == null ? `${summary.cantrips} cantrips` : `${summary.cantrips}/${spellLimit.cantrips} cantrips`;
+  if (spellLimit.mode === "known") {
+    elements.spellsKnownCount.textContent = `${summary.leveled}/${leveledLimit} known · ${cantripText}`;
+  } else if (spellLimit.mode === "prepared") {
+    elements.spellsKnownCount.textContent = `${summary.total} in book · prepare ${spellLimit.prepared} · ${cantripText}`;
+  } else if (spellLimit.mode === "spellbook") {
+    elements.spellsKnownCount.textContent = `${summary.total} in book · ${spellLimit.leveled} level-up minimum · prepare ${spellLimit.prepared}`;
+  } else {
+    elements.spellsKnownCount.textContent = `${summary.total} in spellbook`;
+  }
+  elements.spellsKnownCount.dataset.overLimit = String(spellLimit.mode === "known" && (summary.leveled > leveledLimit || (spellLimit.cantrips != null && summary.cantrips > spellLimit.cantrips)));
+  elements.spellsKnownCount.title = "Always-prepared and feature-granted spells marked as free do not count against spells known.";
+  elements.spellsKnownOverride.value = override ?? "";
 
   spells.forEach((spell, index) => {
     const row = document.createElement("article");
@@ -6453,10 +7116,11 @@ function renderSpellbook() {
       attackButton.className = "button button--spell-attack";
       attackButton.textContent = `${titleWords(spell.attack)} spell attack ${signedNumber(spellAttackBonus())}`;
       attackButton.addEventListener("click", () => {
-        const result = rollCheck(`${spell.name} spell attack`, spellAttackBonus(), "normal");
-        if (result?.die === 20 && spellDamageFormula(spell, Number(slotSelect.value) || spell.level)) pendingCriticalSpells.add(spell);
-        else pendingCriticalSpells.delete(spell);
-        renderSpellbook();
+        rollCheck(`${spell.name} spell attack`, spellAttackBonus(), "normal", (result) => {
+          if (result?.die === 20 && spellDamageFormula(spell, Number(slotSelect.value) || spell.level)) pendingCriticalSpells.add(spell);
+          else pendingCriticalSpells.delete(spell);
+          renderSpellbook();
+        });
       });
       spellActions.append(attackButton);
     }
@@ -6482,6 +7146,18 @@ function renderSpellbook() {
         }
       });
       spellActions.append(damageButton);
+    }
+    if (spellHealingFormula(spell, Number(slotSelect.value) || spell.level)) {
+      const healingButton = document.createElement("button");
+      healingButton.type = "button";
+      healingButton.className = "button button--heal";
+      const updateHealingButton = () => {
+        healingButton.textContent = `Healing · ${spellHealingFormula(spell, Number(slotSelect.value) || spell.level)}`;
+      };
+      updateHealingButton();
+      slotSelect.addEventListener("change", updateHealingButton);
+      healingButton.addEventListener("click", () => rollSpellHealing(spell, Number(slotSelect.value) || spell.level));
+      spellActions.append(healingButton);
     }
 
     const metadata = document.createElement("div");
@@ -6810,6 +7486,7 @@ function customSpellFromBuilder() {
     attack: elements.customSpellAttack.value,
     damageFormula: elements.customSpellDamage.value.trim(),
     damageType: elements.customSpellDamageType.value.trim(),
+    healingFormula: elements.customSpellHealing.value.trim(),
     saveDamage: elements.customSpellSaveDamage.value,
     concentration: elements.customSpellConcentration.checked,
     ritual: elements.customSpellRitual.checked,
@@ -7499,6 +8176,19 @@ elements.diceModeToggle.addEventListener("click", () => {
     ? "Physical dice mode on — roll buttons now show dice instructions."
     : "Digital dice mode on — roll buttons now generate results.");
 });
+elements.physicalRollCancel.addEventListener("click", closePhysicalRollPrompt);
+elements.physicalRollBackdrop.addEventListener("click", closePhysicalRollPrompt);
+elements.physicalRollForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!pendingPhysicalRoll) return;
+  const values = Object.fromEntries(pendingPhysicalRoll.fields.map((field) => {
+    const control = elements.physicalRollFields.querySelector(`[name="${field.key}"]`);
+    return [field.key, Number(control?.value) || 0];
+  }));
+  const callback = pendingPhysicalRoll.onSubmit;
+  closePhysicalRollPrompt();
+  callback(values);
+});
 elements.quickDiceToggle.addEventListener("click", () => {
   elements.quickDicePanel.hidden = !elements.quickDicePanel.hidden;
   elements.quickDiceToggle.setAttribute("aria-expanded", String(!elements.quickDicePanel.hidden));
@@ -7723,7 +8413,7 @@ elements.addCustomFeature.addEventListener("click", () => {
   if (!canEditCharacterBuild()) return;
   sheetState.customFeatures.push({
     id: makeEntryId(), name: "New Custom Feature", source: "Tandora Homebrew", level: 0,
-    uses: "", recharge: "", description: "",
+    uses: "", recharge: "", description: "", statBonuses: normalizeTemporaryStatBonuses(), grantedSpells: [],
   });
   renderCustomFeatures();
   applyRolePermissions();
@@ -7763,38 +8453,54 @@ elements.shortRestButton.addEventListener("click", () => {
   const restoredPactSlots = slotProgression?.mode === "pact" && sheetState.spellSlots.some((slot) => (Number(slot.used) || 0) > 0);
   if (restoredPactSlots) {
     for (const slot of sheetState.spellSlots) slot.used = 0;
-    renderSpellbook();
   }
-  if (restoredResources.length || restoredPactSlots) {
+  const restoredWeaponCharges = sheetState.attacks.some((attack) => attack.usesCharges && attack.recharge === "shortRest" && attack.currentCharges < attack.maxCharges);
+  const restoredItemCharges = sheetState.inventory.some((item) => item.effectSpend === "charge" && item.recharge === "shortRest" && item.currentCharges < item.maxCharges);
+  const restoredItemSlots = sheetState.inventory.some((item) => item.spellcasting?.enabled && item.spellcasting.recharge === "shortRest" && item.spellcasting.slots.some((slot) => slot.used > 0));
+  for (const attack of sheetState.attacks) if (attack.usesCharges && attack.recharge === "shortRest") attack.currentCharges = attack.maxCharges;
+  for (const item of sheetState.inventory) {
+    if (item.effectSpend === "charge" && item.recharge === "shortRest") item.currentCharges = item.maxCharges;
+    if (item.spellcasting?.enabled && item.spellcasting.recharge === "shortRest") item.spellcasting.slots.forEach((slot) => { slot.used = 0; });
+  }
+  if (restoredResources.length || restoredPactSlots || restoredWeaponCharges || restoredItemCharges || restoredItemSlots) {
+    hydrateSheet();
     markDirty();
     const restored = [...restoredResources];
     if (restoredPactSlots) restored.push("Pact Magic slots");
+    if (restoredWeaponCharges) restored.push("weapon charges");
+    if (restoredItemCharges) restored.push("item charges");
+    if (restoredItemSlots) restored.push("item spell slots");
     notify(`Short rest complete — restored ${restored.join(", ")}.`);
   } else {
     notify("No tracked short-rest resources needed restoring.");
   }
 });
 elements.longRestButton.addEventListener("click", () => {
+  const restoredHitPoints = (Number(sheetState.vitals.currentHp) || 0) < (Number(sheetState.vitals.maxHp) || 0) || (Number(sheetState.vitals.tempHp) || 0) > 0;
+  const resetDeathSaves = (Number(sheetState.deathSaves.successes) || 0) > 0 || (Number(sheetState.deathSaves.failures) || 0) > 0;
   const expended = sheetState.spellSlots.some((slot) => (Number(slot.used) || 0) > 0);
   const expendedWeaponCharges = sheetState.attacks.some((attack) => (
     attack.usesCharges
-    && attack.recharge === "longRest"
+    && ["shortRest", "longRest"].includes(attack.recharge)
     && (Number(attack.currentCharges) || 0) < (Number(attack.maxCharges) || 0)
   ));
   const expendedItemCharges = sheetState.inventory.some((item) => (
     item.effectEnabled
     && item.effectSpend === "charge"
-    && item.recharge === "longRest"
+    && ["shortRest", "longRest"].includes(item.recharge)
     && (Number(item.currentCharges) || 0) < (Number(item.maxCharges) || 0)
   ));
   const expendedItemSpellSlots = sheetState.inventory.some((item) => item.spellcasting?.enabled && item.spellcasting.slots.some((slot) => slot.used > 0));
   const expendedCompanionSpellSlots = sheetState.companions.some((companion) => companion.spellcasting?.enabled && companion.spellcasting.slots.some((slot) => slot.used > 0));
   for (const slot of sheetState.spellSlots) slot.used = 0;
+  sheetState.vitals.currentHp = Math.max(1, Number(sheetState.vitals.maxHp) || 1);
+  sheetState.vitals.tempHp = 0;
+  sheetState.deathSaves = { successes: 0, failures: 0 };
   for (const attack of sheetState.attacks) {
-    if (attack.usesCharges && attack.recharge === "longRest") attack.currentCharges = attack.maxCharges;
+    if (attack.usesCharges && ["shortRest", "longRest"].includes(attack.recharge)) attack.currentCharges = attack.maxCharges;
   }
   for (const item of sheetState.inventory) {
-    if (item.effectEnabled && item.effectSpend === "charge" && item.recharge === "longRest") item.currentCharges = item.maxCharges;
+    if (item.effectEnabled && item.effectSpend === "charge" && ["shortRest", "longRest"].includes(item.recharge)) item.currentCharges = item.maxCharges;
     if (item.spellcasting?.enabled) item.spellcasting.slots.forEach((slot) => { slot.used = 0; });
   }
   for (const companion of sheetState.companions) {
@@ -7802,9 +8508,11 @@ elements.longRestButton.addEventListener("click", () => {
   }
   const restoredClassResources = restoreClassResources("long");
   hydrateSheet();
-  if (expended || expendedWeaponCharges || expendedItemCharges || expendedItemSpellSlots || expendedCompanionSpellSlots || restoredClassResources.length) {
+  if (restoredHitPoints || resetDeathSaves || expended || expendedWeaponCharges || expendedItemCharges || expendedItemSpellSlots || expendedCompanionSpellSlots || restoredClassResources.length) {
     markDirty();
     const restored = [];
+    if (restoredHitPoints) restored.push("hit points");
+    if (resetDeathSaves) restored.push("death saves");
     if (expended) restored.push("spell slots");
     if (expendedWeaponCharges) restored.push("weapon charges");
     if (expendedItemCharges) restored.push("item charges");
@@ -7832,12 +8540,17 @@ elements.rollInspiration.addEventListener("click", () => {
     return;
   }
   if (physicalDice) {
-    sheetState.inspiration = true;
-    sheetState.inspirationHeld = 0;
-    renderInspiration();
-    markDirty();
-    elements.inspirationHeld.focus();
-    notifyRoll(`Inspiration: roll 1d${die}, then enter the result in Held. It remains on the sheet until spent.`);
+    promptPhysicalRoll({
+      title: "Roll Inspiration",
+      instructions: `Roll 1d${die}. The entered result will be held on the sheet until spent.`,
+      fields: [{ key: "result", label: "Inspiration result", formula: `1d${die}`, min: 1, max: die }],
+      onSubmit: ({ result }) => {
+        sheetState.inspiration = true;
+        sheetState.inspirationHeld = result;
+        renderInspiration(); markDirty();
+        notifyRoll(`Inspiration: ${result} held (physical d${die}).`);
+      },
+    });
     return;
   }
   const result = 1 + Math.floor(Math.random() * die);
@@ -7891,6 +8604,32 @@ elements.autoSpellSlots.addEventListener("change", () => {
   else notify("Automatic spell-slot progression is off. Maximums can now be edited manually.");
 });
 
+for (const control of elements.sheetForm.querySelectorAll("[data-auto-vital]")) {
+  control.addEventListener("change", () => {
+    if (!canEditCharacterBuild()) return;
+    const field = control.dataset.autoVital;
+    sheetState.settings.autoDerivedVitals[field] = control.checked;
+    if (control.checked) {
+      sheetState.vitals[field] = calculatedDerivedVitals(sheetState)[field];
+      notify(`${field.replace(/([A-Z])/g, " $1")} now updates automatically.`);
+    } else {
+      notify(`${field.replace(/([A-Z])/g, " $1")} unlocked for a DM override.`);
+    }
+    hydrateSheet();
+    markDirty();
+  });
+}
+
+elements.spellsKnownOverride.addEventListener("change", () => {
+  if (!canEditCharacterBuild()) return;
+  sheetState.settings.spellsKnownOverride = elements.spellsKnownOverride.value === ""
+    ? null
+    : Math.max(0, Math.floor(Number(elements.spellsKnownOverride.value) || 0));
+  renderSpellbook();
+  markDirty();
+  notify(sheetState.settings.spellsKnownOverride == null ? "Automatic spells-known limit restored." : "DM spells-known override saved.");
+});
+
 elements.sheetForm.addEventListener("input", (event) => {
   const control = event.target;
   if (control.matches("[data-dm-only]") && !canEditCharacterBuild()) {
@@ -7933,6 +8672,13 @@ elements.sheetForm.addEventListener("input", (event) => {
       slotControl.value = getPath(sheetState, slotControl.dataset.field) ?? "";
     }
     syncAutomaticSlotControls(calculation);
+  }
+  if (["identity.race", "identity.subrace", "identity.className", "identity.subclass", "identity.level", "abilities.dexterity", "abilities.wisdom", "abilities.charisma", "training.feats"].includes(control.dataset.field)) {
+    applyAutomaticDerivedVitals();
+    for (const field of ["speed", "initiative", "passivePerception", "proficiencyBonus"]) {
+      const vitalControl = elements.sheetForm.querySelector(`[data-field="vitals.${field}"]`);
+      if (vitalControl) vitalControl.value = sheetState.vitals[field];
+    }
   }
   if (["identity.className", "identity.level", "abilities.constitution", "settings.hitPointAdjustment"].includes(control.dataset.field)) {
     const calculation = applyAutomaticHitPoints();

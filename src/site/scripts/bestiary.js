@@ -284,6 +284,7 @@ export function createBestiaryController({
   isPhysicalDice,
   notify,
   onRoll,
+  onPhysicalRoll,
   onConvertToCharacterSheet,
   onDeleteCreature,
 }) {
@@ -536,6 +537,24 @@ export function createBestiaryController({
     const normalizedMode = ["advantage", "disadvantage"].includes(mode) ? mode : "normal";
     const suffix = bonus ? ` ${bonus > 0 ? "+" : "−"} ${Math.abs(bonus)}` : "";
     if (isPhysicalDice()) {
+      if (onPhysicalRoll) {
+        const multiple = normalizedMode !== "normal";
+        onPhysicalRoll({
+          title: `${creature.name} · ${label}`,
+          instructions: `${multiple ? `Roll two d20s and keep the ${normalizedMode === "advantage" ? "higher" : "lower"}` : "Roll one d20"}. The portal applies ${signed(bonus)}.`,
+          fields: multiple
+            ? [{ key: "first", label: "First d20", formula: "1d20", min: 1, max: 20 }, { key: "second", label: "Second d20", formula: "1d20", min: 1, max: 20 }]
+            : [{ key: "first", label: "Natural d20", formula: "1d20", min: 1, max: 20 }],
+          onSubmit: ({ first, second }) => {
+            const die = normalizedMode === "advantage" ? Math.max(first, second) : normalizedMode === "disadvantage" ? Math.min(first, second) : first;
+            const critical = die === 20 ? "critical-success" : die === 1 ? "critical-failure" : "";
+            onRoll(`${label}: ${multiple ? `[${first}, ${second}] → ` : ""}${die}${suffix} = ${die + bonus}.`, {
+              critical, character: creature.name, publish: creature.shareRolls, actorType: "creature", creatureId: creature.portalCreatureId,
+            });
+          },
+        });
+        return;
+      }
       onRoll(`${label}: roll ${normalizedMode === "normal" ? "1d20" : "2d20"}${suffix}${normalizedMode === "advantage" ? " and keep the higher die" : normalizedMode === "disadvantage" ? " and keep the lower die" : ""}.`, {
         character: creature.name, publish: creature.shareRolls, actorType: "creature", creatureId: creature.portalCreatureId,
       });
@@ -566,9 +585,20 @@ export function createBestiaryController({
           return `${prefix}${term.type === "dice" ? `${term.count}d${term.sides}` : term.value}`;
         }).join("")
         : expression;
-      onRoll(`${label}${criticalLabel}: roll ${instruction}.`, {
-        character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "", actorType: "creature", creatureId: creature.portalCreatureId,
-      });
+      if (onPhysicalRoll) {
+        onPhysicalRoll({
+          title: `${creature.name} · ${label}${criticalLabel}`,
+          instructions: `Roll ${instruction}, add its listed modifiers, and enter the final result.`,
+          fields: [{ key: "total", label: "Final result", formula: instruction }],
+          onSubmit: ({ total }) => onRoll(`${label}${criticalLabel}: ${total} (physical ${instruction}).`, {
+            character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "", actorType: "creature", creatureId: creature.portalCreatureId,
+          }),
+        });
+      } else {
+        onRoll(`${label}${criticalLabel}: roll ${instruction}.`, {
+          character: creature.name, publish: creature.shareRolls, critical: critical ? "critical-success" : "", actorType: "creature", creatureId: creature.portalCreatureId,
+        });
+      }
       return true;
     }
     const result = rollDiceTerms(rolledTerms);

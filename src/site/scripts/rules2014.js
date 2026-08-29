@@ -532,20 +532,20 @@ const STANDARD_CLASSES = {
   rogue: {
     name: "Rogue", aliases: [], source: "PHB",
     features: [
-      feature("Expertise", 1, "Double PB for chosen proficiencies; select two more at level 6.", { choice: ["rogue_expertise", "expertise"] }),
-      feature("Sneak Attack", 1, "Once per turn, deal extra damage when its weapon and advantage/ally conditions are met.", { scaling: Array.from({ length: 10 }, (_, i) => ({ level: 1 + i * 2, text: `Damage: ${i + 1}d6.` })) }),
-      feature("Thieves' Cant", 1, "Know the rogues' secret jargon and signs."),
-      feature("Cunning Action", 2, "Bonus action: Dash, Disengage, or Hide."),
-      feature("Steady Aim", 3, "Bonus action: gain advantage on your next attack this turn if you do not move.", { optional: true }),
-      feature("Roguish Archetype", 3, "Choose a rogue subclass; its features appear separately."),
+      feature("Expertise", 1, "Choose two skill proficiencies (or one skill and thieves' tools) you already have. Your proficiency bonus is doubled for any ability check you make with them. At 6th level, choose two more proficiencies (skill or tools) to gain this benefit.", { choice: ["rogue_expertise", "expertise"] }),
+      feature("Sneak Attack", 1, "Once per turn, you can deal extra damage to one creature you hit with an attack if you have advantage on the roll. You don't need advantage if another enemy of the target is within 5 feet of it, that enemy isn't incapacitated, and you don't have disadvantage on the attack. The attack must use a finesse or ranged weapon. Extra damage at your current level:", { scaling: Array.from({ length: 10 }, (_, i) => ({ level: 1 + i * 2, text: `${i + 1}d6.` })) }),
+      feature("Thieves' Cant", 1, "You know thieves' cant, a secret mix of dialect, jargon, and code that lets you hide messages in seemingly normal conversation. Only another creature that knows thieves' cant understands such messages. It takes four times longer to convey such a message than to speak the same idea plainly. You also understand a set of secret signs and symbols used to convey short, simple messages (warnings, presence of danger, etc.)."),
+      feature("Cunning Action", 2, "Your quick thinking and agility let you move and act quickly. You can take a bonus action on each of your turns to take the Dash, Disengage, or Hide action."),
+      feature("Steady Aim", 3, "As a bonus action, you give yourself advantage on your next attack roll on the current turn, but only if you have not moved during this turn. You can use this feature only if you haven't already moved on this turn, and doing so ends any remaining movement you have available.", { optional: true }),
+      feature("Roguish Archetype", 3, "Choose a roguish archetype (Thief, Assassin, Arcane Trickster, etc.); its features appear separately and grant additional features at 3rd, 9th, 13th, and 17th level."),
       asi([4, 8, 10, 12, 16, 19]),
-      feature("Uncanny Dodge", 5, "Reaction: halve one visible attack's damage against you."),
-      feature("Evasion", 7, "Dexterity-save effects deal no damage on a success and half on a failure."),
-      feature("Reliable Talent", 11, "Treat proficient ability-check d20 rolls of 9 or lower as 10."),
-      feature("Blindsense", 14, "Know the location of hidden or invisible creatures within 10 feet if you can hear."),
-      feature("Slippery Mind", 15, "Gain proficiency in Wisdom saving throws."),
-      feature("Elusive", 18, "While not incapacitated, attacks cannot have advantage against you."),
-      feature("Stroke of Luck", 20, "Turn a miss into a hit or a failed ability check into a natural 20 once per rest.")
+      feature("Uncanny Dodge", 5, "When an attacker you can see hits you with an attack, you can use your reaction to halve the attack's damage against you (rounded down, applied after any resistances or vulnerabilities)."),
+      feature("Evasion", 7, "When you are subjected to an effect that allows you to make a Dexterity saving throw to take only half damage (such as a fireball), you instead take no damage if you succeed on the save, and only half damage if you fail. This doesn't work if you are incapacitated."),
+      feature("Reliable Talent", 11, "Whenever you make an ability check that lets you add your proficiency bonus, you can treat a d20 roll of 9 or lower as a 10. This applies only to checks using a skill or tool proficiency you have, and only when the roll would otherwise be a 9 or less."),
+      feature("Blindsense", 14, "If you are able to hear, you are aware of the location of any hidden or invisible creature within 10 feet of you, provided that creature isn't behind total cover and isn't itself completely silent."),
+      feature("Slippery Mind", 15, "You gain proficiency in Wisdom saving throws, on top of whatever saving throw proficiencies you already have from your class and background."),
+      feature("Elusive", 18, "You are so evasive that attackers rarely gain the upper hand against you. No attack roll has advantage against you while you aren't incapacitated, even if the attacker would normally gain advantage from some other source (such as being unseen by you)."),
+      feature("Stroke of Luck", 20, "Once per short or long rest, if your attack misses a target within range, you can turn the miss into a hit. Alternatively, if you fail an ability check, you can treat the d20 roll as a 20 instead. You must decide to use this feature before the DM says whether the roll succeeds or fails.")
     ]
   },
 
@@ -1142,58 +1142,58 @@ const STANDARD_SUBCLASSES = {
 
   /* ROGUE */
   thief: subclass("rogue", "Thief", "PHB", {
-    3: ["Fast Hands|Use Cunning Action for Sleight of Hand, thieves' tools, or Use an Object.", "Second-Story Work|Climb without extra movement and jump farther."],
-    9: "Supreme Sneak|Gain Stealth advantage when moving no more than half speed.",
-    13: "Use Magic Device|Ignore many class, race, and level requirements on magic items.",
-    17: "Thief's Reflexes|Take two turns during the first round of combat."
+    3: ["Fast Hands|Your Cunning Action bonus action can also be used to make a Sleight of Hand check, use thieves' tools to disarm a trap or open a lock, or take the Use an Object action.", "Second-Story Work|Climbing no longer costs extra movement — you climb at your normal speed. When you make a running long jump, the distance you cover increases by a number of feet equal to your Dexterity modifier."],
+    9: "Supreme Sneak|You have advantage on Dexterity (Stealth) checks made while you move at no more than half your speed on the same turn.",
+    13: "Use Magic Device|You ignore all class, race, and level requirements printed on magic items, letting you activate and use items you'd otherwise be barred from.",
+    17: "Thief's Reflexes|At the start of the first round of combat, you can take two turns: one at your normal initiative and a second at your initiative minus 10 (you can't use this second turn if you're surprised). You use this feature only once per combat."
   }),
   assassin: subclass("rogue", "Assassin", "PHB", {
-    3: ["Bonus Proficiencies|Gain disguise kit and poisoner's kit proficiency.", "Assassinate|Gain advantage against creatures that have not acted; hits on surprised creatures are critical."],
-    9: "Infiltration Expertise|Establish a durable false identity with time and money.",
-    13: "Impostor|Unerringly mimic a studied creature's speech, writing, and behavior.",
-    17: "Death Strike|A surprised target hit by you must save or take double damage."
+    3: ["Bonus Proficiencies|Gain proficiency with the disguise kit and the poisoner's kit.", "Assassinate|You have advantage on attack rolls against any creature that hasn't taken a turn yet in combat. Additionally, any hit you score against a creature that is surprised is a critical hit."],
+    9: "Infiltration Expertise|Given at least 7 days and a small amount of money, you can establish a false identity for yourself, including documentation, established acquaintances, and disguises. You can then assume that identity as if it were your own.",
+    13: "Impostor|You can unerringly mimic another person's speech, writing, and behavior after spending at least 3 hours studying these three components, listening to them speak, watching them move, and reading anything written by them. A perceptive creature can tell your imitation is fake with a successful Wisdom (Insight) check against your Charisma (Deception) check.",
+    17: "Death Strike|When you hit a creature that is surprised, that creature must make a Constitution saving throw against a DC equal to 8 + your Dexterity modifier + your proficiency bonus. On a failed save, double the damage of your attack against it."
   }),
   arcanetrickster: subclass("rogue", "Arcane Trickster", "PHB", {
-    3: ["Spellcasting|INT-based limited wizard spellcasting.", "Mage Hand Legerdemain|Improve Mage Hand for subtle remote manipulation."],
-    9: "Magical Ambush|While hidden, creatures have disadvantage on saves against your spells.",
-    13: "Versatile Trickster|Bonus action: use Mage Hand to gain advantage against a nearby creature.",
-    17: "Spell Thief|Reaction: potentially negate a spell targeting you and temporarily learn it."
+    3: ["Spellcasting|You learn to cast wizard spells, using Intelligence as your spellcasting ability. You learn three cantrips (Mage Hand is one of them and doesn't count against the number you know) and a small number of 1st-level wizard spells drawn mostly from the enchantment and illusion schools, gaining more spells and slots as you level, tracked as a limited-progression (third-caster) spellcaster.", "Mage Hand Legerdemain|Your Mage Hand cantrip's spectral hand becomes invisible, and you can use it to stow or retrieve an object in a container worn or carried by another creature, or to pick a lock or disarm a trap remotely, without being noticed if the target fails a Perception check against your spell save DC."],
+    9: "Magical Ambush|If you are hidden from a creature when you cast a spell on it, that creature has disadvantage on any saving throw it makes against the spell this turn.",
+    13: "Versatile Trickster|As a bonus action, you can direct your Mage Hand's spectral hand to distract a creature within 5 feet of it. Doing so gives you advantage on attack rolls against that creature until the end of the turn.",
+    17: "Spell Thief|When a creature casts a spell targeting you, you can use your reaction to force it to make a saving throw against its own spell save DC. On a failure, the spell fails to affect you (though it may still affect other targets) and you steal the knowledge of that spell, able to cast it once yourself in the next 8 hours using your own spellcasting ability without expending a spell slot."
   }, ["Arcane Trickster"]),
   mastermind: subclass("rogue", "Mastermind", "XGE / SCAG reprint", {
-    3: ["Master of Intrigue|Gain languages, tools, and mimicry.", "Master of Tactics|Use Help as a bonus action and at extended range for attacks."],
-    9: "Insightful Manipulator|After observing a creature, compare several mental and social capabilities.",
-    13: "Misdirection|Redirect an attack targeting you to a creature providing cover.",
-    17: "Soul of Deceit|Thought reading and truth magic reveal nothing unless you permit it."
+    3: ["Master of Intrigue|Gain proficiency with the disguise kit and forgery kit, learn two languages, and can unerringly mimic the dialect and speech patterns of a group after spending at least 1 minute listening to them.", "Master of Tactics|You can use the Help action as a bonus action, and creatures you help attack don't need to be within 5 feet of you — only within 30 feet, and able to see or hear you."],
+    9: "Insightful Manipulator|After observing or interacting with another creature for at least 1 minute, you can learn whether its Charisma, Intelligence, or Wisdom score is higher than yours, and whether it's proficient in any of its saving throws.",
+    13: "Misdirection|When a creature you can see hits you with an attack, you can use your reaction to redirect that attack to a different creature that is providing you with cover and that you can see, provided that creature is within 5 feet of you and consents to the redirection (a hostile creature is presumed not to).",
+    17: "Soul of Deceit|Your mind can't be read by telepathy or other means unless you allow it. You can present false thoughts if read, and magic that would determine if you're lying automatically fails against you unless you choose to let it succeed."
   }),
   swashbuckler: subclass("rogue", "Swashbuckler", "XGE / SCAG reprint", {
-    3: ["Fancy Footwork|Creatures you attack cannot make opportunity attacks against you that turn.", "Rakish Audacity|Add CHA to initiative and gain an additional Sneak Attack condition."],
-    9: "Panache|Use Persuasion to charm a nonhostile creature or goad a hostile one.",
-    13: "Elegant Maneuver|Bonus action: gain advantage on your next Acrobatics or Athletics check.",
-    17: "Master Duelist|Reroll a missed attack with advantage once per rest."
+    3: ["Fancy Footwork|When you make a melee attack against a creature, that creature can't make an opportunity attack against you for the rest of your turn, whether or not your attack hits.", "Rakish Audacity|Add your Charisma modifier to your initiative rolls. Additionally, you don't need advantage to use Sneak Attack against a target if no other creature is within 5 feet of it — you only need no disadvantage on the attack."],
+    9: "Panache|You can spend an action to make a Charisma (Persuasion) check against a nonhostile creature's passive Insight to charm it into regarding you favorably, or against a hostile creature to make it target only you with its next attack (contested by a Wisdom saving throw). Either effect lasts 1 minute or until you or your allies harm the target.",
+    13: "Elegant Maneuver|As a bonus action, you gain advantage on the next Dexterity (Acrobatics) or Strength (Athletics) check you make this turn.",
+    17: "Master Duelist|If you miss with an attack roll, you can gain advantage on your next attack roll against the same target before the end of your next turn. You can use this feature only once between rests, regaining its use after a short or long rest."
   }),
   inquisitive: subclass("rogue", "Inquisitive", "XGE", {
-    3: ["Ear for Deceit|Treat low Insight dice for detecting lies as 8.", "Eye for Detail|Use Perception or Investigation as a bonus action for specific tasks.", "Insightful Fighting|Bonus action: contest Insight against Deception to enable Sneak Attack."],
-    9: "Steady Eye|Gain Perception and Investigation advantage when moving no more than half speed.",
-    13: "Unerring Eye|Sense illusions, shapechangers, and deceptive magic a limited number of times.",
-    17: "Eye for Weakness|Deal additional Sneak Attack damage against your Insightful Fighting target."
+    3: ["Ear for Deceit|When you make a Wisdom (Insight) check to determine whether a creature is lying, treat any roll on the d20 lower than 8 as an 8.", "Eye for Detail|As a bonus action, you can make a Wisdom (Perception) check to spot a hidden creature or object, or a Intelligence (Investigation) check to uncover a clue from an object or area you can see.", "Insightful Fighting|As a bonus action, choose a creature you can see within 30 feet and make a Wisdom (Insight) check contested by its Charisma (Deception) check. On a success, you gain insight into its combat style; for the next minute you can deal Sneak Attack damage to it once per turn even without advantage, as long as you don't have disadvantage on the attack."],
+    9: "Steady Eye|You have advantage on Wisdom (Perception) and Intelligence (Investigation) checks made while you've moved no more than half your speed on the same turn.",
+    13: "Unerring Eye|As an action, you can magically sense the presence of illusions, shapechangers in their true form, and objects or effects being used to deceive within 30 feet, unless they're hidden by magic of a spell above a level equal to half your rogue level (rounded down). You can use this a number of times equal to your Wisdom modifier (minimum once), regaining all uses after a long rest.",
+    17: "Eye for Weakness|While your Insightful Fighting is active against a target, your Sneak Attack damage against that target increases by 3d6."
   }),
   scout: subclass("rogue", "Scout", "XGE", {
-    3: ["Skirmisher|Reaction: move away when an enemy ends its turn nearby.", "Survivalist|Gain Nature and Survival proficiency with doubled PB."],
-    9: "Superior Mobility|Increase walking and any climb/swim speeds by 10 feet.",
-    13: "Ambush Master|Gain initiative advantage and make the first creature you hit easier for allies to attack.",
-    17: "Sudden Strike|Bonus action: make another attack that can Sneak Attack a different target."
+    3: ["Skirmisher|When a creature you can see moves at least 5 feet within 5 feet of you and ends that movement adjacent to you, you can use your reaction to move up to half your speed without provoking opportunity attacks from that creature.", "Survivalist|Gain proficiency in the Nature and Survival skills, and your proficiency bonus is doubled for any ability check you make using either."],
+    9: "Superior Mobility|Your walking speed increases by 10 feet. If you have a climbing or swimming speed, that speed also increases by 10 feet.",
+    13: "Ambush Master|You have advantage on initiative rolls. Additionally, the first creature you hit during the first round of combat becomes easy prey for your allies: every attack roll made against that target by anyone other than you has advantage until the start of your next turn.",
+    17: "Sudden Strike|As a bonus action, you can make one additional weapon attack. Unlike normal Sneak Attack rules, you can deal Sneak Attack damage to a different target with this bonus-action attack than the one you struck on your action this turn, but you still can't deal Sneak Attack damage more than once per turn to the same total."
   }),
   phantom: subclass("rogue", "Phantom", "TCE", {
-    3: ["Whispers of the Dead|After a rest, gain a changeable skill or tool proficiency.", "Wails from the Grave|After Sneak Attack, deal necrotic damage to another creature a limited number of times."],
-    9: "Tokens of the Departed|Capture soul trinkets used for Wails, death-save advantage, or asking a spirit a question.",
-    13: "Ghost Walk|Bonus action: become spectral with flight and attack disadvantage against you.",
-    17: "Death's Friend|Improve Wails from the Grave and gain a soul trinket after long rests."
+    3: ["Whispers of the Dead|Whenever you finish a short or long rest, choose one skill or tool proficiency from a set list associated with the recently dead. You gain that proficiency until you next choose this feature again.", "Wails from the Grave|Immediately after you deal Sneak Attack damage, you can expend a use to also deal necrotic damage equal to half your Sneak Attack damage (rounded down) to another creature you can see within 30 feet of the original target. You can do this a number of times equal to your proficiency bonus, regaining all uses after a long rest."],
+    9: "Tokens of the Departed|Whenever you reduce a creature to 0 HP or witness a death nearby, you can create a soul trinket (up to a number equal to your proficiency bonus). You can consume a trinket to fuel Wails from the Grave without expending a use, gain advantage on a death saving throw, or ask a lingering spirit a single question it would be willing to answer.",
+    13: "Ghost Walk|As a bonus action, you become partially incorporeal for up to 1 hour, a number of times equal to your proficiency bonus per long rest. While it lasts you gain a flying speed equal to your walking speed, can hover, and attacks against you have disadvantage; you can end the effect early as a bonus action.",
+    17: "Death's Friend|Your Wails from the Grave necrotic damage equals your full Sneak Attack damage instead of half, and you gain a soul trinket automatically at the end of a long rest."
   }),
   soulknife: subclass("rogue", "Soulknife", "TCE", {
-    3: ["Psionic Power|Use Psionic Energy dice for skill boosts and telepathic communication.", "Psychic Blades|Manifest psychic blades for attacks."],
-    9: ["Soul Blades|Gain Homing Strikes and Psychic Teleportation."],
-    13: "Psychic Veil|Become invisible for up to 1 hour a limited number of times.",
-    17: "Rend Mind|After Sneak Attack with a Psychic Blade, attempt to stun the target."
+    3: ["Psionic Power|Gain a number of Psionic Energy dice (d6s) equal to twice your proficiency bonus, usable to fuel this subclass's features; they recharge on a short or long rest. You also gain limited telepathy, able to speak mind-to-mind with a creature within 60 feet that shares a language with you.", "Psychic Blades|As a bonus action, you can manifest a pair of spectral blades, one of which you can immediately attack with as part of the same bonus action (finesse, 1d6 psychic damage, thrown with a 60-foot range that returns to your hand). You can spend a Psionic Energy die to increase the damage die of a Psychic Blade attack once per turn."],
+    9: "Soul Blades|You gain two new uses for your Psionic Energy dice: Homing Strikes lets you spend a die after missing with a Psychic Blade attack to reroll the attack roll, and Psychic Teleportation lets you spend a die as a bonus action to teleport up to 30 feet to an unoccupied space you can see.",
+    13: "Psychic Veil|As an action, you can spend one use (regaining all uses after a long rest, up to your proficiency bonus) to become invisible for up to 1 hour or until you attack, cast a spell, or force a save.",
+    17: "Rend Mind|Immediately after you deal Sneak Attack damage to a creature with a Psychic Blade, you can force that creature to make a Wisdom saving throw against your rogue save DC. On a failure, it is stunned until the end of your next turn."
   }, ["Soul Knife"]),
 
   /* SORCERER */

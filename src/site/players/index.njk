@@ -77,6 +77,7 @@ eleventyExcludeFromCollections: true
       <button id="bestiary-toggle" class="button bestiary-toggle" type="button" hidden><span>DM tools</span><strong>Bestiary &amp; NPCs</strong></button>
       <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
       <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
+      <button id="private-death-history-toggle" class="button private-death-history-toggle" type="button" hidden><span>Secret saves</span><strong id="private-death-history-count">0</strong></button>
       <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
       <span id="save-state" class="save-state" role="status">All changes saved</span>
       <button id="save-button" class="button button--secondary" type="button">Save now</button>
@@ -441,9 +442,26 @@ eleventyExcludeFromCollections: true
 
         <section class="glass-card section-card">
           <div class="section-heading"><div><p class="eyebrow">When at 0 HP</p><h2>Death saves</h2></div></div>
-          <div class="death-row"><span>Successes</span><div id="death-successes" class="death-pips" data-death-kind="successes"></div></div>
-          <div class="death-row"><span>Failures</span><div id="death-failures" class="death-pips" data-death-kind="failures"></div></div>
-          <button id="reset-death-saves" class="text-button" type="button">Reset death saves</button>
+          <div id="public-death-save-state">
+            <div class="death-row"><span>Successes</span><div id="death-successes" class="death-pips" data-death-kind="successes"></div></div>
+            <div class="death-row"><span>Failures</span><div id="death-failures" class="death-pips" data-death-kind="failures"></div></div>
+          </div>
+          <div id="private-death-save-state" class="private-death-save-state" hidden>
+            <span aria-hidden="true">◈</span>
+            <strong>The veil is drawn</strong>
+            <small id="private-death-save-note">Only the DM can see the die and result.</small>
+          </div>
+          <div class="death-save-actions">
+            <button id="roll-death-save" class="button button--primary" type="button">Roll death save</button>
+            <button id="reset-death-saves" class="text-button" type="button">Reset visible saves</button>
+          </div>
+          <details id="death-save-privacy-config" class="death-save-privacy-config" data-dm-only>
+            <summary>DM: private save settings</summary>
+            <label class="death-save-private-toggle"><input id="private-death-saves-enabled" data-dm-only type="checkbox"> Use anonymous server-rolled death saves</label>
+            <label>Success code <input id="private-death-success-code" data-dm-only maxlength="160" placeholder="Long live the Black Pearl"></label>
+            <label>Failure code <input id="private-death-failure-code" data-dm-only maxlength="160" placeholder="Dead men tell no tales"></label>
+            <small>The player sees only the matching code phrase. The raw d20 and result go exclusively to the DM ledger.</small>
+          </details>
         </section>
 
         <section id="inventory-card" class="glass-card section-card">
@@ -636,6 +654,18 @@ eleventyExcludeFromCollections: true
     <div class="message-history-footer">
       <small>Newest portal notices appear first · private to this DM browser</small>
       <button id="message-history-clear" class="text-button" type="button">Clear history</button>
+    </div>
+  </aside>
+
+  <aside id="private-death-history-panel" class="private-death-history-panel glass-card" aria-label="Private death save ledger" hidden>
+    <header>
+      <div><p class="eyebrow">Behind the screen</p><h2>Secret Death Saves</h2></div>
+      <button id="private-death-history-close" class="message-history-close" type="button" aria-label="Close secret death saves">×</button>
+    </header>
+    <div id="private-death-history-list" class="private-death-history-list"></div>
+    <div class="message-history-footer">
+      <small>Raw rolls and outcomes are visible only to the DM · newest first</small>
+      <button id="private-death-history-clear" class="text-button" type="button">Clear all resolved saves</button>
     </div>
   </aside>
 

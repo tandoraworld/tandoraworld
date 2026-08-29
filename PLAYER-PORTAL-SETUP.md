@@ -14,7 +14,7 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 8. Paste `supabase/shared-party-companions.sql` into another query and run it once. This securely shares only companions marked **With the party**, without exposing anyone else's full sheet.
 9. Paste `supabase/dm-bestiary.sql` into another query and run it once. This creates the DM-only template catalog and editable creature roster.
 10. Open `supabase/import-monster-manual-parts`. Paste and run each of the seven numbered SQL files in order, starting with `01-of-07` and ending with `07-of-07`. The smaller parts fit in Supabase's SQL Editor and together import all 456 entries from the supplied Monster Manual XML. Every part is safe to rerun and does not create player-visible data. The single large `supabase/import-monster-manual.sql` is retained only for direct database/command-line imports.
-11. Paste `supabase/dm-table-controls-upgrade.sql` into a new query and run it once. It connects correctly attributed creature rolls, DM-controlled full NPC character sheets, and private weapon-backlash details. It is safe to rerun and does not alter existing sheet contents.
+11. Paste `supabase/dm-table-controls-upgrade.sql` into a new query and run it once. It connects correctly attributed creature rolls, DM-controlled full NPC character sheets, private weapon-backlash details, and server-rolled private death saves. It is safe to rerun and does not alter existing sheet contents.
 12. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
 
 For an existing Tandora portal, run `supabase/dm-table-controls-upgrade.sql` before deploying this update. If the Bestiary itself is not installed yet, run `supabase/dm-bestiary.sql` and the seven numbered Monster Manual import files first. All are safe to rerun. None deletes or replaces a character sheet.
@@ -53,6 +53,14 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 - **Signed-out visitor:** cannot read profiles or character data.
 
 Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
+
+## Private death saves
+
+The DM can open a character, switch the sheet to **Edit**, expand **DM: private save settings**, and enable **Use anonymous server-rolled death saves**. Enter a success phrase and a failure phrase for that character, such as “Long live the Black Pearl” and “Dead men tell no tales.” Save the sheet normally.
+
+While this mode is enabled, **Make secret death save** asks Supabase to generate the d20 on the server. The roll never enters the shared party dice feed or the player's browser history. The player receives only the selected atmospheric phrase; the DM receives the character name, raw d20, success or failure, natural 1/20 effect, time, and cumulative secret tally in **Secret saves** at the top of the portal. A natural 1 records two failures, and a natural 20 resolves the sequence as three successes and tells the DM to restore 1 HP.
+
+After three successes, three failures, or a natural 20, further rolls are locked until the DM chooses **Reset secret tally** on that character or clears the sequence from the DM ledger. The ledger is protected by Supabase RLS: players cannot select its rows even by making a direct database request. This feature requires the latest `supabase/dm-table-controls-upgrade.sql`.
 
 ## DM Bestiary & NPCs
 

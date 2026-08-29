@@ -1,7 +1,8 @@
 -- Tandora table controls upgrade.
 -- Run once after player-portal.sql, dm-bestiary.sql, and shared-dice-feed.sql.
 -- Safe to run again. Adds correctly attributed creature rolls, DM-owned
--- player-style NPC sheets, and truly DM-only weapon backlash details.
+-- player-style NPC sheets, truly DM-only weapon backlash details, and
+-- server-rolled private death saves visible only to the DM.
 
 begin;
 
@@ -123,6 +124,126 @@ for all to authenticated using (public.is_dm()) with check (public.is_dm());
 
 revoke all on table public.weapon_backlash_secrets from anon, authenticated;
 grant select, insert, update, delete on table public.weapon_backlash_secrets to authenticated;
+
+create table if not exists public.private_death_saves (
+  id uuid primary key default gen_random_uuid(),
+  sheet_id uuid not null references public.character_sheets(id) on delete cascade,
+  roller_id uuid not null references auth.users(id) on delete cascade,
+  character_name text not null,
+  natural_roll integer not null check (natural_roll between 1 and 20),
+  outcome text not null check (outcome in ('success', 'failure', 'critical-success', 'critical-failure')),
+  marks integer not null default 1 check (marks between 1 and 3),
+  code_message text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists private_death_saves_sheet_created_idx
+  on public.private_death_saves(sheet_id, created_at desc);
+
+alter table public.private_death_saves enable row level security;
+drop policy if exists private_death_saves_dm_select on public.private_death_saves;
+create policy private_death_saves_dm_select on public.private_death_saves
+for select to authenticated using (public.is_dm());
+drop policy if exists private_death_saves_dm_delete on public.private_death_saves;
+create policy private_death_saves_dm_delete on public.private_death_saves
+for delete to authenticated using (public.is_dm());
+
+revoke all on table public.private_death_saves from anon, authenticated;
+grant select, delete on table public.private_death_saves to authenticated;
+
+create or replace function public.roll_private_death_save(p_sheet_id uuid)
+returns table(code_message text)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  caller_id uuid := auth.uid();
+  target_sheet public.character_sheets%rowtype;
+  rolled integer;
+  result_kind text;
+  result_marks integer := 1;
+  result_code text;
+  private_enabled boolean;
+  existing_successes integer;
+  existing_failures integer;
+begin
+  if caller_id is null then
+    raise exception 'You must be signed in to make a death save.' using errcode = '42501';
+  end if;
+
+  select * into target_sheet
+  from public.character_sheets as sheet
+  where sheet.id = p_sheet_id
+    and (sheet.owner_id = caller_id or public.is_dm())
+  for update;
+  if not found then
+    raise exception 'You cannot roll for that character.' using errcode = '42501';
+  end if;
+
+  private_enabled := coalesce((target_sheet.data #>> '{settings,privateDeathSaves,enabled}')::boolean, false);
+  if not private_enabled then
+    raise exception 'Private death saves are not enabled for this character.' using errcode = '22023';
+  end if;
+
+  select
+    coalesce(sum(case when outcome in ('success', 'critical-success') then marks else 0 end), 0)::integer,
+    coalesce(sum(case when outcome in ('failure', 'critical-failure') then marks else 0 end), 0)::integer
+  into existing_successes, existing_failures
+  from public.private_death_saves
+  where sheet_id = target_sheet.id;
+  if existing_successes >= 3 or existing_failures >= 3 then
+    raise exception 'This private death-save sequence is resolved. Ask the DM to reset it.' using errcode = '22023';
+  end if;
+
+  rolled := floor(random() * 20)::integer + 1;
+  if rolled = 20 then
+    result_kind := 'critical-success';
+    result_marks := 3;
+    result_code := coalesce(nullif(target_sheet.data #>> '{settings,privateDeathSaves,successCode}', ''), 'The soul still answers.');
+  elsif rolled >= 10 then
+    result_kind := 'success';
+    result_code := coalesce(nullif(target_sheet.data #>> '{settings,privateDeathSaves,successCode}', ''), 'The soul still answers.');
+  elsif rolled = 1 then
+    result_kind := 'critical-failure';
+    result_marks := 2;
+    result_code := coalesce(nullif(target_sheet.data #>> '{settings,privateDeathSaves,failureCode}', ''), 'The shadows draw nearer.');
+  else
+    result_kind := 'failure';
+    result_code := coalesce(nullif(target_sheet.data #>> '{settings,privateDeathSaves,failureCode}', ''), 'The shadows draw nearer.');
+  end if;
+
+  insert into public.private_death_saves (
+    sheet_id, roller_id, character_name, natural_roll, outcome, marks, code_message
+  ) values (
+    target_sheet.id,
+    caller_id,
+    coalesce(nullif(target_sheet.data #>> '{identity,name}', ''), nullif(target_sheet.character_name, ''), 'Character'),
+    rolled,
+    result_kind,
+    result_marks,
+    result_code
+  );
+
+  return query select result_code;
+end;
+$$;
+
+revoke all on function public.roll_private_death_save(uuid) from public, anon;
+grant execute on function public.roll_private_death_save(uuid) to authenticated;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'private_death_saves'
+  ) then
+    alter publication supabase_realtime add table public.private_death_saves;
+  end if;
+end;
+$$;
 
 commit;
 

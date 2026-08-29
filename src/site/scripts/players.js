@@ -9,6 +9,7 @@ import { rollHistorySummary } from "./rollHistoryFilters.js";
 import { normalizeBacklashConfig, normalizeBacklashOutcome, backlashOutcomeForRoll } from "./backlashRules.js";
 import { characterSheetFromNpc } from "./npcCharacterConversion.js";
 import { FEAT_CATALOG, featPlainText, featRecord } from "./featCatalog2014.js";
+import { deathSaveOutcomeForRoll, deathSaveTotals } from "./privateDeathSaves.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -57,6 +58,12 @@ const elements = {
   messageHistoryClose: $("message-history-close"),
   messageHistoryClear: $("message-history-clear"),
   messageHistoryList: $("message-history-list"),
+  privateDeathHistoryToggle: $("private-death-history-toggle"),
+  privateDeathHistoryCount: $("private-death-history-count"),
+  privateDeathHistoryPanel: $("private-death-history-panel"),
+  privateDeathHistoryClose: $("private-death-history-close"),
+  privateDeathHistoryList: $("private-death-history-list"),
+  privateDeathHistoryClear: $("private-death-history-clear"),
   versionHistoryToggle: $("version-history-toggle"),
   versionHistoryCount: $("version-history-count"),
   versionHistoryPanel: $("version-history-panel"),
@@ -94,6 +101,15 @@ const elements = {
   addCustomCondition: $("add-custom-condition"),
   exhaustionLevel: $("exhaustion-level"),
   exhaustionDescription: $("exhaustion-description"),
+  rollDeathSave: $("roll-death-save"),
+  publicDeathSaveState: $("public-death-save-state"),
+  privateDeathSaveState: $("private-death-save-state"),
+  privateDeathSaveNote: $("private-death-save-note"),
+  deathSavePrivacyConfig: $("death-save-privacy-config"),
+  privateDeathSavesEnabled: $("private-death-saves-enabled"),
+  privateDeathSuccessCode: $("private-death-success-code"),
+  privateDeathFailureCode: $("private-death-failure-code"),
+  resetDeathSaves: $("reset-death-saves"),
   inspirationTile: $("inspiration-tile"),
   inspirationToggle: $("inspiration-toggle"),
   inspirationDie: $("inspiration-die"),
@@ -234,6 +250,9 @@ let partyCompanionChannel;
 let partyCompanionPollTimer;
 let partyCompanionRefreshInFlight = false;
 let messageHistory = [];
+let privateDeathSaveHistory = [];
+let privateDeathSaveAvailable = false;
+let privateDeathSaveChannel;
 let sheetSnapshots = [];
 let snapshotLoadError = "";
 let weaponBacklashSecrets = new Map();
@@ -1110,7 +1129,14 @@ function defaultSheet(playerName = "") {
     },
     bioEntries: [],
     notes: "",
-    settings: { autoSpellSlots: true, autoHitPoints: false, hitPointAdjustment: 0, inspirationDie: 0 },
+    settings: {
+      autoSpellSlots: true, autoHitPoints: false, hitPointAdjustment: 0, inspirationDie: 0,
+      privateDeathSaves: {
+        enabled: false,
+        successCode: "Long live the Black Pearl",
+        failureCode: "Dead men tell no tales",
+      },
+    },
   };
 }
 
@@ -1136,6 +1162,12 @@ function normalizeSheet(data, playerName = "") {
   normalized.settings.autoHitPoints = normalized.settings.autoHitPoints === true;
   normalized.settings.hitPointAdjustment = Math.round(Number(normalized.settings.hitPointAdjustment) || 0);
   normalized.settings.inspirationDie = INSPIRATION_DICE.has(Number(normalized.settings.inspirationDie)) ? Number(normalized.settings.inspirationDie) : 0;
+  normalized.settings.privateDeathSaves = normalized.settings.privateDeathSaves && typeof normalized.settings.privateDeathSaves === "object"
+    ? normalized.settings.privateDeathSaves
+    : {};
+  normalized.settings.privateDeathSaves.enabled = normalized.settings.privateDeathSaves.enabled === true;
+  normalized.settings.privateDeathSaves.successCode = String(normalized.settings.privateDeathSaves.successCode || "Long live the Black Pearl").trim().slice(0, 160);
+  normalized.settings.privateDeathSaves.failureCode = String(normalized.settings.privateDeathSaves.failureCode || "Dead men tell no tales").trim().slice(0, 160);
   normalized.conditions = Array.isArray(normalized.conditions)
     ? [...new Set(normalized.conditions.map((condition) => String(condition).trim()).filter(Boolean))]
     : [];
@@ -1672,6 +1704,137 @@ function recordPortalMessage(message) {
   messageHistory = messageHistory.slice(0, 200);
   saveMessageHistory();
   renderMessageHistory();
+}
+
+function privateDeathOutcomeLabel(entry) {
+  if (entry.outcome === "critical-success") return "Natural 20 · regains 1 HP";
+  if (entry.outcome === "critical-failure") return "Natural 1 · two failures";
+  return entry.outcome === "success" ? "Success" : "Failure";
+}
+
+function renderPrivateDeathSaveHistory() {
+  elements.privateDeathHistoryCount.textContent = String(privateDeathSaveHistory.length);
+  elements.privateDeathHistoryList.replaceChildren();
+  if (!privateDeathSaveHistory.length) {
+    const empty = document.createElement("p");
+    empty.className = "private-death-history-empty";
+    empty.textContent = privateDeathSaveAvailable ? "No secret death saves are waiting behind the screen." : "Run the latest DM table-controls SQL upgrade to enable private death saves.";
+    elements.privateDeathHistoryList.append(empty);
+    if (sheetState) renderDeathSavePrivacy();
+    return;
+  }
+  for (const entry of privateDeathSaveHistory) {
+    const item = document.createElement("article");
+    item.className = `private-death-history-item private-death-history-item--${entry.outcome}`;
+    const header = document.createElement("div");
+    const identity = document.createElement("div");
+    const character = document.createElement("strong"); character.textContent = entry.character_name || "Character";
+    const outcome = document.createElement("small"); outcome.textContent = `${privateDeathOutcomeLabel(entry)} · raw d20 = ${entry.natural_roll}`;
+    identity.append(character, outcome);
+    const time = document.createElement("time"); time.dateTime = entry.created_at; time.textContent = new Date(entry.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    header.append(identity, time);
+    const code = document.createElement("p"); code.textContent = entry.code_message;
+    const totals = privateDeathSaveTotals(entry.sheet_id);
+    const tally = document.createElement("span"); tally.textContent = `Current secret tally: ${Math.min(3, totals.successes)} successes · ${Math.min(3, totals.failures)} failures`;
+    item.append(header, code, tally);
+    elements.privateDeathHistoryList.append(item);
+  }
+  if (sheetState) renderDeathSavePrivacy();
+}
+
+function mergePrivateDeathSave(entry, { announce = true } = {}) {
+  if (!entry?.id || privateDeathSaveHistory.some((candidate) => candidate.id === entry.id)) return;
+  privateDeathSaveHistory.unshift(entry);
+  privateDeathSaveHistory.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  privateDeathSaveHistory = privateDeathSaveHistory.slice(0, 200);
+  renderPrivateDeathSaveHistory();
+  if (announce && isDm()) {
+    notify(`${entry.character_name} · ${privateDeathOutcomeLabel(entry)} · “${entry.code_message}”`, {
+      duration: 12000, roll: true, record: false,
+      rollKind: entry.outcome === "critical-success" ? "critical-success" : entry.outcome === "critical-failure" ? "critical-failure" : "",
+    });
+  }
+}
+
+async function loadPrivateDeathSaveHistory() {
+  privateDeathSaveHistory = [];
+  privateDeathSaveAvailable = false;
+  if (!isDm()) { renderPrivateDeathSaveHistory(); return false; }
+  const { data, error } = await supabase.from("private_death_saves")
+    .select("id, sheet_id, roller_id, character_name, natural_roll, outcome, marks, code_message, created_at")
+    .order("created_at", { ascending: false }).limit(200);
+  if (error) { renderPrivateDeathSaveHistory(); return false; }
+  privateDeathSaveAvailable = true;
+  privateDeathSaveHistory = data || [];
+  renderPrivateDeathSaveHistory();
+  return true;
+}
+
+function unsubscribePrivateDeathSaves() {
+  if (privateDeathSaveChannel && supabase) supabase.removeChannel(privateDeathSaveChannel);
+  privateDeathSaveChannel = null;
+}
+
+function subscribeToPrivateDeathSaves() {
+  unsubscribePrivateDeathSaves();
+  if (!isDm() || !privateDeathSaveAvailable) return;
+  privateDeathSaveChannel = supabase.channel("dm-private-death-saves")
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "private_death_saves" }, ({ new: entry }) => mergePrivateDeathSave(entry))
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "private_death_saves" }, ({ old: entry }) => {
+      if (!entry?.id) return;
+      privateDeathSaveHistory = privateDeathSaveHistory.filter((candidate) => candidate.id !== entry.id);
+      renderPrivateDeathSaveHistory();
+    }).subscribe();
+}
+
+async function clearPrivateDeathSaves(sheetId = "") {
+  if (!isDm() || !privateDeathSaveAvailable) return false;
+  const label = sheetId ? (rosterSheets.find((record) => record.id === sheetId)?.character_name || "this character") : "every character";
+  if (!window.confirm(`Clear the resolved private death-save sequence for ${label}? This removes the DM-only roll record and starts a fresh tally.`)) return false;
+  let query = supabase.from("private_death_saves").delete();
+  query = sheetId ? query.eq("sheet_id", sheetId) : query.neq("id", "00000000-0000-0000-0000-000000000000");
+  const { error } = await query;
+  if (error) { notify("The private death-save record could not be cleared."); return false; }
+  privateDeathSaveHistory = sheetId ? privateDeathSaveHistory.filter((entry) => entry.sheet_id !== sheetId) : [];
+  renderPrivateDeathSaveHistory();
+  notify(`Private death saves reset for ${label}.`, { record: false });
+  return true;
+}
+
+async function makeDeathSave() {
+  if (!activeRecord || !sheetState) return;
+  const privateSettings = sheetState.settings.privateDeathSaves;
+  if (privateSettings.enabled) {
+    elements.rollDeathSave.disabled = true;
+    const { data, error } = await supabase.rpc("roll_private_death_save", { p_sheet_id: activeRecord.id });
+    elements.rollDeathSave.disabled = false;
+    if (error) {
+      notify(/resolved/i.test(error.message || "")
+        ? "This secret death-save sequence is resolved. Ask the DM to reset it."
+        : /roll_private_death_save|schema cache|does not exist/i.test(error.message || "")
+          ? "The DM needs to run the latest table-controls SQL upgrade before private death saves can be rolled."
+          : friendlyError(error), { record: false });
+      return;
+    }
+    const code = String(data?.[0]?.code_message || "The veil answers.");
+    notify(code, { duration: 10000, roll: true, record: false });
+    return;
+  }
+
+  if (physicalDice) { notifyRoll("Death save: roll 1d20. 10 or higher succeeds; a natural 1 counts twice and a natural 20 restores 1 HP."); return; }
+  const die = 1 + Math.floor(Math.random() * 20);
+  const result = deathSaveOutcomeForRoll(die);
+  if (result.outcome === "critical-success") {
+    sheetState.vitals.currentHp = 1;
+    sheetState.deathSaves = { successes: 0, failures: 0 };
+    renderDerivedValues(); markDirty();
+    notifyRoll("Death save: natural 20 · regain 1 HP.", { critical: "critical-success" });
+    return;
+  }
+  sheetState.deathSaves.successes = Math.min(3, sheetState.deathSaves.successes + result.successes);
+  sheetState.deathSaves.failures = Math.min(3, sheetState.deathSaves.failures + result.failures);
+  renderDeathPips("successes"); renderDeathPips("failures"); markDirty();
+  notifyRoll(`Death save: d20 → ${die} · ${result.outcome === "success" ? "success" : result.outcome === "critical-failure" ? "natural 1 · two failures" : "failure"}.`, { critical: result.outcome === "critical-failure" ? "critical-failure" : "" });
 }
 
 function snapshotTimestamp(snapshot) {
@@ -2469,6 +2632,7 @@ function renderDerivedValues() {
   renderConditions();
   renderDeathPips("successes");
   renderDeathPips("failures");
+  renderDeathSavePrivacy();
   renderInspiration();
   renderChecks(elements.skillsList, SKILL_DEFINITIONS, sheetState.skills, true);
   renderChecks(elements.savingThrowsList, SAVE_DEFINITIONS, sheetState.savingThrows, false);
@@ -6722,6 +6886,32 @@ function renderDeathPips(kind) {
   }
 }
 
+function privateDeathSaveTotals(sheetId = activeRecord?.id) {
+  return deathSaveTotals(privateDeathSaveHistory, sheetId);
+}
+
+function renderDeathSavePrivacy() {
+  const settings = sheetState?.settings?.privateDeathSaves || {};
+  const enabled = settings.enabled === true;
+  elements.publicDeathSaveState.hidden = enabled;
+  elements.privateDeathSaveState.hidden = !enabled;
+  elements.privateDeathSavesEnabled.checked = enabled;
+  elements.privateDeathSuccessCode.value = settings.successCode || "Long live the Black Pearl";
+  elements.privateDeathFailureCode.value = settings.failureCode || "Dead men tell no tales";
+  elements.deathSavePrivacyConfig.hidden = !isDm();
+  elements.rollDeathSave.textContent = enabled ? "Make secret death save" : "Roll death save";
+  elements.resetDeathSaves.textContent = enabled ? "Reset secret tally" : "Reset visible saves";
+  elements.resetDeathSaves.hidden = enabled && !isDm();
+  if (enabled && isDm()) {
+    const totals = privateDeathSaveTotals();
+    elements.privateDeathSaveNote.textContent = privateDeathSaveAvailable
+      ? `DM tally: ${Math.min(3, totals.successes)} successes · ${Math.min(3, totals.failures)} failures`
+      : "Run the private death-save Supabase upgrade to connect the DM ledger.";
+  } else {
+    elements.privateDeathSaveNote.textContent = "Only the DM can see the die and result.";
+  }
+}
+
 async function loadRecord(record, announce = false) {
   clearTimeout(saveTimer);
   if (dirty && activeRecord?.id !== record.id) {
@@ -7103,10 +7293,13 @@ async function fetchPortalData() {
   await loadSharedRollHistory();
   subscribeToRollFeed();
   loadMessageHistory();
+  await loadPrivateDeathSaveHistory();
+  subscribeToPrivateDeathSaves();
   elements.welcomeName.textContent = profile.display_name;
   elements.roleBadge.textContent = profile.role === "dm" ? "DM / Admin" : "Player";
   elements.dmPanel.hidden = profile.role !== "dm";
   elements.messageHistoryToggle.hidden = profile.role !== "dm";
+  elements.privateDeathHistoryToggle.hidden = profile.role !== "dm";
   bestiaryController.setEnabled(profile.role === "dm");
   elements.signOut.hidden = false;
   applyRolePermissions();
@@ -7157,6 +7350,11 @@ async function handleSession(session, event = "") {
     messageHistory = [];
     elements.messageHistoryPanel.hidden = true;
     elements.messageHistoryToggle.hidden = true;
+    privateDeathSaveHistory = [];
+    privateDeathSaveAvailable = false;
+    elements.privateDeathHistoryPanel.hidden = true;
+    elements.privateDeathHistoryToggle.hidden = true;
+    renderPrivateDeathSaveHistory();
     renderMessageHistory();
     sheetSnapshots = [];
     snapshotLoadError = "";
@@ -7169,6 +7367,7 @@ async function handleSession(session, event = "") {
     unsubscribePartyBag();
     unsubscribePartyCompanions();
     unsubscribeCampaignSpellbook();
+    unsubscribePrivateDeathSaves();
     sharedRollsEnabled = false;
     latestSharedRollTimestamp = "";
     partyBagRecord = null;
@@ -7303,6 +7502,7 @@ elements.rollHistoryToggle.addEventListener("click", () => {
   elements.rollHistoryPanel.hidden = !elements.rollHistoryPanel.hidden;
   if (!elements.rollHistoryPanel.hidden) {
     elements.messageHistoryPanel.hidden = true;
+    elements.privateDeathHistoryPanel.hidden = true;
     elements.versionHistoryPanel.hidden = true;
   }
 });
@@ -7345,6 +7545,7 @@ elements.messageHistoryToggle.addEventListener("click", () => {
   elements.messageHistoryPanel.hidden = !elements.messageHistoryPanel.hidden;
   if (!elements.messageHistoryPanel.hidden) {
     elements.rollHistoryPanel.hidden = true;
+    elements.privateDeathHistoryPanel.hidden = true;
     elements.versionHistoryPanel.hidden = true;
   }
 });
@@ -7359,11 +7560,25 @@ elements.messageHistoryClear.addEventListener("click", () => {
   renderMessageHistory();
   notify("Message history cleared.", { record: false });
 });
+elements.privateDeathHistoryToggle.addEventListener("click", () => {
+  if (!isDm()) return;
+  elements.privateDeathHistoryPanel.hidden = !elements.privateDeathHistoryPanel.hidden;
+  if (!elements.privateDeathHistoryPanel.hidden) {
+    elements.rollHistoryPanel.hidden = true;
+    elements.messageHistoryPanel.hidden = true;
+    elements.versionHistoryPanel.hidden = true;
+  }
+});
+elements.privateDeathHistoryClose.addEventListener("click", () => {
+  elements.privateDeathHistoryPanel.hidden = true;
+});
+elements.privateDeathHistoryClear.addEventListener("click", () => clearPrivateDeathSaves());
 elements.versionHistoryToggle.addEventListener("click", () => {
   elements.versionHistoryPanel.hidden = !elements.versionHistoryPanel.hidden;
   if (!elements.versionHistoryPanel.hidden) {
     elements.rollHistoryPanel.hidden = true;
     elements.messageHistoryPanel.hidden = true;
+    elements.privateDeathHistoryPanel.hidden = true;
   }
 });
 elements.versionHistoryClose.addEventListener("click", () => {
@@ -7401,6 +7616,32 @@ elements.exhaustionLevel.addEventListener("change", () => {
   markDirty();
   notify(sheetState.exhaustion ? `Exhaustion set to level ${sheetState.exhaustion}.` : "Exhaustion cleared.");
 });
+elements.rollDeathSave.addEventListener("click", makeDeathSave);
+elements.privateDeathSavesEnabled.addEventListener("change", () => {
+  if (!canEditCharacterBuild()) return;
+  sheetState.settings.privateDeathSaves.enabled = elements.privateDeathSavesEnabled.checked;
+  renderDeathSavePrivacy();
+  markDirty();
+  notify(elements.privateDeathSavesEnabled.checked
+    ? "Secret death saves enabled. Players will see only the code phrase."
+    : "Visible death saves restored.", { record: false });
+});
+for (const [control, field, fallback] of [
+  [elements.privateDeathSuccessCode, "successCode", "Long live the Black Pearl"],
+  [elements.privateDeathFailureCode, "failureCode", "Dead men tell no tales"],
+]) {
+  control.addEventListener("input", () => {
+    if (!canEditCharacterBuild()) return;
+    sheetState.settings.privateDeathSaves[field] = control.value.slice(0, 160);
+    markDirty();
+  });
+  control.addEventListener("change", () => {
+    if (!canEditCharacterBuild()) return;
+    sheetState.settings.privateDeathSaves[field] = control.value.trim().slice(0, 160) || fallback;
+    renderDeathSavePrivacy();
+    markDirty();
+  });
+}
 elements.inventoryCatalogSearch.addEventListener("focus", () => renderInventoryCatalogResults(true));
 elements.inventoryCatalogSearch.addEventListener("input", () => {
   inventoryCatalogSelectedId = "";
@@ -7692,7 +7933,11 @@ for (const button of document.querySelectorAll("[data-ability-check]")) {
   });
 }
 
-$("reset-death-saves").addEventListener("click", () => {
+elements.resetDeathSaves.addEventListener("click", async () => {
+  if (sheetState?.settings?.privateDeathSaves?.enabled) {
+    await clearPrivateDeathSaves(activeRecord?.id || "");
+    return;
+  }
   sheetState.deathSaves = { successes: 0, failures: 0 };
   renderDerivedValues();
   markDirty();
@@ -7713,6 +7958,7 @@ document.addEventListener("visibilitychange", () => {
   if (partyBagAvailable) void refreshPartyBag();
   if (partyCompanionsAvailable) void refreshPartyCompanions();
   if (campaignSpellbookAvailable) void loadCampaignSpellbook({ quiet: true });
+  if (isDm() && privateDeathSaveAvailable) void loadPrivateDeathSaveHistory().then(() => subscribeToPrivateDeathSaves());
 });
 
 window.addEventListener("online", () => {
@@ -7726,6 +7972,7 @@ window.addEventListener("online", () => {
     void loadCampaignSpellbook({ quiet: true });
     subscribeToCampaignSpellbook();
   }
+  if (isDm()) void loadPrivateDeathSaveHistory().then(() => subscribeToPrivateDeathSaves());
 });
 
 async function boot() {

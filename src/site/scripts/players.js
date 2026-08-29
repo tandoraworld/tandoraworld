@@ -9,7 +9,7 @@ import { rollHistorySummary } from "./rollHistoryFilters.js";
 import { normalizeBacklashConfig, normalizeBacklashOutcome, backlashOutcomeForRoll } from "./backlashRules.js";
 import { characterSheetFromNpc } from "./npcCharacterConversion.js";
 import { FEAT_CATALOG, featPlainText, featRecord } from "./featCatalog2014.js";
-import { deathSaveOutcomeForRoll, deathSaveTotals } from "./privateDeathSaves.js";
+import { deathSaveOutcomeForRoll, deathSaveTotals, privateDeathSaveResponse } from "./privateDeathSaves.js";
 
 const config = window.__TANDORA_PORTAL_CONFIG__ || {};
 const views = ["loading-view", "setup-view", "login-view", "recovery-view", "portal-view"];
@@ -107,6 +107,7 @@ const elements = {
   privateDeathSaveNote: $("private-death-save-note"),
   deathSavePrivacyConfig: $("death-save-privacy-config"),
   privateDeathSavesEnabled: $("private-death-saves-enabled"),
+  privateDeathRevealResult: $("private-death-reveal-result"),
   privateDeathSuccessCode: $("private-death-success-code"),
   privateDeathFailureCode: $("private-death-failure-code"),
   resetDeathSaves: $("reset-death-saves"),
@@ -1133,6 +1134,7 @@ function defaultSheet(playerName = "") {
       autoSpellSlots: true, autoHitPoints: false, hitPointAdjustment: 0, inspirationDie: 0,
       privateDeathSaves: {
         enabled: false,
+        revealRollToPlayer: false,
         successCode: "Long live the Black Pearl",
         failureCode: "Dead men tell no tales",
       },
@@ -1166,6 +1168,7 @@ function normalizeSheet(data, playerName = "") {
     ? normalized.settings.privateDeathSaves
     : {};
   normalized.settings.privateDeathSaves.enabled = normalized.settings.privateDeathSaves.enabled === true;
+  normalized.settings.privateDeathSaves.revealRollToPlayer = normalized.settings.privateDeathSaves.revealRollToPlayer === true;
   normalized.settings.privateDeathSaves.successCode = String(normalized.settings.privateDeathSaves.successCode || "Long live the Black Pearl").trim().slice(0, 160);
   normalized.settings.privateDeathSaves.failureCode = String(normalized.settings.privateDeathSaves.failureCode || "Dead men tell no tales").trim().slice(0, 160);
   normalized.conditions = Array.isArray(normalized.conditions)
@@ -1816,8 +1819,13 @@ async function makeDeathSave() {
           : friendlyError(error), { record: false });
       return;
     }
-    const code = String(data?.[0]?.code_message || "The veil answers.");
-    notify(code, { duration: 10000, roll: true, record: false });
+    const response = privateDeathSaveResponse(data?.[0]);
+    notify(response.message, {
+      duration: 10000,
+      roll: true,
+      record: false,
+      rollKind: response.rollKind,
+    });
     return;
   }
 
@@ -6896,6 +6904,7 @@ function renderDeathSavePrivacy() {
   elements.publicDeathSaveState.hidden = enabled;
   elements.privateDeathSaveState.hidden = !enabled;
   elements.privateDeathSavesEnabled.checked = enabled;
+  elements.privateDeathRevealResult.checked = settings.revealRollToPlayer === true;
   elements.privateDeathSuccessCode.value = settings.successCode || "Long live the Black Pearl";
   elements.privateDeathFailureCode.value = settings.failureCode || "Dead men tell no tales";
   elements.deathSavePrivacyConfig.hidden = !isDm();
@@ -7628,6 +7637,14 @@ elements.privateDeathSavesEnabled.addEventListener("change", () => {
   notify(elements.privateDeathSavesEnabled.checked
     ? "Secret death saves enabled. Players roll for themselves and privately receive only the code phrase; the DM may also roll for them."
     : "Visible death saves restored.", { record: false });
+});
+elements.privateDeathRevealResult.addEventListener("change", () => {
+  if (!canEditCharacterBuild()) return;
+  sheetState.settings.privateDeathSaves.revealRollToPlayer = elements.privateDeathRevealResult.checked;
+  markDirty();
+  notify(elements.privateDeathRevealResult.checked
+    ? "The rolling player will privately see their d20, outcome, and code phrase."
+    : "The rolling player will privately see only the code phrase.", { record: false });
 });
 for (const [control, field, fallback] of [
   [elements.privateDeathSuccessCode, "successCode", "Long live the Black Pearl"],

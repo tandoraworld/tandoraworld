@@ -56,9 +56,9 @@ Updates save automatically, can be saved manually, and are broadcast live to ano
 
 ## Private death saves
 
-The DM can open a character, switch the sheet to **Edit**, expand **DM: private save settings**, and enable **Use private digital death saves**. Enter a success phrase and a failure phrase for that character, such as “Long live the Black Pearl” and “Dead men tell no tales.” Save the sheet normally.
+The DM can open a character, switch the sheet to **Edit**, expand **DM: private save settings**, and enable **Use private digital death saves**. Enter a success phrase and a failure phrase for that character, such as “Long live the Black Pearl” and “Dead men tell no tales.” The optional **Let the rolling player privately see their d20 and outcome** checkbox controls whether that character sees only the phrase or sees their own roll, outcome, and phrase together. Save the sheet normally.
 
-While this mode is enabled, the player presses **Roll your secret death save** on their own character sheet. Supabase generates the d20 securely in response to that player's click, so the player is still making their own save without the hidden value ever entering their browser. They privately receive only the selected atmospheric phrase. Neither their identity, roll, nor phrase is broadcast to the party dice feed or any other player. The DM may also open that character and choose **Roll secretly for [character]** to make the save on the player's behalf.
+While this mode is enabled, the player presses **Roll your secret death save** on their own character sheet. Supabase generates the d20 securely in response to that player's click. Depending on the DM-controlled option, that player privately receives either only the selected atmospheric phrase or their d20, outcome, and phrase. Neither their identity, roll, nor phrase is broadcast to the party dice feed or any other player. The DM may also open that character and choose **Roll secretly for [character]** to make the save on the player's behalf.
 
 The DM receives the character name, raw d20, success or failure, natural 1/20 effect, time, and cumulative secret tally in **Secret saves** at the top of the portal. A natural 1 records two failures, and a natural 20 resolves the sequence as three successes and tells the DM to restore 1 HP.
 

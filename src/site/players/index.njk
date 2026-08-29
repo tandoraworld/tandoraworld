@@ -458,9 +458,10 @@ eleventyExcludeFromCollections: true
           <details id="death-save-privacy-config" class="death-save-privacy-config" data-dm-only>
             <summary>DM: private save settings</summary>
             <label class="death-save-private-toggle"><input id="private-death-saves-enabled" data-dm-only type="checkbox"> Use private digital death saves · player or DM may roll</label>
+            <label class="death-save-private-toggle"><input id="private-death-reveal-result" data-dm-only type="checkbox"> Let the rolling player privately see their d20 and outcome</label>
             <label>Success code <input id="private-death-success-code" data-dm-only maxlength="160" placeholder="Long live the Black Pearl"></label>
             <label>Failure code <input id="private-death-failure-code" data-dm-only maxlength="160" placeholder="Dead men tell no tales"></label>
-            <small>The player rolls from their own sheet and receives only the matching code phrase. Nothing is broadcast to other players. The DM may also roll from the character's sheet; the raw d20 and result always go exclusively to the DM ledger.</small>
+            <small>The player always receives the matching code phrase. If the private-result option is checked, that rolling player also sees their own d20 and outcome. Nothing is broadcast to other players. The DM may also roll from the character's sheet; the full result always goes to the DM ledger.</small>
           </details>
         </section>
 

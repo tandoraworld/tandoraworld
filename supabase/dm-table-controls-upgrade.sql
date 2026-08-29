@@ -151,8 +151,9 @@ for delete to authenticated using (public.is_dm());
 revoke all on table public.private_death_saves from anon, authenticated;
 grant select, delete on table public.private_death_saves to authenticated;
 
-create or replace function public.roll_private_death_save(p_sheet_id uuid)
-returns table(code_message text)
+drop function if exists public.roll_private_death_save(uuid);
+create function public.roll_private_death_save(p_sheet_id uuid)
+returns table(code_message text, natural_roll integer, outcome text)
 language plpgsql
 security definer
 set search_path = public, pg_temp
@@ -165,6 +166,7 @@ declare
   result_marks integer := 1;
   result_code text;
   private_enabled boolean;
+  reveal_roll_to_player boolean;
   existing_successes integer;
   existing_failures integer;
 begin
@@ -185,13 +187,14 @@ begin
   if not private_enabled then
     raise exception 'Private death saves are not enabled for this character.' using errcode = '22023';
   end if;
+  reveal_roll_to_player := coalesce((target_sheet.data #>> '{settings,privateDeathSaves,revealRollToPlayer}')::boolean, false);
 
   select
-    coalesce(sum(case when outcome in ('success', 'critical-success') then marks else 0 end), 0)::integer,
-    coalesce(sum(case when outcome in ('failure', 'critical-failure') then marks else 0 end), 0)::integer
+    coalesce(sum(case when history.outcome in ('success', 'critical-success') then history.marks else 0 end), 0)::integer,
+    coalesce(sum(case when history.outcome in ('failure', 'critical-failure') then history.marks else 0 end), 0)::integer
   into existing_successes, existing_failures
-  from public.private_death_saves
-  where sheet_id = target_sheet.id;
+  from public.private_death_saves as history
+  where history.sheet_id = target_sheet.id;
   if existing_successes >= 3 or existing_failures >= 3 then
     raise exception 'This private death-save sequence is resolved. Ask the DM to reset it.' using errcode = '22023';
   end if;
@@ -225,7 +228,10 @@ begin
     result_code
   );
 
-  return query select result_code;
+  return query select
+    result_code,
+    case when public.is_dm() or reveal_roll_to_player then rolled else null end,
+    case when public.is_dm() or reveal_roll_to_player then result_kind else null end;
 end;
 $$;
 

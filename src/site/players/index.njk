@@ -71,6 +71,7 @@ eleventyExcludeFromCollections: true
     </div>
     <div class="save-cluster">
       <button id="helper-mode-toggle" class="button helper-mode-toggle" type="button" aria-pressed="false"><span>Guide</span><strong>Off</strong></button>
+      <button id="sheet-mode-toggle" class="button sheet-mode-toggle" type="button" aria-pressed="false"><span>Sheet view</span><strong>Play</strong></button>
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
       <button id="quick-dice-toggle" class="button quick-dice-toggle" type="button" aria-expanded="false"><span>Quick Dice</span><strong>Roll</strong></button>
       <button id="bestiary-toggle" class="button bestiary-toggle" type="button" hidden><span>DM tools</span><strong>Bestiary &amp; NPCs</strong></button>
@@ -158,7 +159,7 @@ eleventyExcludeFromCollections: true
     <p>Ask the DM to create or assign your character sheet.</p>
   </section>
 
-  <form id="sheet-form" class="sheet" hidden>
+  <form id="sheet-form" class="sheet" data-mode="play" hidden>
     <section class="character-hero glass-card">
       <div id="character-monogram" class="character-monogram" aria-hidden="true">?</div>
       <div class="character-title">
@@ -309,7 +310,7 @@ eleventyExcludeFromCollections: true
           </div>
           <div id="companions-list" class="companions-list"></div>
           <p id="companions-empty" class="companions-empty">No companions or familiars added yet.</p>
-          <p class="companion-help">The DM defines each companion. Players can manage its live HP, temporary HP, conditions, availability, and field notes.</p>
+          <p class="companion-help">The DM defines each companion's full stat block, attacks, inventory, and optional spellcasting. Players can manage live HP, conditions, carried items, rolls, availability, and field notes.</p>
         </section>
 
         <section id="party-companions-panel" class="glass-card section-card party-companions-panel" hidden>
@@ -472,7 +473,7 @@ eleventyExcludeFromCollections: true
             <p id="party-bag-empty" class="inventory-empty" hidden>The shared bag is empty.</p>
             <p class="bag-rules">A standard bag holds up to 500 lb and 64 cubic feet, while weighing 15 lb from the outside. Items are edited from their owner's inventory card.</p>
           </section>
-          <p class="inventory-help">Every item remains on its owner's inventory. Choose <strong>Shared Bag of Holding</strong> as its location to also list it in the party bag. Magical effect controls remain hidden until the DM enables them for an item.</p>
+          <p class="inventory-help">Every item remains on its owner's inventory. Choose <strong>Shared Bag of Holding</strong> as its location to also list it in the party bag. The DM can enable charges, roll tables, coin-flip outcomes, built-in spell slots, or stored spells only on items that need them.</p>
         </section>
 
         <section class="glass-card section-card">

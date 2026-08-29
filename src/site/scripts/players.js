@@ -31,6 +31,7 @@ const elements = {
   welcomeName: $("welcome-name"),
   permissionNote: $("sheet-permission-note"),
   helperModeToggle: $("helper-mode-toggle"),
+  sheetModeToggle: $("sheet-mode-toggle"),
   helperModePanel: $("helper-mode-panel"),
   helperModeTip: $("helper-mode-tip"),
   diceModeToggle: $("dice-mode-toggle"),
@@ -247,6 +248,7 @@ let campaignSpellRefreshInFlight = false;
 let campaignSpellbookAvailable = false;
 let helperMode = false;
 let trainingEditMode = false;
+let sheetViewMode = "play";
 const pendingCriticalAttacks = new WeakSet();
 const pendingCriticalSpells = new WeakSet();
 
@@ -369,6 +371,9 @@ const EXHAUSTION_DESCRIPTIONS = [
 const INVENTORY_SPEND_MODES = new Set(["none", "quantity", "charge"]);
 const INVENTORY_LOCATIONS = new Set(["carried", "bag"]);
 const INVENTORY_EFFECT_DICE = [4, 6, 8, 10, 12, 20, 100];
+const INVENTORY_EFFECT_MODES = new Set(["random", "fixed", "both", "coin"]);
+const ITEM_SPELL_MODES = new Set(["slots", "storage", "both"]);
+const ITEM_SPELL_RESOURCES = new Set(["slot", "stored", "free"]);
 const COMPANION_ROLES = new Set(["Familiar", "Animal Companion", "Mount", "Summon", "Other"]);
 
 const BACKGROUND_OPTIONS = [
@@ -713,6 +718,23 @@ function normalizeInventoryItem(item) {
     description: String(row?.description || "").trim(),
   })) : [];
   const name = String(source.name || "Unnamed item").trim();
+  const spellcastingSource = source.spellcasting && typeof source.spellcasting === "object" ? source.spellcasting : {};
+  const itemSlots = Array.from({ length: 9 }, (_, index) => {
+    const incoming = Array.isArray(spellcastingSource.slots) ? spellcastingSource.slots[index] : null;
+    const maximum = Math.max(0, Math.floor(Number(incoming?.max) || 0));
+    return { level: index + 1, max: maximum, used: Math.min(maximum, Math.max(0, Math.floor(Number(incoming?.used) || 0))) };
+  });
+  const itemSpells = Array.isArray(spellcastingSource.spells) ? spellcastingSource.spells.map((spell) => ({
+    ...normalizeSpellRecord(spell),
+    id: String(spell?.id || makeEntryId()),
+    itemResource: ITEM_SPELL_RESOURCES.has(spell?.itemResource) ? spell.itemResource : "slot",
+  })) : [];
+  const coinSource = source.coin && typeof source.coin === "object" ? source.coin : {};
+  const normalizeCoinFace = (face, fallback) => ({
+    name: String(face?.name || fallback).trim(),
+    description: String(face?.description || "").trim(),
+    backlash: String(face?.backlash || "").trim(),
+  });
   return {
     id: String(source.id || makeEntryId()),
     name,
@@ -722,7 +744,7 @@ function normalizeInventoryItem(item) {
     location: INVENTORY_LOCATIONS.has(source.location) ? source.location : "carried",
     notes: String(source.notes || "").trim(),
     effectEnabled: source.effectEnabled === true,
-    effectMode: ["random", "fixed", "both"].includes(source.effectMode) ? source.effectMode : "random",
+    effectMode: INVENTORY_EFFECT_MODES.has(source.effectMode) ? source.effectMode : "random",
     fixedEffectName: String(source.fixedEffectName || "Use item").trim(),
     fixedEffectDescription: String(source.fixedEffectDescription || "").trim(),
     effectDie: INVENTORY_EFFECT_DICE.includes(Math.floor(Number(source.effectDie))) ? Math.floor(Number(source.effectDie)) : 4,
@@ -731,6 +753,20 @@ function normalizeInventoryItem(item) {
     maxCharges,
     currentCharges: Math.min(maxCharges, Math.max(0, Math.floor(Number(source.currentCharges) || 0))),
     recharge: source.recharge === "longRest" ? "longRest" : "manual",
+    coin: {
+      heads: normalizeCoinFace(coinSource.heads, "Heads"),
+      tails: normalizeCoinFace(coinSource.tails, "Tails"),
+    },
+    spellcasting: {
+      enabled: spellcastingSource.enabled === true,
+      mode: ITEM_SPELL_MODES.has(spellcastingSource.mode) ? spellcastingSource.mode : "slots",
+      storageCapacity: Math.max(1, Math.floor(Number(spellcastingSource.storageCapacity) || 5)),
+      ability: String(spellcastingSource.ability || "Item").trim(),
+      attackBonus: String(spellcastingSource.attackBonus ?? "").trim(),
+      saveDc: String(spellcastingSource.saveDc ?? "").trim(),
+      slots: itemSlots,
+      spells: itemSpells,
+    },
   };
 }
 
@@ -932,7 +968,9 @@ function blankCompanion() {
     id: makeEntryId(), name: "New Companion", role: "Other", form: "", creatureType: "", size: "",
     armorClass: 10, maxHp: 1, currentHp: 1, tempHp: 0, speed: "30 ft",
     abilities: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 },
-    senses: "", skills: "", attacks: "", features: "", description: "", conditions: [], notes: "", active: true,
+    senses: "", skills: "", attacks: "", combatAttacks: [], inventory: [],
+    spellcasting: { enabled: false, ability: "wisdom", attackBonus: "", saveDc: "", spells: [], slots: [] },
+    features: "", description: "", conditions: [], notes: "", active: true,
   };
 }
 
@@ -952,6 +990,7 @@ function catCompanion() {
     senses: "Passive Perception 13",
     skills: "Perception +3 · Stealth +4",
     attacks: "Claws · Melee Weapon Attack: +0 to hit, reach 5 ft, one target · 1 slashing damage",
+    combatAttacks: [{ id: makeEntryId(), name: "Claws", attackBonus: "+0", damageFormula: "1", damageType: "slashing", range: "5 ft", notes: "One target." }],
     features: "Keen Smell · Advantage on Wisdom (Perception) checks that rely on smell.",
     description: "A cat familiar. The DM can rename this preset or adjust it for Severus and Donus.",
   };
@@ -960,6 +999,7 @@ function catCompanion() {
 function normalizeCompanion(companion) {
   const base = mergeObject(blankCompanion(), companion || {});
   const maximum = Math.max(1, Math.floor(Number(base.maxHp) || 1));
+  const spellcastingSource = base.spellcasting && typeof base.spellcasting === "object" ? base.spellcasting : {};
   return {
     id: String(base.id || makeEntryId()),
     name: String(base.name || "Companion").trim(),
@@ -976,6 +1016,33 @@ function normalizeCompanion(companion) {
     senses: String(base.senses || "").trim(),
     skills: String(base.skills || "").trim(),
     attacks: String(base.attacks || "").trim(),
+    combatAttacks: Array.isArray(base.combatAttacks) ? base.combatAttacks.map((attack) => ({
+      id: String(attack?.id || makeEntryId()),
+      name: String(attack?.name || "Attack").trim(),
+      attackBonus: String(attack?.attackBonus ?? "").trim(),
+      damageFormula: String(attack?.damageFormula || "").trim(),
+      damageType: String(attack?.damageType || "").trim(),
+      range: String(attack?.range || "").trim(),
+      notes: String(attack?.notes || "").trim(),
+    })) : [],
+    inventory: Array.isArray(base.inventory) ? base.inventory.map((item) => ({
+      id: String(item?.id || makeEntryId()),
+      name: String(item?.name || "Item").trim(),
+      quantity: Math.max(0, Math.floor(Number(item?.quantity) || 0)),
+      notes: String(item?.notes || "").trim(),
+    })) : [],
+    spellcasting: {
+      enabled: spellcastingSource.enabled === true,
+      ability: Object.hasOwn(ABILITY_LABELS, spellcastingSource.ability) ? spellcastingSource.ability : "wisdom",
+      attackBonus: String(spellcastingSource.attackBonus ?? "").trim(),
+      saveDc: String(spellcastingSource.saveDc ?? "").trim(),
+      spells: Array.isArray(spellcastingSource.spells) ? spellcastingSource.spells.map((spell) => ({ ...normalizeSpellRecord(spell), id: String(spell?.id || makeEntryId()) })) : [],
+      slots: Array.from({ length: 9 }, (_, index) => {
+        const incoming = Array.isArray(spellcastingSource.slots) ? spellcastingSource.slots[index] : null;
+        const max = Math.max(0, Math.floor(Number(incoming?.max) || 0));
+        return { level: index + 1, max, used: Math.min(max, Math.max(0, Math.floor(Number(incoming?.used) || 0))) };
+      }),
+    },
     features: String(base.features || "").trim(),
     description: String(base.description || "").trim(),
     conditions: Array.isArray(base.conditions) ? base.conditions.map((condition) => String(condition).trim()).filter(Boolean) : [],
@@ -1920,6 +1987,59 @@ function saveHelperPreference() {
   renderHelperMode();
 }
 
+function sheetViewPreferenceKey() {
+  return `tandora-sheet-view:${currentUser?.id || "signed-out"}`;
+}
+
+function selectedSheetPreferenceKey() {
+  return `tandora-selected-sheet:${currentUser?.id || "signed-out"}`;
+}
+
+function renderSheetViewMode() {
+  const editing = sheetViewMode === "edit";
+  elements.sheetForm.dataset.mode = editing ? "edit" : "play";
+  elements.sheetModeToggle.setAttribute("aria-pressed", String(editing));
+  elements.sheetModeToggle.dataset.mode = editing ? "edit" : "play";
+  elements.sheetModeToggle.querySelector("strong").textContent = editing ? "Edit" : "Play";
+  elements.sheetModeToggle.title = editing ? "Editing controls are visible" : "Clean table-ready sheet view";
+  applyRolePermissions();
+}
+
+function loadSheetViewPreference() {
+  try {
+    sheetViewMode = localStorage.getItem(sheetViewPreferenceKey()) === "edit" ? "edit" : "play";
+  } catch {
+    sheetViewMode = "play";
+  }
+  renderSheetViewMode();
+}
+
+function saveSheetViewPreference() {
+  try {
+    localStorage.setItem(sheetViewPreferenceKey(), sheetViewMode);
+  } catch {
+    // The view toggle still works until the page is closed.
+  }
+  renderSheetViewMode();
+}
+
+function rememberSelectedSheet(sheetId) {
+  if (!sheetId || !isDm()) return;
+  try {
+    localStorage.setItem(selectedSheetPreferenceKey(), sheetId);
+  } catch {
+    // Selection still remains stable for the current page.
+  }
+}
+
+function preferredSheetId() {
+  try {
+    return localStorage.getItem(selectedSheetPreferenceKey()) || "";
+  } catch {
+    return "";
+  }
+}
+
 function campaignSpellPayload(spell) {
   const payload = structuredClone(spell);
   for (const key of [
@@ -2142,21 +2262,22 @@ function renderPlayerEditAccess() {
 function applyRolePermissions() {
   const dm = isDm();
   const canBuild = canEditCharacterBuild();
+  const playMode = sheetViewMode !== "edit";
   const access = dm ? "dm" : canBuild ? "delegated" : "player";
   elements.sheetForm.dataset.access = access;
   for (const control of elements.sheetForm.querySelectorAll("[data-dm-only]")) {
-    control.disabled = !canBuild || control.dataset.calculationDisabled === "true";
+    control.disabled = playMode || !canBuild || control.dataset.calculationDisabled === "true";
   }
   for (const control of elements.sheetForm.querySelectorAll("[data-admin-only]")) {
     control.disabled = !dm || control.dataset.calculationDisabled === "true";
   }
-  elements.identitySubrace.disabled = !canBuild || !characterOptionKey(CHARACTER_OPTIONS.races, sheetState?.identity?.race);
-  elements.identitySubclass.disabled = !canBuild || !characterOptionKey(CHARACTER_OPTIONS.classes, sheetState?.identity?.className);
+  elements.identitySubrace.disabled = playMode || !canBuild || !characterOptionKey(CHARACTER_OPTIONS.races, sheetState?.identity?.race);
+  elements.identitySubclass.disabled = playMode || !canBuild || !characterOptionKey(CHARACTER_OPTIONS.classes, sheetState?.identity?.className);
   elements.permissionNote.textContent = dm
-    ? "Character builder unlocked"
+    ? playMode ? "Clean play view" : "Character builder unlocked"
     : canBuild ? "Full-sheet editing granted by the DM" : "Build fields locked by the DM";
   elements.permissionNote.dataset.access = access;
-  elements.customFeatureBuilder.hidden = !canBuild;
+  elements.customFeatureBuilder.hidden = playMode || !canBuild;
   renderPlayerEditAccess();
   renderInventoryCatalogResults(false);
   syncAutomaticSlotControls();
@@ -2550,6 +2671,22 @@ function useFixedInventoryEffect(item) {
   notify(`${item.name} — ${item.fixedEffectName || "Used"}: ${item.fixedEffectDescription || "Effect activated."}${remaining ? ` ${remaining}` : ""}`);
 }
 
+function useCoinInventoryEffect(item) {
+  if (!item.effectEnabled) return;
+  if (item.effectSpend === "quantity" && item.quantity <= 0) { notify(`${item.name} has no uses remaining.`); return; }
+  if (item.effectSpend === "charge" && item.currentCharges <= 0) { notify(`${item.name} has no charges remaining.`); return; }
+  const faceName = physicalDice ? "Heads or Tails" : (Math.random() < 0.5 ? "Heads" : "Tails");
+  const face = faceName === "Heads" ? item.coin.heads : faceName === "Tails" ? item.coin.tails : null;
+  spendInventoryEffectResource(item);
+  renderInventory();
+  markDirty();
+  if (physicalDice) {
+    notifyRoll(`${item.name}: flip a coin. Heads — ${item.coin.heads.name}: ${item.coin.heads.description || "No outcome entered."}${item.coin.heads.backlash ? ` Backlash: ${item.coin.heads.backlash}` : ""} Tails — ${item.coin.tails.name}: ${item.coin.tails.description || "No outcome entered."}${item.coin.tails.backlash ? ` Backlash: ${item.coin.tails.backlash}` : ""}`);
+    return;
+  }
+  notifyRoll(`${item.name}: ${faceName}. ${face.name}: ${face.description || "No outcome entered."}${face.backlash ? ` Backlash: ${face.backlash}` : ""}`);
+}
+
 function makeInventoryField(labelText, value, onInput, { type = "text", minimum = null, dmOnly = false, textarea = false, rerenderOnChange = false } = {}) {
   const label = document.createElement("label");
   label.className = "inventory-field";
@@ -2576,7 +2713,7 @@ function renderInventoryEffectEditor(item, index) {
   modeLabel.textContent = "Effect type";
   const mode = document.createElement("select");
   mode.dataset.dmOnly = "";
-  [["fixed", "Fixed action · no roll"], ["random", "Random roll table"], ["both", "Fixed action + random table"]].forEach(([value, text]) => {
+  [["fixed", "Fixed action · no roll"], ["random", "Random roll table"], ["both", "Fixed action + random table"], ["coin", "Coin flip · Heads / Tails"]].forEach(([value, text]) => {
     const option = document.createElement("option"); option.value = value; option.textContent = text; mode.append(option);
   });
   mode.value = item.effectMode;
@@ -2591,6 +2728,7 @@ function renderInventoryEffectEditor(item, index) {
 
   const usesRandomTable = ["random", "both"].includes(item.effectMode);
   const usesFixedAction = ["fixed", "both"].includes(item.effectMode);
+  const usesCoinFlip = item.effectMode === "coin";
   const dieLabel = document.createElement("label");
   dieLabel.textContent = "Effect die";
   const die = document.createElement("select");
@@ -2657,6 +2795,25 @@ function renderInventoryEffectEditor(item, index) {
     );
   }
 
+  const coinFields = document.createElement("div");
+  coinFields.className = "inventory-coin-fields";
+  if (usesCoinFlip) {
+    for (const [key, label] of [["heads", "Heads"], ["tails", "Tails"]]) {
+      const face = item.coin[key];
+      const faceCard = document.createElement("section");
+      faceCard.className = `inventory-coin-face inventory-coin-face--${key}`;
+      const title = document.createElement("strong");
+      title.textContent = label;
+      faceCard.append(
+        title,
+        makeInventoryField("Outcome name", face.name, (value) => { face.name = value; markDirty(); }, { dmOnly: true }),
+        makeInventoryField("Full outcome", face.description, (value) => { face.description = value; markDirty(); }, { dmOnly: true, textarea: true }),
+        makeInventoryField("Optional backlash", face.backlash, (value) => { face.backlash = value; markDirty(); }, { dmOnly: true, textarea: true }),
+      );
+      coinFields.append(faceCard);
+    }
+  }
+
   const heading = document.createElement("div");
   heading.className = "inventory-effect-table-heading";
   heading.innerHTML = "<strong>Random effect table</strong><small>Ranges may cover one or several die results.</small>";
@@ -2692,8 +2849,161 @@ function renderInventoryEffectEditor(item, index) {
   });
   editor.append(controls);
   if (usesFixedAction) editor.append(fixedFields);
+  if (usesCoinFlip) editor.append(coinFields);
   if (usesRandomTable) editor.append(heading, rows);
   return editor;
+}
+
+function itemSpellStorageUsed(item) {
+  return item.spellcasting.spells
+    .filter((spell) => spell.itemResource === "stored")
+    .reduce((sum, spell) => sum + Math.max(1, Number(spell.level) || 0), 0);
+}
+
+function castItemSpell(item, spell) {
+  const spellIndex = item.spellcasting.spells.findIndex((candidate) => candidate.id === spell.id);
+  if (spellIndex < 0) return;
+  let resourceMessage = "";
+  if (spell.itemResource === "stored") {
+    item.spellcasting.spells.splice(spellIndex, 1);
+    resourceMessage = "The stored spell leaves the item.";
+  } else if (spell.itemResource === "slot" && Number(spell.level) > 0) {
+    const slot = item.spellcasting.slots.find((entry) => entry.level >= Number(spell.level) && entry.used < entry.max);
+    if (!slot) { notify(`${item.name} has no item spell slot available for ${spell.name}.`); return; }
+    slot.used += 1;
+    resourceMessage = `Item level ${slot.level} slot spent.`;
+  }
+  renderInventory();
+  markDirty();
+  const casting = [spell.cast, spell.range, spell.duration].filter(Boolean).join(" · ");
+  notifyRoll(`${item.name} casts ${spell.name}${casting ? ` (${casting})` : ""}. ${resourceMessage}`.trim());
+}
+
+function rollItemSpellDamage(item, spell) {
+  const parsed = parseDiceCombo(spell.damageFormula);
+  if (!parsed) { notify(`${spell.name} does not have a rollable damage formula.`); return; }
+  if (physicalDice) {
+    notifyRoll(`${item.name} · ${spell.name} damage: roll ${spell.damageFormula}${spell.damageType ? ` ${spell.damageType}` : ""}.`);
+    return;
+  }
+  const result = rollDiceCombo(parsed);
+  notifyRoll(`${item.name} · ${spell.name} damage: ${spell.damageFormula} → ${result.total}${spell.damageType ? ` ${spell.damageType}` : ""}.`);
+}
+
+function renderInventorySpellcasting(item) {
+  const magic = item.spellcasting;
+  const section = document.createElement("section");
+  section.className = "inventory-spellcasting";
+  const heading = document.createElement("header");
+  const identity = document.createElement("div");
+  const title = document.createElement("strong"); title.textContent = "Item spellcasting";
+  const note = document.createElement("small");
+  note.textContent = `${magic.ability || "Item"} casting${magic.saveDc ? ` · DC ${magic.saveDc}` : ""}${magic.attackBonus ? ` · ${magic.attackBonus} spell attack` : ""}`;
+  identity.append(title, note);
+  const restore = document.createElement("button");
+  restore.type = "button"; restore.className = "text-button"; restore.textContent = "Restore item slots";
+  restore.disabled = !magic.slots.some((slot) => slot.used > 0);
+  restore.addEventListener("click", () => { magic.slots.forEach((slot) => { slot.used = 0; }); renderInventory(); markDirty(); notify(`${item.name}'s item spell slots were restored.`); });
+  heading.append(identity, restore);
+  section.append(heading);
+
+  const slots = document.createElement("div");
+  slots.className = "inventory-spell-slots";
+  for (const slot of magic.slots.filter((entry) => entry.max > 0)) {
+    const chip = document.createElement("span");
+    chip.textContent = `L${slot.level} ${slot.max - slot.used}/${slot.max}`;
+    chip.title = `Level ${slot.level} item slots remaining`;
+    slots.append(chip);
+  }
+  if (magic.mode !== "storage" && !slots.childElementCount) {
+    const empty = document.createElement("small"); empty.textContent = "No item spell slots configured."; slots.append(empty);
+  }
+  if (["storage", "both"].includes(magic.mode)) {
+    const capacity = document.createElement("span");
+    capacity.textContent = `Stored ${itemSpellStorageUsed(item)}/${magic.storageCapacity} levels`;
+    slots.append(capacity);
+  }
+  section.append(slots);
+
+  const spellList = document.createElement("div");
+  spellList.className = "inventory-item-spells";
+  for (const spell of magic.spells) {
+    const card = document.createElement("article");
+    const copy = document.createElement("div");
+    const name = document.createElement("strong"); name.textContent = spell.name;
+    const meta = document.createElement("small");
+    meta.textContent = `${spellLevelLabel(spell.level)} · ${spell.itemResource === "stored" ? "Stored spell" : spell.itemResource === "free" ? "Free casting" : "Uses item slot"}`;
+    copy.append(name, meta);
+    const actions = document.createElement("div");
+    const cast = document.createElement("button"); cast.type = "button"; cast.className = "button inventory-effect-use"; cast.textContent = "Cast";
+    cast.addEventListener("click", () => castItemSpell(item, spell));
+    actions.append(cast);
+    if (spell.damageFormula) {
+      const damage = document.createElement("button"); damage.type = "button"; damage.className = "button button--secondary"; damage.textContent = "Damage";
+      damage.addEventListener("click", () => rollItemSpellDamage(item, spell)); actions.append(damage);
+    }
+    if (canEditCharacterBuild()) {
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button"; remove.dataset.dmOnly = ""; remove.textContent = "Remove";
+      remove.addEventListener("click", () => { magic.spells = magic.spells.filter((candidate) => candidate.id !== spell.id); renderInventory(); markDirty(); });
+      actions.append(remove);
+    }
+    const details = document.createElement("details");
+    const summary = document.createElement("summary"); summary.textContent = "Spell details";
+    const description = document.createElement("p"); description.textContent = spell.description || "No spell description entered.";
+    details.append(summary, description);
+    card.append(copy, actions, details);
+    spellList.append(card);
+  }
+  if (!magic.spells.length) {
+    const empty = document.createElement("p"); empty.className = "inventory-spells-empty"; empty.textContent = "No spells are currently held by this item."; spellList.append(empty);
+  }
+  section.append(spellList);
+
+  const mayManageStored = ["storage", "both"].includes(magic.mode);
+  if (canEditCharacterBuild() || mayManageStored) {
+    const add = document.createElement("div"); add.className = "inventory-spell-add";
+    const name = document.createElement("input"); name.placeholder = "Spell name"; name.setAttribute("list", "spell-catalog-options");
+    const resource = document.createElement("select");
+    [["slot", "Use item slot"], ["stored", "Stored spell (expended)"], ["free", "Free casting"]].forEach(([value, label]) => { const option = document.createElement("option"); option.value = value; option.textContent = label; resource.append(option); });
+    resource.value = magic.mode === "storage" ? "stored" : "slot";
+    if (!canEditCharacterBuild()) {
+      [...resource.options].forEach((option) => { option.disabled = option.value !== "stored"; });
+      resource.value = "stored";
+    }
+    const button = document.createElement("button"); button.type = "button"; button.className = "button button--secondary"; button.textContent = "Add spell";
+    button.addEventListener("click", () => {
+      const catalog = catalogSpellFor(name.value.trim());
+      if (!catalog) { notify("Choose an exact spell from the catalog."); return; }
+      const storedCost = Math.max(1, Number(catalog.level) || 0);
+      if (resource.value === "stored" && itemSpellStorageUsed(item) + storedCost > magic.storageCapacity) {
+        notify(`${item.name} can hold only ${magic.storageCapacity} spell levels.`); return;
+      }
+      magic.spells.push({ ...normalizeSpellRecord(catalog), id: makeEntryId(), itemResource: resource.value });
+      renderInventory(); markDirty(); notify(`${catalog.name} added to ${item.name}.`);
+    });
+    add.append(name, resource, button); section.append(add);
+  }
+
+  if (canEditCharacterBuild()) {
+    const editor = document.createElement("details"); editor.className = "inventory-spell-editor";
+    const summary = document.createElement("summary"); summary.textContent = "Configure item magic";
+    const fields = document.createElement("div"); fields.className = "inventory-spell-editor-fields";
+    const modeLabel = document.createElement("label"); modeLabel.textContent = "Magic type";
+    const mode = document.createElement("select"); mode.dataset.dmOnly = "";
+    [["slots", "Built-in spells + item slots"], ["storage", "Stores expended spells"], ["both", "Slots and stored spells"]].forEach(([value, label]) => { const option = document.createElement("option"); option.value = value; option.textContent = label; mode.append(option); });
+    mode.value = magic.mode; mode.addEventListener("change", () => { magic.mode = mode.value; renderInventory(); markDirty(); }); modeLabel.append(mode);
+    fields.append(
+      modeLabel,
+      makeInventoryField("Casting ability", magic.ability, (value) => { magic.ability = value; markDirty(); }, { dmOnly: true }),
+      makeInventoryField("Spell attack bonus", magic.attackBonus, (value) => { magic.attackBonus = value; markDirty(); }, { dmOnly: true }),
+      makeInventoryField("Spell save DC", magic.saveDc, (value) => { magic.saveDc = value; markDirty(); }, { dmOnly: true }),
+      makeInventoryField("Stored spell-level capacity", magic.storageCapacity, (value) => { magic.storageCapacity = Math.max(1, Math.floor(value)); markDirty(); }, { type: "number", minimum: 1, dmOnly: true }),
+    );
+    const slotGrid = document.createElement("div"); slotGrid.className = "inventory-spell-slot-editor";
+    magic.slots.forEach((slot) => slotGrid.append(makeInventoryField(`Level ${slot.level} slots`, slot.max, (value) => { slot.max = Math.floor(value); slot.used = Math.min(slot.used, slot.max); markDirty(); }, { type: "number", minimum: 0, dmOnly: true })));
+    editor.append(summary, fields, slotGrid); section.append(editor);
+  }
+  return section;
 }
 
 function renderInventory() {
@@ -2749,6 +3059,13 @@ function renderInventory() {
         useRandom.addEventListener("click", () => useInventoryEffect(item));
         liveActions.append(useRandom);
       }
+      if (item.effectMode === "coin") {
+        const flip = document.createElement("button");
+        flip.type = "button"; flip.className = "button inventory-effect-use"; flip.textContent = "Flip coin";
+        flip.disabled = unavailable;
+        flip.addEventListener("click", () => useCoinInventoryEffect(item));
+        liveActions.append(flip);
+      }
       if (item.effectSpend === "charge") {
         const charges = document.createElement("span");
         charges.className = "inventory-charge-count";
@@ -2764,7 +3081,7 @@ function renderInventory() {
     const details = document.createElement("details");
     details.className = "inventory-item-details";
     const summary = document.createElement("summary");
-    summary.textContent = item.effectEnabled ? "Item details & magical effects" : "Item details";
+    summary.textContent = item.effectEnabled || item.spellcasting.enabled ? "Item details & magical effects" : "Item details";
     const detailFields = document.createElement("div");
     detailFields.className = "inventory-detail-fields";
     detailFields.append(
@@ -2785,7 +3102,13 @@ function renderInventory() {
       renderInventory(); applyRolePermissions(); markDirty();
     });
     effectToggle.append(effectCheckbox, document.createTextNode(" This item has a rollable or charge-based effect"));
-    detailFields.append(effectToggle);
+    const spellcastingToggle = document.createElement("label");
+    spellcastingToggle.className = "inventory-effect-toggle"; spellcastingToggle.dataset.dmOnly = "";
+    const spellcastingCheckbox = document.createElement("input");
+    spellcastingCheckbox.type = "checkbox"; spellcastingCheckbox.checked = item.spellcasting.enabled; spellcastingCheckbox.dataset.dmOnly = "";
+    spellcastingCheckbox.addEventListener("change", () => { item.spellcasting.enabled = spellcastingCheckbox.checked; renderInventory(); applyRolePermissions(); markDirty(); });
+    spellcastingToggle.append(spellcastingCheckbox, document.createTextNode(" This item casts or stores spells"));
+    detailFields.append(effectToggle, spellcastingToggle);
     details.append(summary, detailFields);
 
     if (item.effectEnabled) {
@@ -2813,8 +3136,29 @@ function renderInventory() {
         });
         details.append(table);
       }
+      if (item.effectMode === "coin") {
+        const faces = document.createElement("div");
+        faces.className = "inventory-coin-summary";
+        for (const [label, face] of [["Heads", item.coin.heads], ["Tails", item.coin.tails]]) {
+          const entry = document.createElement("section");
+          const heading = document.createElement("strong");
+          heading.textContent = `${label} · ${face.name || label}`;
+          const description = document.createElement("p");
+          description.textContent = face.description || "No outcome entered.";
+          entry.append(heading, description);
+          if (face.backlash) {
+            const backlash = document.createElement("p");
+            backlash.className = "inventory-coin-backlash";
+            backlash.textContent = `Backlash: ${face.backlash}`;
+            entry.append(backlash);
+          }
+          faces.append(entry);
+        }
+        details.append(faces);
+      }
       if (canEditCharacterBuild()) details.append(renderInventoryEffectEditor(item, index));
     }
+    if (item.spellcasting.enabled) details.append(renderInventorySpellcasting(item));
 
     const remove = document.createElement("button");
     remove.type = "button"; remove.className = "inventory-remove"; remove.textContent = "Remove item";
@@ -3183,6 +3527,18 @@ function renderPartyCompanions() {
       card.append(conditions);
     }
 
+    if (companion.combatAttacks.length) {
+      const actions = document.createElement("div"); actions.className = "party-companion-actions";
+      for (const attack of companion.combatAttacks) {
+        const action = document.createElement("article");
+        const copy = document.createElement("div"); const title = document.createElement("strong"); title.textContent = attack.name; const meta = document.createElement("small"); meta.textContent = `${attack.attackBonus || "+0"} · ${attack.damageFormula || "—"} ${attack.damageType}`.trim(); copy.append(title, meta);
+        const hit = document.createElement("button"); hit.type = "button"; hit.className = "button button--secondary"; hit.textContent = "Attack"; hit.addEventListener("click", () => rollCompanionAttack(companion, attack));
+        const damage = document.createElement("button"); damage.type = "button"; damage.className = "button button--secondary"; damage.textContent = "Damage"; damage.addEventListener("click", () => rollCompanionDamage(companion, attack));
+        action.append(copy, hit, damage); actions.append(action);
+      }
+      card.append(actions);
+    }
+
     const details = document.createElement("details");
     details.className = "party-companion-details";
     const summary = document.createElement("summary");
@@ -3191,6 +3547,10 @@ function renderPartyCompanions() {
     appendSharedCompanionText(details, "Senses", companion.senses);
     appendSharedCompanionText(details, "Skills", companion.skills);
     appendSharedCompanionText(details, "Attacks", companion.attacks);
+    appendSharedCompanionText(details, "Inventory", companion.inventory.map((item) => `${item.quantity} × ${item.name}${item.notes ? ` — ${item.notes}` : ""}`).join("\n"));
+    if (companion.spellcasting.enabled) {
+      appendSharedCompanionText(details, "Spellcasting", `${ABILITY_LABELS[companion.spellcasting.ability] || "Spell"} casting${companion.spellcasting.saveDc ? ` · DC ${companion.spellcasting.saveDc}` : ""}${companion.spellcasting.attackBonus ? ` · ${companion.spellcasting.attackBonus} spell attack` : ""}\n${companion.spellcasting.spells.map((spell) => `${spell.name} (${spellLevelLabel(spell.level)})`).join(", ")}`);
+    }
     appendSharedCompanionText(details, "Traits & features", companion.features);
     appendSharedCompanionText(details, "Description", companion.description);
     appendSharedCompanionText(details, "Field notes", companion.notes);
@@ -3279,6 +3639,138 @@ function makeCompanionField(labelText, value, onInput, { type = "text", dmOnly =
   return label;
 }
 
+function rollCompanionAttack(companion, attack) {
+  const bonus = Number(String(attack.attackBonus || "0").replace(/[^0-9+-]/g, "")) || 0;
+  if (physicalDice) { notifyRoll(`${attack.name}: roll 1d20 ${signedNumber(bonus)} to hit.`, { character: companion.name }); return; }
+  const die = 1 + Math.floor(Math.random() * 20);
+  const critical = die === 20 ? "critical-success" : die === 1 ? "critical-failure" : "";
+  notifyRoll(`${attack.name}: d20 ${signedNumber(bonus)} → ${die + bonus} to hit${die === 20 ? " · NATURAL 20" : die === 1 ? " · NATURAL 1" : ""}.`, { character: companion.name, critical });
+}
+
+function rollCompanionDamage(companion, attack) {
+  const parsed = parseDiceCombo(attack.damageFormula);
+  const fixed = /^\d+$/.test(String(attack.damageFormula || "").trim()) ? Number(attack.damageFormula) : null;
+  if (!parsed && fixed == null) { notify(`${attack.name} needs a damage formula first.`); return; }
+  if (fixed != null) { notifyRoll(`${attack.name}: ${fixed}${attack.damageType ? ` ${attack.damageType}` : ""} damage.`, { character: companion.name }); return; }
+  if (physicalDice) { notifyRoll(`${attack.name}: roll ${attack.damageFormula}${attack.damageType ? ` ${attack.damageType}` : ""} damage.`, { character: companion.name }); return; }
+  const result = rollDiceCombo(parsed);
+  notifyRoll(`${attack.name}: ${attack.damageFormula} → ${result.total}${attack.damageType ? ` ${attack.damageType}` : ""} damage.`, { character: companion.name });
+}
+
+function castCompanionSpell(companion, spell) {
+  if (Number(spell.level) > 0) {
+    const slot = companion.spellcasting.slots.find((entry) => entry.level >= Number(spell.level) && entry.used < entry.max);
+    if (!slot) { notify(`${companion.name} has no available slot for ${spell.name}.`); return; }
+    slot.used += 1;
+  }
+  renderCompanions(); markDirty();
+  notifyRoll(`casts ${spell.name}${spell.cast ? ` · ${spell.cast}` : ""}${spell.range ? ` · ${spell.range}` : ""}.`, { character: companion.name });
+}
+
+function rollCompanionSpellDamage(companion, spell) {
+  const parsed = parseDiceCombo(spell.damageFormula);
+  if (!parsed) { notify(`${spell.name} does not have a rollable damage formula.`); return; }
+  if (physicalDice) { notifyRoll(`${spell.name} damage: roll ${spell.damageFormula}${spell.damageType ? ` ${spell.damageType}` : ""}.`, { character: companion.name }); return; }
+  const result = rollDiceCombo(parsed);
+  notifyRoll(`${spell.name} damage: ${spell.damageFormula} → ${result.total}${spell.damageType ? ` ${spell.damageType}` : ""}.`, { character: companion.name });
+}
+
+function renderCompanionAdvanced(companion) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "companion-advanced";
+
+  const combat = document.createElement("section"); combat.className = "companion-subsection";
+  const combatHeading = document.createElement("header"); combatHeading.innerHTML = "<div><strong>Attacks & actions</strong><small>Table-ready attack and damage rolls</small></div>";
+  if (canEditCharacterBuild()) {
+    const add = document.createElement("button"); add.type = "button"; add.className = "button button--secondary"; add.dataset.dmOnly = ""; add.textContent = "Add attack";
+    add.addEventListener("click", () => { companion.combatAttacks.push({ id: makeEntryId(), name: "New attack", attackBonus: "+0", damageFormula: "1d4", damageType: "", range: "5 ft", notes: "" }); renderCompanions(); markDirty(); });
+    combatHeading.append(add);
+  }
+  combat.append(combatHeading);
+  const attacks = document.createElement("div"); attacks.className = "companion-attack-list";
+  companion.combatAttacks.forEach((attack, index) => {
+    const card = document.createElement("article");
+    const header = document.createElement("div");
+    const identity = document.createElement("div"); const name = document.createElement("strong"); name.textContent = attack.name; const meta = document.createElement("small"); meta.textContent = `${attack.attackBonus || "+0"} to hit · ${attack.damageFormula || "—"} ${attack.damageType}`.trim(); identity.append(name, meta);
+    const actions = document.createElement("div");
+    const hit = document.createElement("button"); hit.type = "button"; hit.className = "button button--secondary"; hit.textContent = "Attack"; hit.addEventListener("click", () => rollCompanionAttack(companion, attack));
+    const damage = document.createElement("button"); damage.type = "button"; damage.className = "button button--secondary"; damage.textContent = "Damage"; damage.addEventListener("click", () => rollCompanionDamage(companion, attack));
+    actions.append(hit, damage); header.append(identity, actions); card.append(header);
+    if (attack.notes || attack.range) { const note = document.createElement("p"); note.textContent = [attack.range, attack.notes].filter(Boolean).join(" · "); card.append(note); }
+    if (canEditCharacterBuild()) {
+      const editor = document.createElement("div"); editor.className = "companion-attack-editor";
+      editor.append(
+        makeCompanionField("Name", attack.name, (value) => { attack.name = value; markDirty(); }, { dmOnly: true }),
+        makeCompanionField("Attack bonus", attack.attackBonus, (value) => { attack.attackBonus = value; markDirty(); }, { dmOnly: true }),
+        makeCompanionField("Damage dice", attack.damageFormula, (value) => { attack.damageFormula = value; markDirty(); }, { dmOnly: true }),
+        makeCompanionField("Damage type", attack.damageType, (value) => { attack.damageType = value; markDirty(); }, { dmOnly: true }),
+        makeCompanionField("Range / reach", attack.range, (value) => { attack.range = value; markDirty(); }, { dmOnly: true }),
+        makeCompanionField("Notes", attack.notes, (value) => { attack.notes = value; markDirty(); }, { dmOnly: true, textarea: true }),
+      );
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button"; remove.dataset.dmOnly = ""; remove.textContent = "Remove attack"; remove.addEventListener("click", () => { companion.combatAttacks.splice(index, 1); renderCompanions(); markDirty(); });
+      editor.append(remove); card.append(editor);
+    }
+    attacks.append(card);
+  });
+  if (!companion.combatAttacks.length) { const empty = document.createElement("p"); empty.className = "companion-subsection-empty"; empty.textContent = "No structured attacks added yet."; attacks.append(empty); }
+  combat.append(attacks); wrapper.append(combat);
+
+  const inventory = document.createElement("section"); inventory.className = "companion-subsection";
+  const inventoryHeading = document.createElement("header"); inventoryHeading.innerHTML = "<div><strong>Inventory</strong><small>Equipment, consumables, and carried loot</small></div>";
+  const addItem = document.createElement("button"); addItem.type = "button"; addItem.className = "button button--secondary"; addItem.textContent = "Add item";
+  addItem.addEventListener("click", () => { companion.inventory.push({ id: makeEntryId(), name: "New item", quantity: 1, notes: "" }); renderCompanions(); markDirty(); });
+  inventoryHeading.append(addItem); inventory.append(inventoryHeading);
+  const items = document.createElement("div"); items.className = "companion-inventory-list";
+  companion.inventory.forEach((item, index) => {
+    const row = document.createElement("article");
+    const name = makeCompanionField("Item", item.name, (value) => { item.name = value; markDirty(); });
+    const quantity = makeCompanionField("Quantity", item.quantity, (value) => { item.quantity = Math.floor(value); markDirty(); }, { type: "number" });
+    const minus = document.createElement("button"); minus.type = "button"; minus.textContent = "−"; minus.addEventListener("click", () => { item.quantity = Math.max(0, item.quantity - 1); renderCompanions(); markDirty(); });
+    const plus = document.createElement("button"); plus.type = "button"; plus.textContent = "+"; plus.addEventListener("click", () => { item.quantity += 1; renderCompanions(); markDirty(); });
+    const notes = makeCompanionField("Notes", item.notes, (value) => { item.notes = value; markDirty(); }, { textarea: true });
+    row.append(name, quantity, minus, plus, notes);
+    if (canEditCharacterBuild()) { const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button"; remove.textContent = "Remove"; remove.addEventListener("click", () => { companion.inventory.splice(index, 1); renderCompanions(); markDirty(); }); row.append(remove); }
+    items.append(row);
+  });
+  if (!companion.inventory.length) { const empty = document.createElement("p"); empty.className = "companion-subsection-empty"; empty.textContent = "No companion inventory yet."; items.append(empty); }
+  inventory.append(items); wrapper.append(inventory);
+
+  const spellcasting = document.createElement("section"); spellcasting.className = "companion-subsection companion-spellcasting";
+  const spellHeading = document.createElement("header"); spellHeading.innerHTML = "<div><strong>Spellcasting</strong><small>Off by default; enable only when this companion casts</small></div>";
+  if (canEditCharacterBuild()) {
+    const toggle = document.createElement("label"); toggle.className = "companion-spell-toggle"; toggle.dataset.dmOnly = "";
+    const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = companion.spellcasting.enabled; checkbox.dataset.dmOnly = ""; checkbox.addEventListener("change", () => { companion.spellcasting.enabled = checkbox.checked; renderCompanions(); markDirty(); });
+    toggle.append(checkbox, document.createTextNode(" Enabled")); spellHeading.append(toggle);
+  }
+  spellcasting.append(spellHeading);
+  if (companion.spellcasting.enabled) {
+    const slotChips = document.createElement("div"); slotChips.className = "companion-spell-slots";
+    companion.spellcasting.slots.filter((slot) => slot.max > 0).forEach((slot) => { const chip = document.createElement("span"); chip.textContent = `L${slot.level} ${slot.max - slot.used}/${slot.max}`; slotChips.append(chip); });
+    spellcasting.append(slotChips);
+    const spellList = document.createElement("div"); spellList.className = "companion-spell-list";
+    companion.spellcasting.spells.forEach((spell, index) => {
+      const card = document.createElement("article"); const copy = document.createElement("div"); const name = document.createElement("strong"); name.textContent = spell.name; const meta = document.createElement("small"); meta.textContent = `${spellLevelLabel(spell.level)} · ${spell.cast || "1 action"}`; copy.append(name, meta);
+      const cast = document.createElement("button"); cast.type = "button"; cast.className = "button inventory-effect-use"; cast.textContent = "Cast"; cast.addEventListener("click", () => castCompanionSpell(companion, spell)); card.append(copy, cast);
+      if (spell.damageFormula) { const damage = document.createElement("button"); damage.type = "button"; damage.className = "button button--secondary"; damage.textContent = "Damage"; damage.addEventListener("click", () => rollCompanionSpellDamage(companion, spell)); card.append(damage); }
+      if (canEditCharacterBuild()) { const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button"; remove.dataset.dmOnly = ""; remove.textContent = "Remove"; remove.addEventListener("click", () => { companion.spellcasting.spells.splice(index, 1); renderCompanions(); markDirty(); }); card.append(remove); }
+      spellList.append(card);
+    });
+    spellcasting.append(spellList);
+    if (canEditCharacterBuild()) {
+      const config = document.createElement("div"); config.className = "companion-spell-config";
+      const ability = document.createElement("select"); ability.dataset.dmOnly = ""; Object.entries(ABILITY_LABELS).forEach(([value, label]) => { const option = document.createElement("option"); option.value = value; option.textContent = label; ability.append(option); }); ability.value = companion.spellcasting.ability; ability.addEventListener("change", () => { companion.spellcasting.ability = ability.value; markDirty(); });
+      const abilityLabel = document.createElement("label"); abilityLabel.textContent = "Casting ability"; abilityLabel.append(ability);
+      const spellName = document.createElement("input"); spellName.placeholder = "Add spell from catalog"; spellName.setAttribute("list", "spell-catalog-options");
+      const addSpell = document.createElement("button"); addSpell.type = "button"; addSpell.className = "button button--secondary"; addSpell.textContent = "Add spell"; addSpell.addEventListener("click", () => { const catalog = catalogSpellFor(spellName.value.trim()); if (!catalog) { notify("Choose an exact spell from the catalog."); return; } companion.spellcasting.spells.push({ ...normalizeSpellRecord(catalog), id: makeEntryId() }); renderCompanions(); markDirty(); });
+      config.append(abilityLabel, makeCompanionField("Spell attack bonus", companion.spellcasting.attackBonus, (value) => { companion.spellcasting.attackBonus = value; markDirty(); }, { dmOnly: true }), makeCompanionField("Spell save DC", companion.spellcasting.saveDc, (value) => { companion.spellcasting.saveDc = value; markDirty(); }, { dmOnly: true }), spellName, addSpell);
+      const slots = document.createElement("div"); slots.className = "companion-spell-slot-editor"; companion.spellcasting.slots.forEach((slot) => slots.append(makeCompanionField(`L${slot.level}`, slot.max, (value) => { slot.max = Math.floor(value); slot.used = Math.min(slot.used, slot.max); markDirty(); }, { type: "number", dmOnly: true })));
+      config.append(slots); spellcasting.append(config);
+    }
+  }
+  wrapper.append(spellcasting);
+  return wrapper;
+}
+
 function renderCompanions() {
   elements.companionsList.replaceChildren();
   elements.companionsEmpty.hidden = sheetState.companions.length > 0;
@@ -3365,7 +3857,7 @@ function renderCompanions() {
     const remove = document.createElement("button");
     remove.type = "button"; remove.className = "companion-remove"; remove.dataset.dmOnly = ""; remove.textContent = "Remove companion";
     remove.addEventListener("click", () => { if (!canEditCharacterBuild()) return; sheetState.companions.splice(index, 1); renderCompanions(); markDirty(); });
-    details.append(definition, abilities, textFields, remove);
+    details.append(definition, abilities, textFields, renderCompanionAdvanced(companion), remove);
     card.append(header, live, health, details);
     elements.companionsList.append(card);
   });
@@ -6240,6 +6732,7 @@ async function loadRecord(record, announce = false) {
     }
   }
   activeRecord = record;
+  rememberSelectedSheet(record.id);
   trainingEditMode = false;
   sheetState = normalizeSheet(record.data, record.player_name || "");
   await loadWeaponBacklashSecrets(record.id);
@@ -6604,6 +7097,7 @@ async function fetchPortalData() {
   await loadPartyCompanions();
   loadDicePreference();
   loadHelperPreference();
+  loadSheetViewPreference();
   loadRollHistoryCreaturePreference();
   loadRollHistory();
   await loadSharedRollHistory();
@@ -6629,7 +7123,8 @@ async function fetchPortalData() {
     rosterProfiles = profilesResult.data || [];
     rosterSheets = sheetsResult.data || [];
     renderRosterSelection();
-    if (rosterSheets.length) await loadRecord(rosterSheets[0]);
+    const preferredRecord = rosterSheets.find((record) => record.id === preferredSheetId());
+    if (rosterSheets.length) await loadRecord(preferredRecord || rosterSheets[0]);
     else clearSheet();
   } else {
     const { data: record, error } = await supabase
@@ -6759,6 +7254,13 @@ elements.helperModeToggle.addEventListener("click", () => {
   helperMode = !helperMode;
   saveHelperPreference();
   notify(helperMode ? "New-player guide on. Choose what you want to do." : "New-player guide off.", { record: false });
+});
+elements.sheetModeToggle.addEventListener("click", () => {
+  sheetViewMode = sheetViewMode === "play" ? "edit" : "play";
+  trainingEditMode = false;
+  saveSheetViewPreference();
+  if (sheetState) renderDerivedValues();
+  notify(sheetViewMode === "play" ? "Clean play view on." : "Editing controls are visible.", { record: false });
 });
 for (const button of elements.helperModePanel.querySelectorAll("[data-helper-target]")) {
   button.addEventListener("click", () => activateHelperTarget(button.dataset.helperTarget));
@@ -7008,21 +7510,29 @@ elements.longRestButton.addEventListener("click", () => {
     && item.recharge === "longRest"
     && (Number(item.currentCharges) || 0) < (Number(item.maxCharges) || 0)
   ));
+  const expendedItemSpellSlots = sheetState.inventory.some((item) => item.spellcasting?.enabled && item.spellcasting.slots.some((slot) => slot.used > 0));
+  const expendedCompanionSpellSlots = sheetState.companions.some((companion) => companion.spellcasting?.enabled && companion.spellcasting.slots.some((slot) => slot.used > 0));
   for (const slot of sheetState.spellSlots) slot.used = 0;
   for (const attack of sheetState.attacks) {
     if (attack.usesCharges && attack.recharge === "longRest") attack.currentCharges = attack.maxCharges;
   }
   for (const item of sheetState.inventory) {
     if (item.effectEnabled && item.effectSpend === "charge" && item.recharge === "longRest") item.currentCharges = item.maxCharges;
+    if (item.spellcasting?.enabled) item.spellcasting.slots.forEach((slot) => { slot.used = 0; });
+  }
+  for (const companion of sheetState.companions) {
+    if (companion.spellcasting?.enabled) companion.spellcasting.slots.forEach((slot) => { slot.used = 0; });
   }
   const restoredClassResources = restoreClassResources("long");
   hydrateSheet();
-  if (expended || expendedWeaponCharges || expendedItemCharges || restoredClassResources.length) {
+  if (expended || expendedWeaponCharges || expendedItemCharges || expendedItemSpellSlots || expendedCompanionSpellSlots || restoredClassResources.length) {
     markDirty();
     const restored = [];
     if (expended) restored.push("spell slots");
     if (expendedWeaponCharges) restored.push("weapon charges");
     if (expendedItemCharges) restored.push("item charges");
+    if (expendedItemSpellSlots) restored.push("item spell slots");
+    if (expendedCompanionSpellSlots) restored.push("companion spell slots");
     if (restoredClassResources.length) restored.push(...restoredClassResources);
     notify(`Long rest complete — ${restored.join(", ")} restored.`);
   } else {

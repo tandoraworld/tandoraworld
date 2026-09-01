@@ -287,6 +287,7 @@ export function createBestiaryController({
   onPhysicalRoll,
   onConvertToCharacterSheet,
   onDeleteCreature,
+  isCreatureLinked = () => false,
 }) {
   const elements = {
     toggle: $("bestiary-toggle"), backdrop: $("bestiary-backdrop"), panel: $("bestiary-panel"), close: $("bestiary-close"),
@@ -902,10 +903,12 @@ export function createBestiaryController({
     return wrapper;
   }
 
-  function renderRosterToggle(data) {
+  function renderRosterToggle(data, record = null) {
     const label = node("label", "bestiary-active-toggle");
     const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = data.activeRoster;
-    const copy = node("span", "", "Show in active roster");
+    const linked = record && isCreatureLinked(record.id);
+    checkbox.disabled = linked || data.mode !== "quick";
+    const copy = node("span", "", linked ? "Full sheet uses campaign roster" : data.mode !== "quick" ? "Only quick builds use active roster" : "Show in active roster");
     checkbox.addEventListener("change", () => {
       data.activeRoster = checkbox.checked;
       markDirty();
@@ -947,9 +950,9 @@ export function createBestiaryController({
     const headerActions = node("div", "bestiary-creature-actions");
     const edit = node("button", "button button--primary", "Edit sheet"); edit.type = "button";
     edit.addEventListener("click", () => { editing = true; renderDetail(); });
-    headerActions.append(renderRosterToggle(data));
+    headerActions.append(renderRosterToggle(data, record));
     if (data.kind === "npc" && onConvertToCharacterSheet) {
-      const convert = node("button", "button button--secondary", "Create full character sheet"); convert.type = "button";
+      const convert = node("button", "button button--secondary", isCreatureLinked(record.id) ? "Open full character sheet" : "Create full character sheet"); convert.type = "button";
       convert.addEventListener("click", () => void onConvertToCharacterSheet(record));
       headerActions.append(convert);
     }
@@ -1016,9 +1019,9 @@ export function createBestiaryController({
     const headerActions = node("div", "bestiary-creature-actions");
     const done = node("button", "button button--primary", "Done editing"); done.type = "button";
     done.addEventListener("click", async () => { if (dirty) await saveActive(); editing = false; renderDetail(); });
-    headerActions.append(renderRosterToggle(data), done);
+    headerActions.append(renderRosterToggle(data, record), done);
     if (data.kind === "npc" && onConvertToCharacterSheet) {
-      const convert = node("button", "button button--secondary", "Create full character sheet"); convert.type = "button";
+      const convert = node("button", "button button--secondary", isCreatureLinked(record.id) ? "Open full character sheet" : "Create full character sheet"); convert.type = "button";
       convert.addEventListener("click", async () => {
         if (dirty && !(await saveActive())) return;
         await onConvertToCharacterSheet(record);
@@ -1289,7 +1292,7 @@ export function createBestiaryController({
     if (!elements.activeRoster) return;
     elements.activeRoster.hidden = !enabled;
     if (!enabled) return;
-    const active = creatures.filter((record) => record.data.activeRoster);
+    const active = creatures.filter((record) => record.data.activeRoster && record.data.mode === "quick" && !isCreatureLinked(record.id));
     if (selectedActiveId && !active.some((record) => record.id === selectedActiveId)) selectedActiveId = "";
     elements.activeRosterCount.textContent = `${active.length} active`;
     elements.activeRosterEmpty.hidden = active.length > 0;

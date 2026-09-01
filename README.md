@@ -10,6 +10,8 @@ The calculations and gameplay update adds 2014 proficiency, initiative, passive 
 
 The gameplay-and-DM layout update keeps magical-item bonuses and spells visible together without interrupting editing, adds remembered player/DM section arrangements, and enforces the zero-HP/death-save table state. It also adds full-NPC roll privacy, a DM-curated name-and-portrait campaign roster for players, confirmable permanent character choices, richer automatic-feature mechanics and resource rolls, and catalog-wide damage, healing, temporary-HP, effect-table, and other relevant spell rolls in both Digital and Physical dice modes.
 
+The equipment, identity, and mailbox update adds item-granted damage resistances, searchable Inventory/Bag of Holding/weapon compendiums, one linked weapon record across Inventory and Attacks, five readable saved themes, editable account names, secure character portraits, private player↔DM messages and requests, complete 2014 background features, and synchronized quick/full NPC lifecycle controls. The redundant **Save now** button is removed; live changes still save automatically and named versions remain under **Sheet saves**.
+
 See [PLAYER-PORTAL-SETUP.md](PLAYER-PORTAL-SETUP.md) for the Supabase schema, account setup, Vercel environment variables, and deployment checklist.
 This is the template to be used together with the [Digital Garden Obsidian Plugin](https://github.com/oleeskild/Obsidian-Digital-Garden).
 See the README in the plugin repo for information on how to set it up.

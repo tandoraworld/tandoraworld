@@ -246,7 +246,7 @@ begin
       if old_item is null then
         -- A player may add an ordinary item, but cannot create magical rules.
         protected_item := new_item
-          - array['effectEnabled', 'effectMode', 'fixedEffectName', 'fixedEffectDescription', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
+          - array['effectEnabled', 'effectMode', 'fixedEffectName', 'fixedEffectDescription', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge', 'damageResistances', 'resistancesActive'];
         protected_item := protected_item || jsonb_build_object(
           'effectEnabled', false,
           'effectMode', 'random',
@@ -257,7 +257,9 @@ begin
           'effectSpend', 'none',
           'maxCharges', 0,
           'currentCharges', 0,
-          'recharge', 'manual'
+          'recharge', 'manual',
+          'damageResistances', '[]'::jsonb,
+          'resistancesActive', false
         );
       elsif coalesce(old_item ->> 'effectEnabled', 'false') = 'true' then
         protected_item := new_item;
@@ -292,7 +294,7 @@ begin
       else
         -- Existing ordinary items stay ordinary when edited by a player.
         protected_item := new_item
-          - array['effectEnabled', 'effectMode', 'fixedEffectName', 'fixedEffectDescription', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge'];
+          - array['effectEnabled', 'effectMode', 'fixedEffectName', 'fixedEffectDescription', 'effectDie', 'effectRows', 'effectSpend', 'maxCharges', 'currentCharges', 'recharge', 'damageResistances', 'resistancesActive'];
         protected_item := protected_item || jsonb_build_object(
           'effectEnabled', false,
           'effectMode', 'random',
@@ -303,8 +305,15 @@ begin
           'effectSpend', 'none',
           'maxCharges', 0,
           'currentCharges', 0,
-          'recharge', 'manual'
+          'recharge', 'manual',
+          'damageResistances', '[]'::jsonb,
+          'resistancesActive', false
         );
+      end if;
+      if old_item is not null and jsonb_typeof(old_item -> 'damageResistances') = 'array' then
+        protected_item := jsonb_set(protected_item, '{damageResistances}', old_item -> 'damageResistances', true);
+        protected_item := jsonb_set(protected_item, '{resistancesActive}',
+          case when coalesce(new_item ->> 'resistancesActive', 'false') = 'true' then 'true'::jsonb else 'false'::jsonb end, true);
       end if;
       protected_inventory := protected_inventory || jsonb_build_array(protected_item);
     end loop;
@@ -315,7 +324,8 @@ begin
     loop
       old_item := old_inventory -> item_index;
       item_id := old_item ->> 'id';
-      if coalesce(old_item ->> 'effectEnabled', 'false') = 'true'
+      if (coalesce(old_item ->> 'effectEnabled', 'false') = 'true'
+          or (jsonb_typeof(old_item -> 'damageResistances') = 'array' and jsonb_array_length(old_item -> 'damageResistances') > 0))
          and not exists (
            select 1 from jsonb_array_elements(protected_inventory)
            where value ->> 'id' = item_id

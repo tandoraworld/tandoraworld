@@ -15,7 +15,9 @@ The portal is built into the existing Eleventy site at `/players/`. The public D
 9. Paste `supabase/dm-bestiary.sql` into another query and run it once. This creates the DM-only template catalog and editable creature roster.
 10. Open `supabase/import-monster-manual-parts`. Paste and run each of the seven numbered SQL files in order, starting with `01-of-07` and ending with `07-of-07`. The smaller parts fit in Supabase's SQL Editor and together import all 456 entries from the supplied Monster Manual XML. Every part is safe to rerun and does not create player-visible data. The single large `supabase/import-monster-manual.sql` is retained only for direct database/command-line imports.
 11. Paste `supabase/dm-table-controls-upgrade.sql` into a new query and run it once. It connects correctly attributed creature rolls, DM-controlled full NPC character sheets, private weapon-backlash details, and server-rolled private death saves. It is safe to rerun and does not alter existing sheet contents.
-12. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
+12. Paste `supabase/portal-accounts-mailbox.sql` into a new query and run it once. This adds editable portal usernames, five saved themes, secure character-portrait uploads, and private player↔DM mailbox messages and requests. Choose **Run and enable RLS** if the editor asks.
+13. Rerun `supabase/lock-character-build-fields.sql` so item-granted resistance definitions receive the same DM protection as other magical-item rules.
+14. In **Authentication → URL Configuration**, set the production site URL and add `https://YOUR-DOMAIN/players/` as an allowed redirect URL. Add the local URL too when developing locally.
 
 For an existing Tandora portal, run `supabase/dm-table-controls-upgrade.sql` before deploying this update. If the Bestiary itself is not installed yet, run `supabase/dm-bestiary.sql` and the seven numbered Monster Manual import files first. All are safe to rerun. None deletes or replaces a character sheet.
 
@@ -52,7 +54,7 @@ Never add the Supabase `service_role` or secret key to Vercel or this repository
 - **DM/admin:** view and update every character sheet, create a sheet for any player account, and use the private Bestiary & NPC workspace.
 - **Signed-out visitor:** cannot read profiles or character data.
 
-Updates save automatically, can be saved manually, and are broadcast live to another open authorized view of the same sheet.
+Live changes save automatically and are broadcast to another open authorized view of the same sheet. Named manual versions are created and managed from **Sheet saves**.
 
 ## Private death saves
 
@@ -84,9 +86,9 @@ Check **Show in active roster** on any saved creature to place it in the DM-only
 
 Creature rolls are verified against the selected Bestiary record, so a shared result is labeled with the NPC or monster that actually rolled rather than whichever player sheet the DM last viewed. In **Roll history**, each browser has its own **Show NPC & monster rolls** switch. Turning it off filters creature entries without deleting them or changing live roll sharing.
 
-Every saved NPC has **Create full character sheet** in Play and Edit modes. This creates a separate DM-controlled sheet with the complete player-sheet interface and carries over identity, abilities, HP, defenses, conditions, actions, spells, features, description, and notes. The original Bestiary NPC remains intact, and the converted sheet appears in the campaign roster under **DM-controlled full NPC sheet**. Running the conversion again opens the existing converted sheet instead of duplicating it.
+Every saved NPC has **Create full character sheet** in Play and Edit modes. This creates a linked DM-controlled sheet with the complete player-sheet interface and carries over identity, abilities, HP, defenses, conditions, actions, spells, features, description, and notes. While linked, the Bestiary source no longer appears in the quick active roster and full-sheet changes sync back to it. **Quick build** on the campaign-roster card returns the latest values to Bestiary and removes only the full-sheet view. Running conversion again opens the existing converted sheet instead of duplicating it.
 
-A converted full sheet has an **×** delete control on its campaign-roster card. Deleting the Bestiary NPC also detects its linked full sheet and asks whether both records should be removed. Keeping one does not silently delete the other.
+A converted full sheet has an **×** delete control on its campaign-roster card. Deleting either linked representation deletes the NPC from both places, preventing an orphaned roster card.
 
 Creature HP and conditions remain live between sessions. Every saved creature and Monster Manual template has a prominent **Dice & rolls** desk with initiative, all six ability checks and saving throws, trained skills, attacks, normal and critical damage, hit dice, d4 through d100 shortcuts, and a multi-dice formula builder. It follows the portal's normal/advantage/disadvantage and Digital/Physical behavior, identifies the NPC or monster by name, and records results in the same Roll History as player rolls. Creature rolls remain private to the DM by default; **Share digital results with players** may be enabled on an individual saved creature.
 
@@ -141,6 +143,14 @@ Every release may also have an optional **backlash or risk**. In addition to a s
 ## Inventory, loot, and companions
 
 Inventory is quantity-based and shared live. Players and the DM may add ordinary items, change quantities, move items, record per-item weight or volume, and write wrapping notes. Quick **− / +** controls make it easy to spend potions, ammunition, coins, and other consumables during play. Existing one-line inventory is upgraded automatically and remains intact.
+
+**Browse inventory** and **Open party bag** provide full-screen, searchable equipment views, while **Browse weapons** shows damage, range, type, and properties before adding a standard weapon. A weapon is one linked record displayed in both Inventory and Attacks: adding it from either catalogue creates both views, and the DM can remove it from either editable section without leaving a duplicate behind.
+
+Magical items may grant one or more damage resistances. The DM selects the protected resistance types; while the item is carried and available, the player or DM can turn those resistances on and off from the finished item card. An item stored in the shared bag cannot provide its wearer benefits until it is carried again.
+
+The **Account** panel lets every signed-in person change their portal display name, upload a character portrait, and choose among Tandora Gold, Moonlit Blue, Verdant, Ember, and Amethyst. The DM also has a Rename control on each player’s campaign card. All five themes use high-contrast text and controls and are saved to the account.
+
+**Mailbox** is private between one player and the DM; players cannot address one another. Ordinary notes and custom-item, custom-spell, or override requests share the same inbox. The DM can approve, decline, or close requests, and unread mail updates live. Run `supabase/portal-accounts-mailbox.sql` before using it.
 
 The DM can turn on an optional **special effect** for any individual loot item. Its effect type may be **Fixed action · no roll**, **Random roll table**, or **Fixed + random**. This means a wand, lantern, key, or homebrew device can simply spend a charge and apply its written effect without pretending that a die roll is required. Random items may use a configurable d4, d6, d8, d10, d12, d20, or d100 table with named result ranges and complete descriptions. Either action can spend nothing, one item, or one charge; charged items may recharge manually or on a long rest. Players see only the finished use controls and rules, while the database protects the DM-authored definitions. The inventory preset menu includes Creaigh's **Tankard of the Last Call** with its complete d4 table and one-per-long-rest charge already configured; ordinary items remain the default.
 

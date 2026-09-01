@@ -5,9 +5,10 @@ import { deriveCharacterFeatures } from "./rules2014.js";
 import { calculateSpellSlotProgression } from "./spellSlots2014.js";
 import { normalizeSpellCastingFields, resolveSpellCastingPlan } from "./spellCastingResources.js";
 import { createBestiaryController } from "./bestiary.js";
+import { BACKGROUNDS_2014, applyBackgroundTraining2014, backgroundRules2014 } from "./backgrounds2014.js";
 import { rollHistorySummary } from "./rollHistoryFilters.js";
 import { normalizeBacklashConfig, normalizeBacklashOutcome, backlashOutcomeForRoll } from "./backlashRules.js";
-import { characterSheetFromNpc } from "./npcCharacterConversion.js";
+import { characterSheetFromNpc, npcFromCharacterSheet } from "./npcCharacterConversion.js";
 import { FEAT_CATALOG, featPlainText, featRecord } from "./featCatalog2014.js";
 import { deathSaveOutcomeForRoll, deathSaveTotals, privateDeathSaveResponse } from "./privateDeathSaves.js";
 import { createSectionCollapser } from "./collapsibleSections.js";
@@ -53,6 +54,27 @@ const elements = {
   quickDiceExpression: $("quick-dice-expression"),
   quickDiceRoll: $("quick-dice-roll"),
   quickDiceNote: $("quick-dice-note"),
+  mailboxToggle: $("mailbox-toggle"),
+  mailboxUnreadCount: $("mailbox-unread-count"),
+  mailboxPanel: $("mailbox-panel"),
+  mailboxClose: $("mailbox-close"),
+  mailboxCompose: $("mailbox-compose"),
+  mailboxRecipientControl: $("mailbox-recipient-control"),
+  mailboxRecipient: $("mailbox-recipient"),
+  mailboxKind: $("mailbox-kind"),
+  mailboxSubject: $("mailbox-subject"),
+  mailboxBody: $("mailbox-body"),
+  mailboxFilter: $("mailbox-filter"),
+  mailboxList: $("mailbox-list"),
+  accountSettingsToggle: $("account-settings-toggle"),
+  accountSettingsPanel: $("account-settings-panel"),
+  accountSettingsClose: $("account-settings-close"),
+  accountDisplayName: $("account-display-name"),
+  accountTheme: $("account-theme"),
+  accountPortraitFile: $("account-portrait-file"),
+  accountPortraitPreview: $("account-portrait-preview"),
+  accountPortraitMonogram: $("account-portrait-monogram"),
+  accountSettingsSave: $("account-settings-save"),
   physicalRollBackdrop: $("physical-roll-backdrop"),
   physicalRollPanel: $("physical-roll-panel"),
   physicalRollTitle: $("physical-roll-title"),
@@ -90,7 +112,6 @@ const elements = {
   snapshotLabel: $("snapshot-label"),
   snapshotCreate: $("snapshot-create"),
   saveState: $("save-state"),
-  saveButton: $("save-button"),
   dmPanel: $("dm-panel"),
   rosterList: $("roster-list"),
   rosterCount: $("roster-count"),
@@ -108,6 +129,7 @@ const elements = {
   emptySheet: $("empty-sheet"),
   sheetForm: $("sheet-form"),
   monogram: $("character-monogram"),
+  characterPortrait: $("character-portrait"),
   identityRace: $("identity-race"),
   identitySubrace: $("identity-subrace"),
   identityClass: $("identity-class"),
@@ -163,6 +185,8 @@ const elements = {
   backgroundSummary: $("background-summary"),
   backgroundSummaryName: $("background-summary-name"),
   backgroundSummaryDescription: $("background-summary-description"),
+  backgroundMechanics: $("background-mechanics"),
+  backgroundApplyTraining: $("background-apply-training"),
   trainingEditToggle: $("training-edit-toggle"),
   trainingEditors: $("training-editors"),
   lifeLegendList: $("life-legend-list"),
@@ -171,6 +195,7 @@ const elements = {
   attacksList: $("attacks-list"),
   attacksEmpty: $("attacks-empty"),
   addAttackButton: $("add-attack-button"),
+  weaponBrowserOpen: $("weapon-browser-open"),
   companionsList: $("companions-list"),
   companionsEmpty: $("companions-empty"),
   companionPreset: $("companion-preset"),
@@ -188,6 +213,8 @@ const elements = {
   inventoryCatalogResults: $("inventory-catalog-results"),
   inventoryCatalogNote: $("inventory-catalog-note"),
   addInventoryItem: $("add-inventory-item"),
+  inventoryBrowserOpen: $("inventory-browser-open"),
+  bagBrowserOpen: $("bag-browser-open"),
   partyBagPanel: $("party-bag-panel"),
   partyBagCarrier: $("party-bag-carrier"),
   partyBagCarrierNote: $("party-bag-carrier-note"),
@@ -218,6 +245,14 @@ const elements = {
   spellBrowserResultsCount: $("spell-browser-results-count"),
   spellBrowserResults: $("spell-browser-results"),
   spellBrowserDetail: $("spell-browser-detail"),
+  equipmentBrowserBackdrop: $("equipment-browser-backdrop"),
+  equipmentBrowserPanel: $("equipment-browser-panel"),
+  equipmentBrowserClose: $("equipment-browser-close"),
+  equipmentBrowserEyebrow: $("equipment-browser-eyebrow"),
+  equipmentBrowserTitle: $("equipment-browser-title"),
+  equipmentBrowserNote: $("equipment-browser-note"),
+  equipmentBrowserSearch: $("equipment-browser-search"),
+  equipmentBrowserResults: $("equipment-browser-results"),
   standardWeaponOptions: $("standard-weapon-options"),
   customSpellToggle: $("custom-spell-toggle"),
   customSpellBuilder: $("custom-spell-builder"),
@@ -272,6 +307,10 @@ let realtimeChannel;
 let publicRosterEntries = [];
 let publicRosterAvailable = false;
 let publicRosterChannel;
+let mailboxMessages = [];
+let mailboxProfiles = [];
+let mailboxAvailable = false;
+let mailboxChannel;
 let rollFeedChannel;
 let rollFeedPollTimer;
 let routeRevision = 0;
@@ -306,6 +345,7 @@ let weaponBacklashSecretTimers = new Map();
 let inventoryDisclosureState = new Map();
 let inventoryCatalogSelectedId = "";
 let inventoryCatalogResultIds = [];
+let equipmentBrowserMode = "inventory";
 let selectedCatalogSpellKey = "";
 let campaignSpells = [];
 let campaignSpellChannel;
@@ -355,6 +395,8 @@ const HIT_DIE_BY_CLASS = {
   wizard: 6,
 };
 const INSPIRATION_DICE = new Set([0, 4, 6, 8, 10, 12, 20, 100]);
+const PORTAL_THEMES = new Set(["tandora", "moonlit", "verdant", "ember", "amethyst"]);
+const DAMAGE_TYPES = ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"];
 
 const knownSpellLevels = {
   "druidcraft": 0,
@@ -600,7 +642,7 @@ const FEAT_DESCRIPTIONS = {
 };
 
 function backgroundDescription(value) {
-  return BACKGROUND_DESCRIPTIONS[value] || "Custom campaign background. Ask the DM for its proficiencies, feature, and story details.";
+  return backgroundRules2014(value)?.description || BACKGROUND_DESCRIPTIONS[value] || "Custom campaign background. Ask the DM for its proficiencies, feature, and story details.";
 }
 
 function trainingDescription(key, value) {
@@ -859,6 +901,11 @@ function normalizeInventoryItem(item) {
       spells: itemSpells,
     },
     statBonuses: normalizeTemporaryStatBonuses(source.statBonuses),
+    damageResistances: [...new Set((Array.isArray(source.damageResistances) ? source.damageResistances : [])
+      .map((type) => titleWords(type)).filter((type) => DAMAGE_TYPES.includes(type)))],
+    resistancesActive: source.resistancesActive === true,
+    linkedAttackId: String(source.linkedAttackId || ""),
+    isWeapon: source.isWeapon === true,
   };
 }
 
@@ -1017,6 +1064,34 @@ function inventoryItemFromCatalog(entry) {
   });
 }
 
+function attackFromWeapon(name, weapon) {
+  return applyStandardWeapon({
+    id: makeEntryId(), linkedInventoryItemId: "", isWeapon: true,
+    name, catalogKey: "", attackBonus: 0, damage: "", damageType: "", range: "", notes: "",
+    attackMode: "melee", attackProficient: true, attackExtraBonus: 0, damageAbilityMode: "auto", damageExtraBonus: 0,
+    usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
+    gainChargeOnHit: false, chargeActions: [], hitEffects: [],
+  }, weapon);
+}
+
+function linkWeaponToInventory(attack, inventoryItem = null) {
+  const item = inventoryItem || normalizeInventoryItem({ name: attack.name || "New weapon", quantity: 1 });
+  item.name = attack.name || item.name;
+  item.isWeapon = true;
+  item.linkedAttackId = attack.id;
+  attack.isWeapon = true;
+  attack.linkedInventoryItemId = item.id;
+  if (!sheetState.inventory.some((candidate) => candidate.id === item.id)) sheetState.inventory.push(item);
+  if (!sheetState.attacks.some((candidate) => candidate.id === attack.id)) sheetState.attacks.push(attack);
+  return { attack, item };
+}
+
+function removeLinkedWeapon(attack) {
+  if (!attack) return;
+  sheetState.inventory = sheetState.inventory.filter((item) => item.id !== attack.linkedInventoryItemId && item.linkedAttackId !== attack.id);
+  sheetState.attacks = sheetState.attacks.filter((candidate) => candidate.id !== attack.id);
+}
+
 function resetInventoryCatalogPicker() {
   inventoryCatalogSelectedId = "";
   inventoryCatalogResultIds = [];
@@ -1045,7 +1120,9 @@ function addInventoryCatalogItem({ useFirstMatch = false } = {}) {
   const inventoryItem = entry
     ? inventoryItemFromCatalog(entry)
     : normalizeInventoryItem({ name: typedName || "New item", quantity: 1 });
-  sheetState.inventory.push(inventoryItem);
+  const weapon = standardWeaponFor(inventoryItem.name);
+  if (weapon) linkWeaponToInventory(attackFromWeapon(inventoryItem.name, weapon), inventoryItem);
+  else sheetState.inventory.push(inventoryItem);
   renderInventory();
   markDirty();
   resetInventoryCatalogPicker();
@@ -1400,6 +1477,10 @@ function normalizeSheet(data, playerName = "") {
     }) : [];
     const normalizedAttack = {
       id: String(attack?.id || makeEntryId()),
+      npcSourceFeatureId: String(attack?.npcSourceFeatureId || ""),
+      npcSourceGroup: String(attack?.npcSourceGroup || ""),
+      linkedInventoryItemId: String(attack?.linkedInventoryItemId || ""),
+      isWeapon: attack?.isWeapon !== false && attack?.attackMode !== "spell",
       name: String(attack?.name || "").trim(),
       catalogKey: String(attack?.catalogKey || (standardWeapon ? normalizeCatalogKey(standardWeapon.name) : "")),
       attackBonus: Number(attack?.attackBonus) || 0,
@@ -1427,6 +1508,37 @@ function normalizeSheet(data, playerName = "") {
     };
     return applyStandardWeapon(normalizedAttack, standardWeapon, { onlyMissing: true });
   });
+  // Attacks and carried weapons are two views of the same object. Repair old
+  // sheets lazily so existing campaign data gains stable links without a SQL migration.
+  for (const attack of normalized.attacks.filter((entry) => entry.isWeapon && entry.name)) {
+    let item = normalized.inventory.find((entry) => entry.id === attack.linkedInventoryItemId)
+      || normalized.inventory.find((entry) => entry.isWeapon && !entry.linkedAttackId && normalizeCatalogKey(entry.name) === normalizeCatalogKey(attack.name));
+    if (!item) {
+      const catalog = INVENTORY_CATALOG_ENTRIES.find((entry) => normalizeCatalogKey(entry.name) === normalizeCatalogKey(attack.name));
+      item = inventoryItemFromCatalog(catalog || { kind: "custom", name: attack.name });
+      item.name = attack.name;
+      item.notes ||= [attack.damage && `${attack.damage} ${attack.damageType}`.trim(), attack.range, attack.notes].filter(Boolean).join(" · ");
+      normalized.inventory.push(item);
+    }
+    item.isWeapon = true;
+    item.linkedAttackId = attack.id;
+    attack.linkedInventoryItemId = item.id;
+  }
+  for (const item of normalized.inventory.filter((entry) => entry.isWeapon && entry.linkedAttackId)) {
+    if (!normalized.attacks.some((attack) => attack.id === item.linkedAttackId)) {
+      item.linkedAttackId = "";
+      item.isWeapon = false;
+    }
+  }
+  for (const item of normalized.inventory.filter((entry) => !entry.linkedAttackId)) {
+    const weapon = standardWeaponFor(item.name);
+    if (!weapon) continue;
+    const attack = attackFromWeapon(weapon.name, weapon);
+    attack.linkedInventoryItemId = item.id;
+    item.linkedAttackId = attack.id;
+    item.isWeapon = true;
+    normalized.attacks.push(attack);
+  }
   const legacySpellNames = normalized.features
     .filter((feature) => /^spell:\s*/i.test(String(feature)))
     .map((feature) => String(feature).replace(/^spell:\s*/i, "").trim())
@@ -1442,6 +1554,8 @@ function normalizeSheet(data, playerName = "") {
   const sourceCustomFeatures = Array.isArray(normalized.customFeatures) ? normalized.customFeatures : [];
   normalized.customFeatures = sourceCustomFeatures.map((feature) => ({
     id: String(feature?.id || makeEntryId()),
+    npcSourceFeatureId: String(feature?.npcSourceFeatureId || ""),
+    npcSourceGroup: String(feature?.npcSourceGroup || ""),
     name: String(feature?.name || "Custom Feature").trim(),
     source: String(feature?.source || "Tandora Homebrew").trim(),
     level: Math.max(0, Math.floor(Number(feature?.level) || 0)),
@@ -2231,6 +2345,7 @@ const bestiaryController = createBestiaryController({
   onPhysicalRoll: promptPhysicalRoll,
   onConvertToCharacterSheet: createCharacterSheetFromNpcRecord,
   onDeleteCreature: deleteBestiaryCreatureWithLinkedSheet,
+  isCreatureLinked: (creatureId) => rosterSheets.some((sheet) => sheet.source_creature_id === creatureId),
 });
 
 const sectionCollapser = createSectionCollapser({
@@ -3154,6 +3269,7 @@ function renderDerivedValues() {
 
   const name = sheetState?.identity?.name?.trim() || "?";
   elements.monogram.textContent = name.slice(0, 1).toUpperCase();
+  renderCharacterPortrait();
 
   for (const output of elements.sheetForm.querySelectorAll("[data-modifier]")) {
     const score = Number(getPath(sheetState, output.dataset.modifier)) || 10;
@@ -3431,7 +3547,10 @@ function inventoryDisclosure(item) {
 
 function refreshInventorySummary() {
   const totals = inventoryTotals();
-  elements.inventorySummary.innerHTML = `<span><strong>${sheetState.inventory.reduce((sum, item) => sum + Math.max(0, Number(item.quantity) || 0), 0)}</strong> total units</span><span><strong>${compactNumber(totals.carriedWeight)} lb</strong> carried</span>`;
+  const activeResistances = [...new Set(sheetState.inventory
+    .filter((item) => item.resistancesActive && item.location !== "bag" && item.quantity > 0)
+    .flatMap((item) => item.damageResistances))];
+  elements.inventorySummary.innerHTML = `<span><strong>${sheetState.inventory.reduce((sum, item) => sum + Math.max(0, Number(item.quantity) || 0), 0)}</strong> total units</span><span><strong>${compactNumber(totals.carriedWeight)} lb</strong> carried</span>${activeResistances.length ? `<span class="inventory-resistance-active"><strong>Resistant</strong> ${activeResistances.join(" · ")}</span>` : ""}`;
 }
 
 function renderInventoryEffectEditor(item, index) {
@@ -3779,6 +3898,33 @@ function renderInventoryStatBonusEditor(item) {
   return editor;
 }
 
+function renderInventoryResistanceEditor(item) {
+  const editor = document.createElement("section");
+  editor.className = "inventory-resistance-editor";
+  const heading = document.createElement("strong");
+  heading.textContent = "Damage resistances while active";
+  const note = document.createElement("small");
+  note.textContent = "The DM chooses the damage types. The carrier can then activate or deactivate the item during play.";
+  const grid = document.createElement("div");
+  grid.className = "inventory-resistance-grid";
+  for (const type of DAMAGE_TYPES) {
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox"; checkbox.checked = item.damageResistances.includes(type); checkbox.dataset.dmOnly = "";
+    checkbox.addEventListener("change", () => {
+      item.damageResistances = checkbox.checked
+        ? [...new Set([...item.damageResistances, type])]
+        : item.damageResistances.filter((candidate) => candidate !== type);
+      if (!item.damageResistances.length) item.resistancesActive = false;
+      renderInventory(); markDirty();
+    });
+    label.append(checkbox, document.createTextNode(type));
+    grid.append(label);
+  }
+  editor.append(heading, note, grid);
+  return editor;
+}
+
 function renderInventory() {
   elements.inventoryList.replaceChildren();
   elements.inventoryEmpty.hidden = sheetState.inventory.length > 0;
@@ -3870,6 +4016,22 @@ function renderInventory() {
       summary.textContent = temporaryBonusSummary(item.statBonuses);
       liveActions.append(active, summary);
     }
+    if (item.damageResistances.length) {
+      const active = document.createElement("button");
+      active.type = "button";
+      active.className = `button resistance-toggle${item.resistancesActive ? " is-active" : ""}`;
+      active.textContent = item.resistancesActive ? "Resistances active" : "Activate resistances";
+      active.disabled = item.location === "bag" || item.quantity <= 0;
+      active.addEventListener("click", () => {
+        item.resistancesActive = !item.resistancesActive;
+        renderInventory(); markDirty();
+        notify(`${item.name}: ${item.resistancesActive ? "resisting" : "no longer resisting"} ${item.damageResistances.join(", ")}.`);
+      });
+      const summary = document.createElement("span");
+      summary.className = "resistance-summary";
+      summary.textContent = item.damageResistances.join(" · ");
+      liveActions.append(active, summary);
+    }
     if (liveActions.childElementCount) card.append(top, liveActions); else card.append(top);
 
     const details = document.createElement("details");
@@ -3917,7 +4079,17 @@ function renderInventory() {
       renderDerivedValues(); markDirty();
     });
     bonusToggle.append(bonusCheckbox, document.createTextNode(" This item grants toggleable character bonuses"));
-    detailFields.append(effectToggle, spellcastingToggle, bonusToggle);
+    const resistanceToggle = document.createElement("label");
+    resistanceToggle.className = "inventory-effect-toggle"; resistanceToggle.dataset.dmOnly = "";
+    const resistanceCheckbox = document.createElement("input");
+    resistanceCheckbox.type = "checkbox"; resistanceCheckbox.checked = item.damageResistances.length > 0; resistanceCheckbox.dataset.dmOnly = "";
+    resistanceCheckbox.addEventListener("change", () => {
+      if (resistanceCheckbox.checked && !item.damageResistances.length) item.damageResistances = ["Fire"];
+      if (!resistanceCheckbox.checked) { item.damageResistances = []; item.resistancesActive = false; }
+      renderInventory(); markDirty();
+    });
+    resistanceToggle.append(resistanceCheckbox, document.createTextNode(" This item can grant damage resistance"));
+    detailFields.append(effectToggle, spellcastingToggle, bonusToggle, resistanceToggle);
     details.append(summary, detailFields);
 
     if (item.effectEnabled) {
@@ -3975,13 +4147,17 @@ function renderInventory() {
       details.append(readout);
       if (canEditCharacterBuild()) details.append(renderInventoryStatBonusEditor(item));
     }
+    if (item.damageResistances.length && canEditCharacterBuild()) details.append(renderInventoryResistanceEditor(item));
 
     const remove = document.createElement("button");
     remove.type = "button"; remove.className = "inventory-remove"; remove.textContent = "Remove item";
-    if (item.effectEnabled || item.spellcasting.enabled || item.statBonuses.enabled) remove.dataset.dmOnly = "";
+    if (item.effectEnabled || item.spellcasting.enabled || item.statBonuses.enabled || item.damageResistances.length || item.linkedAttackId) remove.dataset.dmOnly = "";
     remove.addEventListener("click", () => {
-      if ((item.effectEnabled || item.spellcasting.enabled || item.statBonuses.enabled) && !canEditCharacterBuild()) return;
-      sheetState.inventory.splice(index, 1); renderDerivedValues(); markDirty();
+      if ((item.effectEnabled || item.spellcasting.enabled || item.statBonuses.enabled || item.damageResistances.length || item.linkedAttackId) && !canEditCharacterBuild()) return;
+      const linkedAttack = sheetState.attacks.find((attack) => attack.id === item.linkedAttackId);
+      if (linkedAttack) removeLinkedWeapon(linkedAttack);
+      else sheetState.inventory.splice(index, 1);
+      renderDerivedValues(); markDirty();
     });
     details.append(remove);
     card.append(details);
@@ -3989,6 +4165,88 @@ function renderInventory() {
   });
 
   applyRolePermissions();
+}
+
+function closeEquipmentBrowser() {
+  elements.equipmentBrowserPanel.hidden = true;
+  elements.equipmentBrowserBackdrop.hidden = true;
+  elements.equipmentBrowserSearch.value = "";
+}
+
+function equipmentBrowserCard({ name, meta = "", notes = "", quantity = null, owner = "", actionLabel = "", onAction = null, onMinus = null, onPlus = null }) {
+  const card = document.createElement("article");
+  card.className = "equipment-browser-card";
+  const copy = document.createElement("div");
+  const title = document.createElement("strong"); title.textContent = name || "Unnamed item";
+  const details = document.createElement("small"); details.textContent = [meta, owner].filter(Boolean).join(" · ");
+  copy.append(title, details);
+  if (notes) { const description = document.createElement("p"); description.textContent = notes; copy.append(description); }
+  const actions = document.createElement("div"); actions.className = "equipment-browser-card-actions";
+  if (quantity != null) {
+    const count = document.createElement("span"); count.textContent = `× ${compactNumber(quantity)}`; actions.append(count);
+    if (onMinus) { const minus = document.createElement("button"); minus.type = "button"; minus.textContent = "−"; minus.disabled = quantity <= 0; minus.addEventListener("click", onMinus); actions.append(minus); }
+    if (onPlus) { const plus = document.createElement("button"); plus.type = "button"; plus.textContent = "+"; plus.addEventListener("click", onPlus); actions.append(plus); }
+  }
+  if (actionLabel) { const action = document.createElement("button"); action.type = "button"; action.className = "button button--secondary"; action.textContent = actionLabel; action.disabled = !onAction; if (onAction) action.addEventListener("click", onAction); actions.append(action); }
+  card.append(copy, actions);
+  return card;
+}
+
+function renderEquipmentBrowser() {
+  const query = normalizeCatalogKey(elements.equipmentBrowserSearch.value);
+  elements.equipmentBrowserResults.replaceChildren();
+  const match = (text) => !query || normalizeCatalogKey(text).includes(query);
+  if (equipmentBrowserMode === "weapons") {
+    const entries = [...WEAPONS_BY_KEY.values()].filter((weapon) => weapon.name !== "Unarmed Strike" && match(`${weapon.name} ${weapon.cat} ${weapon.type} ${standardWeaponNotes(weapon)}`));
+    for (const weapon of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const already = sheetState.attacks.some((attack) => normalizeCatalogKey(attack.name) === normalizeCatalogKey(weapon.name));
+      elements.equipmentBrowserResults.append(equipmentBrowserCard({
+        name: weapon.name,
+        meta: `${weapon.die} ${titleWords(weapon.type)} · ${standardWeaponRange(weapon)}`,
+        notes: standardWeaponNotes(weapon),
+        actionLabel: already ? "Already added" : "Add weapon",
+        onAction: canEditCharacterBuild() && !already ? () => {
+          const entry = INVENTORY_CATALOG_ENTRIES.find((candidate) => normalizeCatalogKey(candidate.name) === normalizeCatalogKey(weapon.name));
+          linkWeaponToInventory(attackFromWeapon(weapon.name, weapon), inventoryItemFromCatalog(entry));
+          renderDerivedValues(); renderEquipmentBrowser(); markDirty(); notify(`${weapon.name} added to Attacks and Inventory.`);
+        } : null,
+      }));
+    }
+  } else {
+    const entries = equipmentBrowserMode === "bag"
+      ? partyBagContents.filter((entry) => match(`${entry.item.name} ${entry.item.notes} ${entry.character_name}`)).map((entry) => ({ ...entry.item, owner: entry.character_name, editable: false, source: entry.item }))
+      : sheetState.inventory.filter((item) => match(`${item.name} ${item.notes}`)).map((item) => ({ ...item, owner: item.location === "bag" ? "Shared Bag of Holding" : "Carried", editable: true, source: item }));
+    for (const item of entries) {
+      const adjust = (amount) => {
+        item.source.quantity = Math.max(0, Number(item.source.quantity) + amount);
+        renderDerivedValues(); renderEquipmentBrowser(); markDirty();
+      };
+      elements.equipmentBrowserResults.append(equipmentBrowserCard({
+        name: item.name, quantity: item.quantity,
+        meta: `${compactNumber(item.unitWeight)} lb each`, owner: item.owner,
+        notes: [item.notes, item.damageResistances?.length ? `Resistance: ${item.damageResistances.join(", ")}` : ""].filter(Boolean).join("\n"),
+        onMinus: item.editable ? () => adjust(-1) : null,
+        onPlus: item.editable ? () => adjust(1) : null,
+        actionLabel: equipmentBrowserMode === "inventory" ? "Show on sheet" : "",
+        onAction: equipmentBrowserMode === "inventory" ? () => { closeEquipmentBrowser(); elements.inventoryList.querySelectorAll(".inventory-item")[sheetState.inventory.findIndex((candidate) => candidate.id === item.id)]?.scrollIntoView({ behavior: "smooth", block: "center" }); } : null,
+      }));
+    }
+  }
+  if (!elements.equipmentBrowserResults.childElementCount) {
+    const empty = document.createElement("p"); empty.className = "inventory-empty"; empty.textContent = "No matching equipment found."; elements.equipmentBrowserResults.append(empty);
+  }
+}
+
+function openEquipmentBrowser(mode) {
+  equipmentBrowserMode = mode;
+  const settings = {
+    inventory: ["Carried equipment", "Inventory", "Browse, use, and adjust this character’s carried items."],
+    bag: ["Party property", "Shared Bag of Holding", "Browse everything currently stored in the campaign’s shared bag."],
+    weapons: ["2014 weapon catalogue", "Weapon compendium", "Read a weapon’s damage, range, and properties before adding it."],
+  }[mode];
+  [elements.equipmentBrowserEyebrow.textContent, elements.equipmentBrowserTitle.textContent, elements.equipmentBrowserNote.textContent] = settings;
+  elements.equipmentBrowserPanel.hidden = false; elements.equipmentBrowserBackdrop.hidden = false;
+  renderEquipmentBrowser(); elements.equipmentBrowserSearch.focus();
 }
 
 function partyBagItemTotals() {
@@ -5612,7 +5870,7 @@ function createFeatReference(name, { preview = false, removable = false, onRemov
 
 function renderTraining() {
   if (!elements.backgroundOptions.childElementCount) {
-    for (const background of BACKGROUND_OPTIONS) {
+    for (const background of [...new Set([...BACKGROUND_OPTIONS, ...BACKGROUNDS_2014.map((entry) => entry.name)])]) {
       const option = document.createElement("option");
       option.value = background;
       elements.backgroundOptions.append(option);
@@ -5620,6 +5878,7 @@ function renderTraining() {
   }
 
   const background = String(sheetState.training.background || "").trim();
+  const backgroundRules = backgroundRules2014(background);
   const anySelected = Boolean(background) || TRAINING_DEFINITIONS.some((definition) => sheetState.training[definition.key].length > 0);
   elements.trainingEditToggle.hidden = !canEditCharacterBuild() || !anySelected;
   elements.trainingEditToggle.textContent = trainingEditMode ? "Done editing" : "Edit choices";
@@ -5629,6 +5888,27 @@ function renderTraining() {
   elements.backgroundSummaryDescription.textContent = background ? backgroundDescription(background) : "";
   elements.backgroundSummary.dataset.description = background ? backgroundDescription(background) : "";
   elements.backgroundSummary.setAttribute("aria-label", background ? `Background: ${background}. ${backgroundDescription(background)}` : "Background");
+  elements.backgroundMechanics.replaceChildren();
+  if (backgroundRules && !trainingEditMode) {
+    const feature = document.createElement("article");
+    const featureName = document.createElement("strong"); featureName.textContent = backgroundRules.feature;
+    const featureText = document.createElement("p"); featureText.textContent = backgroundRules.description;
+    feature.append(featureName, featureText);
+    const details = document.createElement("dl");
+    for (const [label, values] of [
+      ["Skill proficiencies", backgroundRules.skills],
+      ["Tools", backgroundRules.tools],
+      ["Languages", backgroundRules.languages],
+      ["Starting equipment", [backgroundRules.equipment]],
+    ]) {
+      if (!values.length) continue;
+      const term = document.createElement("dt"); term.textContent = label;
+      const description = document.createElement("dd"); description.textContent = values.join(", ");
+      details.append(term, description);
+    }
+    elements.backgroundMechanics.append(feature, details);
+  }
+  elements.backgroundApplyTraining.hidden = !backgroundRules || !canEditCharacterBuild() || trainingEditMode;
 
   elements.trainingEditors.replaceChildren();
   for (const definition of TRAINING_DEFINITIONS) {
@@ -5840,6 +6120,10 @@ function createAttackField(labelText, value, placeholder, index, key, type = "te
   input.addEventListener("input", () => {
     if (!canEditCharacterBuild()) return;
     sheetState.attacks[index][key] = type === "number" ? Number(input.value) || 0 : input.value;
+    if (key === "name") {
+      const linked = sheetState.inventory.find((item) => item.id === sheetState.attacks[index].linkedInventoryItemId);
+      if (linked) linked.name = input.value;
+    }
     markDirty();
   });
   if (key === "name") {
@@ -5853,6 +6137,11 @@ function createAttackField(labelText, value, placeholder, index, key, type = "te
       }
       if (attack.catalogKey === normalizeCatalogKey(weapon.name) && attack.name === weapon.name) return;
       applyStandardWeapon(attack, weapon);
+      const linked = sheetState.inventory.find((item) => item.id === attack.linkedInventoryItemId);
+      if (linked) {
+        linked.name = weapon.name;
+        linked.notes = `${weapon.die} ${titleWords(weapon.type)} damage · ${standardWeaponRange(weapon)} · ${standardWeaponNotes(weapon)}`;
+      }
       renderAttacks();
       markDirty();
       notify(`${weapon.name} defaults filled in. Every field remains editable.`);
@@ -7232,8 +7521,9 @@ function renderAttacks() {
       if (!canEditCharacterBuild()) return;
       const removedName = attack.name || "Attack";
       void removeWeaponBacklashSecretsForAttack(attack);
-      sheetState.attacks.splice(index, 1);
+      removeLinkedWeapon(attack);
       renderAttacks();
+      renderInventory();
       markDirty();
       notify(`${removedName} removed.`);
     });
@@ -7250,14 +7540,16 @@ function renderAttacks() {
 
 function addAttack() {
   if (!canEditCharacterBuild()) return;
-  sheetState.attacks.push({
-    id: makeEntryId(),
+  const attack = {
+    id: makeEntryId(), linkedInventoryItemId: "", isWeapon: true,
     name: "", catalogKey: "", attackBonus: 0, damage: "", damageType: "", range: "", notes: "",
     attackMode: "melee", attackProficient: true, attackExtraBonus: 0, damageAbilityMode: "auto", damageExtraBonus: 0,
     usesCharges: false, currentCharges: 0, maxCharges: 0, recharge: "manual", rechargeNotes: "",
     gainChargeOnHit: false, chargeActions: [], hitEffects: [],
-  });
+  };
+  linkWeaponToInventory(attack);
   renderAttacks();
+  renderInventory();
   markDirty();
   elements.attacksList.querySelector(`[data-attack-index="${sheetState.attacks.length - 1}"][data-attack-key="name"]`)?.focus();
 }
@@ -8266,7 +8558,6 @@ async function saveSheet() {
   if (!dirty || !activeRecord || saving) return;
   saving = true;
   const savingRevision = editRevision;
-  elements.saveButton.disabled = true;
   setSaveState("Saving…", "saving");
 
   const { data, error } = await supabase
@@ -8281,7 +8572,6 @@ async function saveSheet() {
     .single();
 
   saving = false;
-  elements.saveButton.disabled = false;
   if (error) {
     setSaveState("Save failed — try again", "error");
     notify(friendlyError(error));
@@ -8301,6 +8591,19 @@ async function saveSheet() {
   renderRosterSelection();
   void refreshPartyBag();
   void refreshPartyCompanions();
+  if (data.sheet_kind === "dm-npc" && data.source_creature_id) void syncFullNpcToBestiary(data);
+}
+
+async function syncFullNpcToBestiary(record) {
+  if (!isDm() || !record?.source_creature_id) return false;
+  const original = await supabase.from("dm_creatures").select("*").eq("id", record.source_creature_id).maybeSingle();
+  if (original.error || !original.data) return false;
+  const creature = npcFromCharacterSheet(record.data, original.data.data);
+  creature.activeRoster = false;
+  const result = await supabase.from("dm_creatures").update({
+    name: creature.name, creature_kind: creature.kind, build_mode: "full", data: creature, updated_by: currentUser.id,
+  }).eq("id", record.source_creature_id);
+  return !result.error;
 }
 
 function unsubscribeRealtime() {
@@ -8458,13 +8761,13 @@ async function syncPublicRosterSources() {
   if (creatureResult.error) return loadPublicCampaignRoster({ quiet: true });
   const linkedCreatureIds = new Set(rosterSheets.map((sheet) => sheet.source_creature_id).filter(Boolean));
   const existingBySource = new Map(publicRosterEntries.map((entry) => [`${entry.source_type}:${entry.source_id}`, entry]));
-  const savedPortrait = (sourceType, sourceId, fallback) => existingBySource.get(`${sourceType}:${sourceId}`)?.portrait_url || fallback;
+  const savedPortrait = (sourceType, sourceId, fallback) => fallback || existingBySource.get(`${sourceType}:${sourceId}`)?.portrait_url || "";
   const sources = [
     ...rosterSheets.map((sheet, index) => ({
       source_type: "character_sheet", source_id: sheet.id,
       display_name: sheet.character_name || sheet.data?.identity?.name || "Unnamed character",
       entry_kind: sheet.sheet_kind === "dm-npc" || !sheet.owner_id ? "npc" : "pc",
-      portrait_url: savedPortrait("character_sheet", sheet.id, rosterPortrait(sheet.data)), sort_order: index,
+      portrait_url: savedPortrait("character_sheet", sheet.id, rosterProfiles.find((profile) => profile.id === sheet.owner_id)?.portrait_url || rosterPortrait(sheet.data)), sort_order: index,
     })),
     ...(creatureResult.data || []).filter((creature) => !linkedCreatureIds.has(creature.id)).map((creature, index) => ({
       source_type: "dm_creature", source_id: creature.id,
@@ -8522,7 +8825,14 @@ function renderRosterSelection() {
       if (record) await loadRecord(record, true);
       else await createSheetFor(player);
     });
-    elements.rosterList.append(button);
+    const entry = document.createElement("div");
+    entry.className = "roster-player-entry";
+    const rename = document.createElement("button");
+    rename.type = "button"; rename.className = "roster-profile-rename"; rename.textContent = "Rename";
+    rename.title = "Change this player's portal username";
+    rename.addEventListener("click", (event) => { event.stopPropagation(); void renamePlayerProfile(player); });
+    entry.append(button, rename);
+    elements.rosterList.append(entry);
   }
   for (const record of dmNpcSheets.sort((a, b) => a.character_name.localeCompare(b.character_name))) {
     const entry = document.createElement("div");
@@ -8541,11 +8851,31 @@ function renderRosterSelection() {
     remove.setAttribute("aria-label", `Delete ${record.character_name}'s full NPC sheet`);
     remove.title = "Delete full NPC sheet";
     remove.addEventListener("click", () => void deleteFullNpcSheet(record));
-    entry.append(button, remove);
+    const quick = document.createElement("button");
+    quick.type = "button"; quick.className = "roster-npc-quick"; quick.textContent = "Quick build";
+    quick.title = "Return this NPC to an editable Bestiary quick build";
+    quick.addEventListener("click", () => void returnFullNpcToQuickBuild(record));
+    entry.append(button, quick, remove);
     elements.rosterList.append(entry);
   }
   renderPlayerEditAccess();
   if (partyBagAvailable) renderPartyBag();
+}
+
+async function returnFullNpcToQuickBuild(record) {
+  if (!isDm() || !record?.source_creature_id) { notify("This full sheet is not linked to a Bestiary creature."); return; }
+  if (!window.confirm(`Return ${record.character_name} to a Bestiary quick build? The latest full-sheet values will be retained, and the full roster sheet will be removed.`)) return;
+  if (activeRecord?.id === record.id && dirty) await saveSheet();
+  await syncFullNpcToBestiary(record);
+  const source = await supabase.from("dm_creatures").select("data").eq("id", record.source_creature_id).single();
+  if (source.error) { notify(friendlyError(source.error)); return; }
+  const quickData = { ...(source.data.data || {}), mode: "quick", activeRoster: false };
+  const update = await supabase.from("dm_creatures").update({ data: quickData, build_mode: "quick", updated_by: currentUser.id }).eq("id", record.source_creature_id);
+  if (update.error) { notify(friendlyError(update.error)); return; }
+  await deleteFullNpcSheet(record, { ask: false, announce: false, deleteLinkedCreature: false });
+  await bestiaryController.loadData?.();
+  elements.bestiaryToggle.click();
+  notify(`${record.character_name} is back in Bestiary & NPCs as a quick build.`);
 }
 
 async function createSheetFor(player) {
@@ -8585,6 +8915,9 @@ async function createCharacterSheetFromNpcRecord(creatureRecord) {
     characterSheetFromNpc(creatureRecord.data, defaultSheet("DM-controlled NPC")),
     "DM-controlled NPC",
   );
+  const bestiaryData = structuredClone(creatureRecord.data || {});
+  bestiaryData.activeRoster = false;
+  bestiaryData.mode = "full";
   const { data, error } = await supabase.from("character_sheets").insert({
     owner_id: null,
     player_name: "DM-controlled NPC",
@@ -8600,6 +8933,12 @@ async function createCharacterSheetFromNpcRecord(creatureRecord) {
       : friendlyError(error));
     return null;
   }
+  const sourceUpdate = await supabase.from("dm_creatures").update({ data: bestiaryData, build_mode: "full", updated_by: currentUser.id }).eq("id", creatureRecord.id);
+  if (sourceUpdate.error) {
+    await supabase.from("character_sheets").delete().eq("id", data.id);
+    notify(friendlyError(sourceUpdate.error));
+    return null;
+  }
   rosterSheets.push(data);
   await syncPublicRosterSources();
   await bestiaryController.close();
@@ -8609,9 +8948,9 @@ async function createCharacterSheetFromNpcRecord(creatureRecord) {
   return data;
 }
 
-async function deleteFullNpcSheet(record, { ask = true, announce = true } = {}) {
+async function deleteFullNpcSheet(record, { ask = true, announce = true, deleteLinkedCreature = true } = {}) {
   if (!isDm() || !record || (record.sheet_kind !== "dm-npc" && record.owner_id)) return false;
-  if (ask && !window.confirm(`Delete ${record.character_name}'s full NPC character sheet from the campaign roster? This cannot be undone.`)) return false;
+  if (ask && !window.confirm(`Delete ${record.character_name}${deleteLinkedCreature ? " from both the campaign roster and Bestiary & NPCs" : "'s full character sheet"}? This cannot be undone.`)) return false;
   if (activeRecord?.id === record.id) { clearTimeout(saveTimer); dirty = false; }
   const { error } = await supabase.from("character_sheets").delete().eq("id", record.id);
   if (error) {
@@ -8620,6 +8959,7 @@ async function deleteFullNpcSheet(record, { ask = true, announce = true } = {}) 
       : friendlyError(error));
     return false;
   }
+  if (deleteLinkedCreature && record.source_creature_id) await supabase.from("dm_creatures").delete().eq("id", record.source_creature_id);
   rosterSheets = rosterSheets.filter((sheet) => sheet.id !== record.id);
   if (activeRecord?.id === record.id) {
     clearSheet();
@@ -8637,31 +8977,165 @@ async function deleteBestiaryCreatureWithLinkedSheet(creatureRecord) {
   const name = creatureRecord.data?.name || creatureRecord.name || "this creature";
   if (!window.confirm(`Delete ${name} from Bestiary & NPCs? This cannot be undone.`)) return false;
   const linkedSheet = rosterSheets.find((sheet) => sheet.source_creature_id === creatureRecord.id);
-  const deleteLinked = linkedSheet
-    ? window.confirm(`${name} also has a full NPC character sheet in the campaign roster. Click OK to delete that sheet too, or Cancel to keep the full sheet.`)
-    : false;
+  if (linkedSheet) {
+    const removedSheet = await deleteFullNpcSheet(linkedSheet, { ask: false, announce: false, deleteLinkedCreature: false });
+    if (!removedSheet) return false;
+  }
   const { error } = await supabase.from("dm_creatures").delete().eq("id", creatureRecord.id);
   if (error) { notify(error.message || "The creature could not be deleted."); return false; }
-  if (deleteLinked) await deleteFullNpcSheet(linkedSheet, { ask: false, announce: false });
   await syncPublicRosterSources();
   return true;
+}
+
+function applyPortalTheme(theme) {
+  const resolved = PORTAL_THEMES.has(theme) ? theme : "tandora";
+  document.body.dataset.portalTheme = resolved;
+  if (elements.accountTheme) elements.accountTheme.value = resolved;
+}
+
+function activeSheetProfile() {
+  return rosterProfiles.find((profile) => profile.id === activeRecord?.owner_id)
+    || mailboxProfiles.find((profile) => profile.id === activeRecord?.owner_id)
+    || (activeRecord?.owner_id === currentProfile?.id ? currentProfile : null);
+}
+
+function renderCharacterPortrait() {
+  const profile = activeSheetProfile();
+  const url = String(profile?.portrait_url || sheetState?.identity?.portraitUrl || "").trim();
+  elements.characterPortrait.hidden = !url;
+  elements.monogram.hidden = Boolean(url);
+  if (url) { elements.characterPortrait.src = url; elements.characterPortrait.alt = `${sheetState?.identity?.name || "Character"} portrait`; }
+}
+
+function renderAccountSettings() {
+  if (!currentProfile) return;
+  elements.accountDisplayName.value = currentProfile.display_name || "";
+  applyPortalTheme(currentProfile.sheet_theme);
+  const portrait = String(currentProfile.portrait_url || "");
+  elements.accountPortraitPreview.hidden = !portrait;
+  elements.accountPortraitMonogram.hidden = Boolean(portrait);
+  elements.accountPortraitMonogram.textContent = (currentProfile.display_name || "?").slice(0, 1).toUpperCase();
+  if (portrait) elements.accountPortraitPreview.src = portrait;
+}
+
+async function saveAccountSettings() {
+  const displayName = elements.accountDisplayName.value.trim();
+  if (!displayName) { notify("Enter a display name first."); return; }
+  elements.accountSettingsSave.disabled = true;
+  let portraitUrl = currentProfile.portrait_url || "";
+  const file = elements.accountPortraitFile.files?.[0];
+  if (file) {
+    if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) {
+      notify("Choose a PNG, JPG, WebP, or GIF no larger than 5 MB."); elements.accountSettingsSave.disabled = false; return;
+    }
+    const extension = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+    const path = `${currentUser.id}/portrait.${extension}`;
+    const upload = await supabase.storage.from("character-portraits").upload(path, file, { upsert: true, contentType: file.type });
+    if (upload.error) { notify("Portrait upload failed. Run portal-accounts-mailbox.sql in Supabase, then try again."); elements.accountSettingsSave.disabled = false; return; }
+    portraitUrl = `${supabase.storage.from("character-portraits").getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
+  }
+  const theme = PORTAL_THEMES.has(elements.accountTheme.value) ? elements.accountTheme.value : "tandora";
+  const result = await supabase.from("profiles").update({ display_name: displayName, portrait_url: portraitUrl, sheet_theme: theme }).eq("id", currentUser.id).select("id, display_name, role, portrait_url, sheet_theme").single();
+  elements.accountSettingsSave.disabled = false;
+  if (result.error) { notify(/sheet_theme|portrait_url/i.test(result.error.message || "") ? "Run portal-accounts-mailbox.sql in Supabase before saving account changes." : friendlyError(result.error)); return; }
+  currentProfile = result.data;
+  const index = rosterProfiles.findIndex((profile) => profile.id === currentProfile.id);
+  if (index >= 0) rosterProfiles[index] = currentProfile;
+  elements.welcomeName.textContent = currentProfile.display_name;
+  applyPortalTheme(theme); renderAccountSettings(); renderCharacterPortrait();
+  await syncPublicRosterSources(); renderRosterSelection();
+  notify("Account name, portrait, and theme saved.");
+}
+
+async function renamePlayerProfile(profile) {
+  if (!isDm() || !profile || profile.role !== "player") return;
+  const next = window.prompt(`Change ${profile.display_name}'s portal username:`, profile.display_name)?.trim();
+  if (!next || next === profile.display_name) return;
+  const result = await supabase.from("profiles").update({ display_name: next }).eq("id", profile.id).select("id, display_name, role, portrait_url, sheet_theme").single();
+  if (result.error) { notify(friendlyError(result.error)); return; }
+  Object.assign(profile, result.data);
+  const sheet = rosterSheets.find((record) => record.owner_id === profile.id);
+  if (sheet) { sheet.player_name = next; await supabase.from("character_sheets").update({ player_name: next }).eq("id", sheet.id); }
+  renderRosterSelection(); await syncPublicRosterSources(); notify(`Username changed to ${next}.`);
+}
+
+function mailboxProfileName(id) {
+  return mailboxProfiles.find((profile) => profile.id === id)?.display_name
+    || rosterProfiles.find((profile) => profile.id === id)?.display_name
+    || (id === currentProfile?.id ? currentProfile.display_name : "Portal user");
+}
+
+function renderMailbox() {
+  elements.mailboxRecipient.replaceChildren();
+  const recipients = mailboxProfiles.filter((profile) => profile.id !== currentUser?.id && (isDm() ? profile.role === "player" : profile.role === "dm"));
+  for (const profile of recipients) { const option = document.createElement("option"); option.value = profile.id; option.textContent = profile.display_name; elements.mailboxRecipient.append(option); }
+  const unread = mailboxMessages.filter((message) => message.recipient_id === currentUser?.id && !message.read_at).length;
+  elements.mailboxUnreadCount.textContent = String(unread);
+  const filter = elements.mailboxFilter.value;
+  const visible = mailboxMessages.filter((message) => filter === "all"
+    || (filter === "inbox" && message.recipient_id === currentUser.id)
+    || (filter === "sent" && message.sender_id === currentUser.id)
+    || (filter === "requests" && message.message_kind !== "message")
+    || (filter === "unread" && message.recipient_id === currentUser.id && !message.read_at));
+  elements.mailboxList.replaceChildren();
+  for (const message of visible) {
+    const card = document.createElement("article"); card.className = `mailbox-message${!message.read_at && message.recipient_id === currentUser.id ? " is-unread" : ""}`;
+    const heading = document.createElement("header");
+    const title = document.createElement("div"); title.innerHTML = `<strong></strong><small></small>`; title.querySelector("strong").textContent = message.subject; title.querySelector("small").textContent = `${message.sender_id === currentUser.id ? "To" : "From"}: ${mailboxProfileName(message.sender_id === currentUser.id ? message.recipient_id : message.sender_id)} · ${new Date(message.created_at).toLocaleString()}`;
+    const badge = document.createElement("span"); badge.textContent = message.message_kind === "message" ? (message.read_at ? "Message" : "New") : `${message.message_kind.replace("_", " ")} · ${message.request_status}`;
+    heading.append(title, badge);
+    const body = document.createElement("p"); body.textContent = message.body;
+    const actions = document.createElement("div"); actions.className = "mailbox-message-actions";
+    const reply = document.createElement("button"); reply.type = "button"; reply.className = "text-button"; reply.textContent = "Reply"; reply.addEventListener("click", () => { elements.mailboxRecipient.value = message.sender_id === currentUser.id ? message.recipient_id : message.sender_id; elements.mailboxKind.value = "message"; elements.mailboxSubject.value = `Re: ${message.subject.replace(/^Re:\s*/i, "")}`; elements.mailboxBody.focus(); }); actions.append(reply);
+    if (isDm() && message.message_kind !== "message" && message.request_status === "open") {
+      for (const status of ["approved", "declined", "closed"]) { const button = document.createElement("button"); button.type = "button"; button.className = "text-button"; button.textContent = titleWords(status); button.addEventListener("click", async () => { await supabase.from("portal_mailbox_messages").update({ request_status: status }).eq("id", message.id); await loadMailbox({ quiet: true }); }); actions.append(button); }
+    }
+    card.append(heading, body, actions); elements.mailboxList.append(card);
+  }
+  if (!visible.length) { const empty = document.createElement("p"); empty.className = "inventory-empty"; empty.textContent = mailboxAvailable ? "No messages in this view." : "Run portal-accounts-mailbox.sql in Supabase to enable private campaign messages."; elements.mailboxList.append(empty); }
+}
+
+async function loadMailbox({ quiet = false } = {}) {
+  const [profilesResult, messagesResult] = await Promise.all([
+    supabase.from("profiles").select("id, display_name, role, portrait_url, sheet_theme").order("display_name"),
+    supabase.from("portal_mailbox_messages").select("*").order("created_at", { ascending: false }).limit(250),
+  ]);
+  mailboxProfiles = profilesResult.data || [];
+  if (messagesResult.error) { mailboxAvailable = false; mailboxMessages = []; if (!quiet && !/does not exist|schema cache/i.test(messagesResult.error.message || "")) notify(friendlyError(messagesResult.error)); renderMailbox(); return false; }
+  mailboxAvailable = true; mailboxMessages = messagesResult.data || []; renderMailbox(); return true;
+}
+
+function unsubscribeMailbox() { if (mailboxChannel && supabase) supabase.removeChannel(mailboxChannel); mailboxChannel = null; }
+function subscribeToMailbox() {
+  unsubscribeMailbox(); if (!mailboxAvailable) return;
+  mailboxChannel = supabase.channel(`portal-mailbox-${currentUser.id}`).on("postgres_changes", { event: "*", schema: "public", table: "portal_mailbox_messages" }, () => void loadMailbox({ quiet: true })).subscribe();
+}
+
+async function openMailbox() {
+  elements.mailboxPanel.hidden = false; elements.mailboxToggle.setAttribute("aria-expanded", "true");
+  const unreadIds = mailboxMessages.filter((message) => message.recipient_id === currentUser.id && !message.read_at).map((message) => message.id);
+  if (unreadIds.length) { await supabase.from("portal_mailbox_messages").update({ read_at: new Date().toISOString() }).in("id", unreadIds); await loadMailbox({ quiet: true }); }
 }
 
 async function fetchPortalData() {
   const myRoute = ++routeRevision;
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("id, display_name, role")
+    .select("id, display_name, role, portrait_url, sheet_theme")
     .eq("id", currentUser.id)
     .single();
   if (myRoute !== routeRevision) return;
   if (profileError) throw new Error("Your portal profile is missing. Ask the DM to finish setting up your account.");
 
   currentProfile = profile;
+  applyPortalTheme(profile.sheet_theme);
+  renderAccountSettings();
   await loadPublicCampaignRoster({ quiet: true });
   subscribeToPublicRoster();
   await loadCampaignSpellbook({ quiet: true });
   subscribeToCampaignSpellbook();
+  await loadMailbox({ quiet: true });
+  subscribeToMailbox();
   await loadPartyBag();
   await loadPartyCompanions();
   loadDicePreference();
@@ -8690,7 +9164,7 @@ async function fetchPortalData() {
 
   if (profile.role === "dm") {
     const [profilesResult, sheetsResult] = await Promise.all([
-      supabase.from("profiles").select("id, display_name, role").order("display_name"),
+      supabase.from("profiles").select("id, display_name, role, portrait_url, sheet_theme").order("display_name"),
       supabase.from("character_sheets").select(SHEET_COLUMNS).order("character_name"),
     ]);
     if (profilesResult.error) throw profilesResult.error;
@@ -8753,6 +9227,7 @@ async function handleSession(session, event = "") {
     unsubscribeCampaignSpellbook();
     unsubscribePublicRoster();
     unsubscribePrivateDeathSaves();
+    unsubscribeMailbox();
     sharedRollsEnabled = false;
     latestSharedRollTimestamp = "";
     partyBagRecord = null;
@@ -8764,6 +9239,11 @@ async function handleSession(session, event = "") {
     renderPartyCompanions();
     campaignSpells = [];
     campaignSpellbookAvailable = false;
+    mailboxMessages = [];
+    mailboxProfiles = [];
+    mailboxAvailable = false;
+    elements.mailboxPanel.hidden = true;
+    renderMailbox();
     publicRosterEntries = [];
     publicRosterAvailable = false;
     renderPublicCampaignRoster();
@@ -8836,7 +9316,31 @@ elements.signOut.addEventListener("click", async () => {
   if (!(await bestiaryController.saveActive())) return;
   await supabase.auth.signOut();
 });
-elements.saveButton.addEventListener("click", saveSheet);
+elements.accountSettingsToggle.addEventListener("click", () => { renderAccountSettings(); elements.accountSettingsPanel.hidden = !elements.accountSettingsPanel.hidden; elements.accountSettingsToggle.setAttribute("aria-expanded", String(!elements.accountSettingsPanel.hidden)); });
+elements.accountSettingsClose.addEventListener("click", () => { elements.accountSettingsPanel.hidden = true; elements.accountSettingsToggle.setAttribute("aria-expanded", "false"); });
+elements.accountTheme.addEventListener("change", () => applyPortalTheme(elements.accountTheme.value));
+elements.accountPortraitFile.addEventListener("change", () => {
+  const file = elements.accountPortraitFile.files?.[0]; if (!file) return;
+  const url = URL.createObjectURL(file); elements.accountPortraitPreview.src = url; elements.accountPortraitPreview.hidden = false; elements.accountPortraitMonogram.hidden = true;
+});
+elements.accountSettingsSave.addEventListener("click", () => void saveAccountSettings());
+elements.mailboxToggle.addEventListener("click", () => { if (elements.mailboxPanel.hidden) void openMailbox(); else { elements.mailboxPanel.hidden = true; elements.mailboxToggle.setAttribute("aria-expanded", "false"); } });
+elements.mailboxClose.addEventListener("click", () => { elements.mailboxPanel.hidden = true; elements.mailboxToggle.setAttribute("aria-expanded", "false"); });
+elements.mailboxFilter.addEventListener("change", renderMailbox);
+elements.mailboxCompose.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!mailboxAvailable) { notify("Run portal-accounts-mailbox.sql in Supabase to enable the mailbox."); return; }
+  const payload = { recipient_id: elements.mailboxRecipient.value, message_kind: elements.mailboxKind.value, subject: elements.mailboxSubject.value.trim(), body: elements.mailboxBody.value.trim() };
+  const result = await supabase.from("portal_mailbox_messages").insert(payload);
+  if (result.error) { notify(friendlyError(result.error)); return; }
+  elements.mailboxSubject.value = ""; elements.mailboxBody.value = ""; elements.mailboxKind.value = "message"; await loadMailbox({ quiet: true }); notify("Private message sent.");
+});
+elements.inventoryBrowserOpen.addEventListener("click", () => openEquipmentBrowser("inventory"));
+elements.bagBrowserOpen.addEventListener("click", () => openEquipmentBrowser("bag"));
+elements.weaponBrowserOpen.addEventListener("click", () => openEquipmentBrowser("weapons"));
+elements.equipmentBrowserClose.addEventListener("click", closeEquipmentBrowser);
+elements.equipmentBrowserBackdrop.addEventListener("click", closeEquipmentBrowser);
+elements.equipmentBrowserSearch.addEventListener("input", renderEquipmentBrowser);
 elements.helperModeToggle.addEventListener("click", () => {
   helperMode = !helperMode;
   saveHelperPreference();
@@ -8855,7 +9359,7 @@ elements.layoutReset.addEventListener("click", () => {
   if (isDm()) {
     try { localStorage.removeItem(toolbarOrderStorageKey()); } catch { /* The visible reset still works. */ }
     const toolbar = document.querySelector(".save-cluster");
-    for (const id of ["helper-mode-toggle", "sheet-mode-toggle", "dice-mode-toggle", "quick-dice-toggle", "bestiary-toggle", "roll-history-toggle", "message-history-toggle", "private-death-history-toggle", "version-history-toggle", "layout-reset", "save-state", "save-button"]) {
+    for (const id of ["helper-mode-toggle", "sheet-mode-toggle", "dice-mode-toggle", "quick-dice-toggle", "bestiary-toggle", "mailbox-toggle", "account-settings-toggle", "roll-history-toggle", "message-history-toggle", "private-death-history-toggle", "version-history-toggle", "layout-reset", "save-state"]) {
       const child = $(id); if (child?.parentElement === toolbar) toolbar.append(child);
     }
   }
@@ -9289,6 +9793,19 @@ elements.characterBackground.addEventListener("focus", () => {
   trainingEditMode = true;
   renderTraining();
   applyRolePermissions();
+});
+
+elements.backgroundApplyTraining.addEventListener("click", () => {
+  if (!canEditCharacterBuild()) return;
+  const applied = applyBackgroundTraining2014(sheetState.training, sheetState.skills, sheetState.training.background);
+  if (!applied.background) { notify("This custom background has no automatic training package."); return; }
+  sheetState.training = applied.training;
+  sheetState.skills = applied.skills;
+  renderTraining();
+  renderChecks(elements.skillsList, SKILL_DEFINITIONS, sheetState.skills, true);
+  applyRolePermissions();
+  markDirty();
+  notify(`${applied.background.name}: skill, tool, and language proficiencies applied without removing existing choices.`);
 });
 
 elements.autoHitPoints.addEventListener("change", () => {

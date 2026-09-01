@@ -75,15 +75,56 @@ eleventyExcludeFromCollections: true
       <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
       <button id="quick-dice-toggle" class="button quick-dice-toggle" type="button" aria-expanded="false"><span>Quick Dice</span><strong>Roll</strong></button>
       <button id="bestiary-toggle" class="button bestiary-toggle" type="button" hidden><span>DM tools</span><strong>Bestiary &amp; NPCs</strong></button>
+      <button id="mailbox-toggle" class="button mailbox-toggle" type="button" aria-expanded="false"><span>Mailbox</span><strong id="mailbox-unread-count">0</strong></button>
+      <button id="account-settings-toggle" class="button account-settings-toggle" type="button" aria-expanded="false"><span>Account</span><strong>Profile</strong></button>
       <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
       <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
       <button id="private-death-history-toggle" class="button private-death-history-toggle" type="button" hidden><span>Secret saves</span><strong id="private-death-history-count">0</strong></button>
       <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
       <button id="layout-reset" class="button layout-reset" type="button"><span>Layout</span><strong>Reset</strong></button>
       <span id="save-state" class="save-state" role="status">All changes saved</span>
-      <button id="save-button" class="button button--secondary" type="button">Save now</button>
     </div>
   </div>
+
+  <section id="account-settings-panel" class="account-settings-panel glass-card" hidden aria-label="Account settings">
+    <div class="panel-heading"><div><p class="eyebrow">Your portal identity</p><h2>Account &amp; Portrait</h2></div><button id="account-settings-close" class="text-button" type="button">Close</button></div>
+    <div class="account-settings-grid">
+      <div class="account-portrait-preview"><img id="account-portrait-preview" alt="Your current character portrait" hidden><span id="account-portrait-monogram">?</span></div>
+      <div class="account-settings-fields">
+        <label>Display name <input id="account-display-name" maxlength="80" autocomplete="nickname"></label>
+        <label>Sheet theme
+          <select id="account-theme">
+            <option value="tandora">Tandora Gold</option>
+            <option value="moonlit">Moonlit Blue</option>
+            <option value="verdant">Verdant</option>
+            <option value="ember">Ember</option>
+            <option value="amethyst">Amethyst</option>
+          </select>
+        </label>
+        <label>Character portrait <input id="account-portrait-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+        <small>PNG, JPG, WebP, or GIF up to 5 MB. The portrait appears on your sheet and anywhere the DM makes you visible on the campaign roster.</small>
+        <button id="account-settings-save" class="button button--primary" type="button">Save account</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="mailbox-panel" class="mailbox-panel glass-card" hidden aria-label="Private campaign mailbox">
+    <div class="panel-heading"><div><p class="eyebrow">Private campaign correspondence</p><h2>Mailbox</h2><small>Players can write only to the DM. The DM can reply to any player.</small></div><button id="mailbox-close" class="text-button" type="button">Close</button></div>
+    <div class="mailbox-layout">
+      <form id="mailbox-compose" class="mailbox-compose">
+        <h3>New message</h3>
+        <label id="mailbox-recipient-control">To <select id="mailbox-recipient" required></select></label>
+        <label>Type <select id="mailbox-kind"><option value="message">Message</option><option value="item_request">Custom item request</option><option value="spell_request">Custom spell request</option><option value="override_request">Override request</option></select></label>
+        <label>Subject <input id="mailbox-subject" maxlength="160" required placeholder="What do you need?"></label>
+        <label>Details <textarea id="mailbox-body" rows="6" maxlength="10000" required placeholder="Include the complete request or message for the DM."></textarea></label>
+        <button class="button button--primary" type="submit">Send privately</button>
+      </form>
+      <div class="mailbox-inbox">
+        <div class="mailbox-inbox-heading"><h3>Messages</h3><select id="mailbox-filter"><option value="all">All</option><option value="inbox">Received</option><option value="sent">Sent</option><option value="requests">Requests</option><option value="unread">Unread</option></select></div>
+        <div id="mailbox-list" class="mailbox-list"></div>
+      </div>
+    </div>
+  </section>
 
   <section id="quick-dice-panel" class="quick-dice-panel glass-card" hidden aria-label="Quick dice roller">
     <div class="quick-dice-heading">
@@ -196,6 +237,7 @@ eleventyExcludeFromCollections: true
   <form id="sheet-form" class="sheet" data-mode="play" hidden>
     <section class="character-hero glass-card">
       <div id="character-monogram" class="character-monogram" aria-hidden="true">?</div>
+      <img id="character-portrait" class="character-portrait" alt="" hidden>
       <div class="character-title">
         <label class="field-label" for="character-name">Character</label>
         <input id="character-name" class="title-input" data-field="identity.name" data-dm-only autocomplete="off" aria-label="Character name">
@@ -308,6 +350,8 @@ eleventyExcludeFromCollections: true
             <span>Background</span>
             <strong id="background-summary-name"></strong>
             <small id="background-summary-description"></small>
+            <div id="background-mechanics" class="background-mechanics"></div>
+            <button id="background-apply-training" class="button button--secondary" data-dm-only type="button" hidden>Apply skills &amp; training</button>
           </div>
           <label id="background-editor" class="builder-background">Background
             <input id="character-background" data-field="training.background" data-dm-only list="background-options" placeholder="Choose or enter a background" autocomplete="off">
@@ -332,7 +376,10 @@ eleventyExcludeFromCollections: true
         <section id="attacks-card" class="glass-card section-card" data-layout-id="attacks">
           <div class="section-heading">
             <div><p class="eyebrow">Combat</p><h2>Attacks &amp; Weapons</h2></div>
-            <button id="add-attack-button" class="button button--secondary" data-dm-only type="button">Add attack</button>
+            <div class="section-heading-actions">
+              <button id="weapon-browser-open" class="button button--secondary" type="button">Browse weapons</button>
+              <button id="add-attack-button" class="button button--secondary" data-dm-only type="button">Add custom</button>
+            </div>
           </div>
           <div id="attacks-list" class="attacks-list"></div>
           <p id="attacks-empty" class="attacks-empty">No attacks added yet.</p>
@@ -516,6 +563,10 @@ eleventyExcludeFromCollections: true
           <div class="section-heading inventory-section-heading">
             <div><p class="eyebrow">Carried</p><h2>Inventory</h2></div>
             <div class="inventory-heading-actions">
+              <div class="inventory-browser-actions">
+                <button id="inventory-browser-open" class="button button--secondary" type="button">Browse inventory</button>
+                <button id="bag-browser-open" class="button button--secondary" type="button">Open party bag</button>
+              </div>
               <div id="inventory-catalog-picker" class="inventory-catalog-picker">
                 <label class="sr-only" for="inventory-catalog-search">Search the inventory catalogue</label>
                 <input id="inventory-catalog-search" type="search" autocomplete="off" placeholder="Search gear, armor, tools, loot…" aria-autocomplete="list" aria-controls="inventory-catalog-results" aria-expanded="false">
@@ -675,6 +726,16 @@ eleventyExcludeFromCollections: true
         <p class="spell-browser-placeholder">Select a spell to read its complete entry.</p>
       </article>
     </div>
+  </aside>
+
+  <div id="equipment-browser-backdrop" class="portal-modal-backdrop" hidden></div>
+  <aside id="equipment-browser-panel" class="equipment-browser-panel glass-card" role="dialog" aria-modal="true" aria-labelledby="equipment-browser-title" hidden>
+    <header>
+      <div><p class="eyebrow" id="equipment-browser-eyebrow">Equipment</p><h2 id="equipment-browser-title">Browse inventory</h2><small id="equipment-browser-note">Search and inspect campaign equipment.</small></div>
+      <button id="equipment-browser-close" class="spell-browser-close" type="button" aria-label="Close equipment browser">×</button>
+    </header>
+    <label class="equipment-browser-search">Search <input id="equipment-browser-search" type="search" autocomplete="off" placeholder="Name, type, property, notes…"></label>
+    <div id="equipment-browser-results" class="equipment-browser-results"></div>
   </aside>
 
   <aside id="roll-history-panel" class="roll-history-panel glass-card" aria-label="Dice roll history" hidden>

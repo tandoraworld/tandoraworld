@@ -1,4 +1,5 @@
 .tandora-toolbar {
+  background: none !important; padding: 0 !important; position: static !important;
   display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1rem;
   a {
     padding: .35rem .8rem; border-radius: 999px; text-decoration: none !important;

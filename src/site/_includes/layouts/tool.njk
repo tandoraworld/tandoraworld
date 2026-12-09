@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · Tandora</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/tools/sheets.css">
+</head>
+<body>
+  <header class="tl-top">
+    <nav aria-label="Table tools">
+      <a href="/">Wiki</a>
+      <a href="/spellbook/">Spellbook</a>
+      <a href="/cheat-sheets/"{% if section == "sheets" %} aria-current="page"{% endif %}>Cheat Sheets</a>
+      <a href="/how-to-play/"{% if section == "guide" %} aria-current="page"{% endif %}>How to Play</a>
+    </nav>
+    {% if printable %}<button type="button" class="tl-print" onclick="window.print()">Print</button>{% endif %}
+  </header>
+  <main class="tl-sheet">
+    {{ content | safe }}
+  </main>
+</body>
+</html>

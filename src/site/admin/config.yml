@@ -2,8 +2,8 @@
 # Edits commit straight to GitHub; Vercel rebuilds the site.
 backend:
   name: github
-  repo: tandoraworld/tandoraworld
-  branch: campaign-2   # change to main if this branch is merged
+  repo: Spiritual-Experience-Institute/tandoraworld
+  branch: main
 
 media_folder: src/site/img/user/Tandora/System/Picture Assets
 public_folder: /img/user/Tandora/System/Picture Assets

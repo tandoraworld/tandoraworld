@@ -1,0 +1,801 @@
+---
+layout: layouts/players.njk
+title: Player Portal
+permalink: /players/index.html
+eleventyExcludeFromCollections: true
+---
+
+<section id="loading-view" class="center-card" aria-live="polite">
+  <div class="sigil-loader" aria-hidden="true">T</div>
+  <p>Opening the gates…</p>
+</section>
+
+<section id="setup-view" class="center-card" hidden>
+  <p class="eyebrow">One last step</p>
+  <h1>The portal is ready to connect</h1>
+  <p>The site owner needs to add the Supabase project URL and public anonymous key to the Vercel deployment settings.</p>
+  <p class="muted">No private service key belongs in the website.</p>
+</section>
+
+<section id="login-view" class="login-layout" hidden>
+  <div class="login-intro">
+    <p class="eyebrow">Private campaign access</p>
+    <h1>Your story continues here.</h1>
+    <p>Track health, spell slots, inventory, conditions, and field notes while the world moves around you.</p>
+    <ul class="login-promises" aria-label="Portal features">
+      <li><span aria-hidden="true">✦</span> Saved between sessions</li>
+      <li><span aria-hidden="true">✦</span> Visible only to you and the DM</li>
+      <li><span aria-hidden="true">✦</span> Updated live at the table</li>
+    </ul>
+  </div>
+
+  <form id="login-form" class="glass-card login-card">
+    <div>
+      <p class="eyebrow">Adventurer sign-in</p>
+      <h2>Enter Tandora</h2>
+    </div>
+    <label>
+      Email
+      <input id="login-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+    </label>
+    <label>
+      Password
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="Your password">
+    </label>
+    <p id="login-error" class="form-error" role="alert" hidden></p>
+    <button id="login-button" class="button button--primary button--wide" type="submit">Sign in</button>
+    <button id="reset-button" class="text-button" type="button">Email me a password-reset link</button>
+    <p class="fine-print">Accounts are created by the DM. There is no public registration.</p>
+  </form>
+</section>
+
+<section id="recovery-view" class="center-card" hidden>
+  <form id="recovery-form" class="glass-card login-card">
+    <p class="eyebrow">Password recovery</p>
+    <h1>Choose a new password</h1>
+    <label>
+      New password
+      <input id="recovery-password" type="password" autocomplete="new-password" minlength="10" required>
+    </label>
+    <p id="recovery-error" class="form-error" role="alert" hidden></p>
+    <button class="button button--primary button--wide" type="submit">Update password</button>
+  </form>
+</section>
+
+<section id="portal-view" class="dashboard" hidden>
+  <div class="dashboard-bar glass-card">
+    <div>
+      <span id="role-badge" class="role-badge">Player</span>
+      <strong id="welcome-name">Welcome</strong>
+      <span id="sheet-permission-note" class="permission-note"></span>
+    </div>
+    <div class="save-cluster">
+      <button id="helper-mode-toggle" class="button helper-mode-toggle" type="button" aria-pressed="false"><span>Guide</span><strong>Off</strong></button>
+      <button id="sheet-mode-toggle" class="button sheet-mode-toggle" type="button" aria-pressed="false"><strong>Play</strong></button>
+      <button id="dice-mode-toggle" class="button dice-mode-toggle" type="button" aria-pressed="false"><span>Dice</span><strong>Digital</strong></button>
+      <button id="quick-dice-toggle" class="button quick-dice-toggle" type="button" aria-expanded="false"><span>Quick Dice</span><strong>Roll</strong></button>
+      <button id="bestiary-toggle" class="button bestiary-toggle" type="button" hidden><span>DM tools</span><strong>Bestiary &amp; NPCs</strong></button>
+      <button id="mailbox-toggle" class="button mailbox-toggle" type="button" aria-expanded="false"><span>Mailbox</span><strong id="mailbox-unread-count">0</strong></button>
+      <button id="account-settings-toggle" class="button account-settings-toggle" type="button" aria-expanded="false"><span>Account</span><strong>Profile</strong></button>
+      <button id="roll-history-toggle" class="button roll-history-toggle" type="button"><span>Roll history</span><strong id="roll-history-count">0</strong></button>
+      <button id="message-history-toggle" class="button message-history-toggle" type="button" hidden><span>Message history</span><strong id="message-history-count">0</strong></button>
+      <button id="private-death-history-toggle" class="button private-death-history-toggle" type="button" hidden><span>Secret saves</span><strong id="private-death-history-count">0</strong></button>
+      <button id="version-history-toggle" class="button version-history-toggle" type="button"><span>Sheet saves</span><strong id="version-history-count">0</strong></button>
+      <button id="layout-reset" class="button layout-reset" type="button"><span>Layout</span><strong>Reset</strong></button>
+      <span id="save-state" class="save-state" role="status">All changes saved</span>
+    </div>
+  </div>
+
+  <section id="account-settings-panel" class="account-settings-panel glass-card" hidden aria-label="Account settings">
+    <div class="panel-heading"><div><p class="eyebrow">Your portal identity</p><h2>Account &amp; Portrait</h2></div><button id="account-settings-close" class="text-button" type="button">Close</button></div>
+    <div class="account-settings-grid">
+      <div class="account-portrait-preview"><img id="account-portrait-preview" alt="Your current character portrait" hidden><span id="account-portrait-monogram">?</span></div>
+      <div class="account-settings-fields">
+        <label>Display name <input id="account-display-name" maxlength="80" autocomplete="nickname"></label>
+        <label>Sheet theme
+          <select id="account-theme">
+            <option value="tandora">Tandora Gold</option>
+            <option value="moonlit">Moonlit Blue</option>
+            <option value="verdant">Verdant</option>
+            <option value="ember">Ember</option>
+            <option value="amethyst">Amethyst</option>
+          </select>
+        </label>
+        <label>Character portrait <input id="account-portrait-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+        <small>PNG, JPG, WebP, or GIF up to 5 MB. The portrait appears on your sheet and anywhere the DM makes you visible on the campaign roster.</small>
+        <button id="account-settings-save" class="button button--primary" type="button">Save account</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="mailbox-panel" class="mailbox-panel glass-card" hidden aria-label="Private campaign mailbox">
+    <div class="panel-heading"><div><p class="eyebrow">Private campaign correspondence</p><h2>Mailbox</h2><small>Players can write only to the DM. The DM can reply to any player.</small></div><button id="mailbox-close" class="text-button" type="button">Close</button></div>
+    <div class="mailbox-layout">
+      <form id="mailbox-compose" class="mailbox-compose">
+        <h3>New message</h3>
+        <label id="mailbox-recipient-control">To <select id="mailbox-recipient" required></select></label>
+        <label>Type <select id="mailbox-kind"><option value="message">Message</option><option value="item_request">Custom item request</option><option value="spell_request">Custom spell request</option><option value="override_request">Override request</option></select></label>
+        <label>Subject <input id="mailbox-subject" maxlength="160" required placeholder="What do you need?"></label>
+        <label>Details <textarea id="mailbox-body" rows="6" maxlength="10000" required placeholder="Include the complete request or message for the DM."></textarea></label>
+        <button class="button button--primary" type="submit">Send privately</button>
+      </form>
+      <div class="mailbox-inbox">
+        <div class="mailbox-inbox-heading"><h3>Messages</h3><select id="mailbox-filter"><option value="all">All</option><option value="inbox">Received</option><option value="sent">Sent</option><option value="requests">Requests</option><option value="unread">Unread</option></select></div>
+        <div id="mailbox-list" class="mailbox-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="quick-dice-panel" class="quick-dice-panel glass-card" hidden aria-label="Quick dice roller">
+    <div class="quick-dice-heading">
+      <div><p class="eyebrow">Any roll</p><h2>Quick Dice</h2></div>
+      <button id="quick-dice-close" class="text-button" type="button">Close</button>
+    </div>
+    <div class="quick-dice-presets" aria-label="Common dice presets">
+      {% for die in [4,6,8,10,12,20,100] %}<button type="button" data-dice-preset="1d{{ die }}">d{{ die }}</button>{% endfor %}
+      <button type="button" data-dice-preset="2d4 + 2" data-dice-label="Potion of Healing">Healing potion</button>
+      <button type="button" data-dice-preset="4d4 + 4" data-dice-label="Potion of Greater Healing">Greater potion</button>
+      <button type="button" data-dice-preset="8d4 + 8" data-dice-label="Potion of Superior Healing">Superior potion</button>
+      <button type="button" data-dice-preset="10d4 + 20" data-dice-label="Potion of Supreme Healing">Supreme potion</button>
+    </div>
+    <div class="quick-dice-builder">
+      <label>Roll name <input id="quick-dice-label" autocomplete="off" placeholder="Healing, damage, random table…"></label>
+      <label>Dice expression <input id="quick-dice-expression" autocomplete="off" value="1d20" placeholder="2d4 + 1d6 + 3"></label>
+      <button id="quick-dice-roll" class="button button--primary" type="button">Roll dice</button>
+    </div>
+    <small id="quick-dice-note">Combine dice and modifiers, for example 2d4 + 2, 3d6 + 1d8, or 1d100.</small>
+  </section>
+
+  <div id="physical-roll-backdrop" class="physical-roll-backdrop" hidden></div>
+  <section id="physical-roll-panel" class="physical-roll-panel glass-card" hidden role="dialog" aria-modal="true" aria-labelledby="physical-roll-title">
+    <header><div><p class="eyebrow">Physical dice</p><h2 id="physical-roll-title">Enter your roll</h2></div><button id="physical-roll-cancel" class="text-button" type="button">Cancel</button></header>
+    <p id="physical-roll-instructions"></p>
+    <form id="physical-roll-form">
+      <div id="physical-roll-fields" class="physical-roll-fields"></div>
+      <button class="button button--primary" type="submit">Record result</button>
+    </form>
+  </section>
+
+  <section id="helper-mode-panel" class="helper-mode-panel glass-card" hidden aria-label="New player guide">
+    <div class="helper-mode-copy">
+      <p class="eyebrow">New-player guide</p>
+      <strong id="helper-mode-tip">What are you trying to do?</strong>
+      <small>Choose an action and the portal will take you to the right controls.</small>
+    </div>
+    <div class="helper-mode-actions">
+      <button type="button" data-helper-target="attacks-card">Make an attack</button>
+      <button type="button" data-helper-target="spellbook-card">Cast a spell</button>
+      <button type="button" data-helper-target="skills-card">Make a skill check</button>
+      <button type="button" data-helper-target="vitals-card">Change HP</button>
+      <button type="button" data-helper-target="inventory-card">Use an item</button>
+    </div>
+  </section>
+
+  <div id="dm-panel" class="dm-panel glass-card" hidden>
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Dungeon Master</p>
+        <h2>Campaign roster</h2>
+      </div>
+      <span id="roster-count" class="count-chip">0 players</span>
+    </div>
+    <div id="roster-list" class="roster-list"></div>
+    <section id="public-roster-admin" class="public-roster-admin" hidden>
+      <div><strong>Player-visible roster</strong><small>Choose exactly which PC, NPC, and monster names players may see. This never grants sheet access.</small></div>
+      <div id="public-roster-admin-list" class="public-roster-admin-list"></div>
+    </section>
+    <div id="player-edit-access" class="player-edit-access" hidden>
+      <div>
+        <strong id="player-edit-access-title">Player editing locked</strong>
+        <small id="player-edit-access-note">Select a character to manage full-sheet editing.</small>
+      </div>
+      <label class="player-edit-toggle">
+        <input id="player-full-edit-toggle" type="checkbox">
+        <span>Allow this player to edit the full character sheet</span>
+      </label>
+    </div>
+    <div id="full-npc-roll-privacy" class="player-edit-access npc-roll-privacy" hidden>
+      <div>
+        <strong>Full NPC roll privacy</strong>
+        <small>Private rolls remain visible to the DM but are never broadcast to players or added to their shared roll history.</small>
+      </div>
+      <label class="player-edit-toggle">
+        <input id="full-npc-hide-rolls" type="checkbox">
+        <span>Hide every roll from players</span>
+      </label>
+    </div>
+  </div>
+
+  <section id="public-campaign-roster" class="public-campaign-roster glass-card" hidden aria-label="Campaign characters">
+    <div class="section-heading">
+      <div><p class="eyebrow">Known faces</p><h2>Campaign Roster</h2></div>
+      <span id="public-campaign-roster-count" class="count-chip">0 visible</span>
+    </div>
+    <div id="public-campaign-roster-list" class="public-campaign-roster-list"></div>
+  </section>
+
+  <section id="dm-creature-roster" class="dm-creature-roster glass-card" hidden aria-label="Active NPC and monster roster">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">At the table</p>
+        <h2>Active NPCs &amp; Monsters</h2>
+        <small>Open a play-ready sheet for roleplay or combat.</small>
+      </div>
+      <span id="dm-creature-roster-count" class="count-chip">0 active</span>
+    </div>
+    <div id="dm-creature-roster-list" class="dm-creature-roster-list"></div>
+    <p id="dm-creature-roster-empty" class="dm-creature-roster-empty">No NPCs or monsters are active. Open Bestiary &amp; NPCs and check <strong>Show in active roster</strong> on a saved creature.</p>
+    <div id="dm-creature-controller" class="dm-creature-controller" hidden></div>
+  </section>
+
+  <section id="empty-sheet" class="center-card" hidden>
+    <p class="eyebrow">No character assigned</p>
+    <h2>Your account is ready.</h2>
+    <p>Ask the DM to create or assign your character sheet.</p>
+  </section>
+
+  <form id="sheet-form" class="sheet" data-mode="play" hidden>
+    <section class="character-hero glass-card">
+      <div id="character-monogram" class="character-monogram" aria-hidden="true">?</div>
+      <img id="character-portrait" class="character-portrait" alt="" hidden>
+      <div class="character-title">
+        <label class="field-label" for="character-name">Character</label>
+        <input id="character-name" class="title-input" data-field="identity.name" data-dm-only autocomplete="off" aria-label="Character name">
+        <div class="identity-line">
+          <select id="identity-race" data-field="identity.race" data-dm-only aria-label="Race"><option value="">Choose race</option></select>
+          <select id="identity-subrace" data-field="identity.subrace" data-dm-only aria-label="Subrace"><option value="">Choose subrace</option></select>
+          <span aria-hidden="true">•</span>
+          <select id="identity-class" data-field="identity.className" data-dm-only aria-label="Class"><option value="">Choose class</option></select>
+          <select id="identity-subclass" data-field="identity.subclass" data-dm-only aria-label="Subclass"><option value="">Choose subclass</option></select>
+          <label class="level-field">Level <input data-field="identity.level" data-dm-only type="number" min="1" max="20" inputmode="numeric"></label>
+        </div>
+      </div>
+      <div class="campaign-meta">
+        <label>Player <input data-field="identity.player" data-dm-only autocomplete="off"></label>
+        <label>Campaign <input data-field="identity.campaign" data-dm-only autocomplete="off"></label>
+      </div>
+    </section>
+
+    <div class="sheet-grid">
+      <div id="sheet-column-main" class="sheet-column sheet-column--main" data-layout-column="main">
+        <section id="vitals-card" class="glass-card section-card" data-layout-id="vitals" data-layout-fixed="true">
+          <div class="section-heading">
+            <div><p class="eyebrow">At a glance</p><h2>Vitals</h2></div>
+            <div class="vitals-rest-actions"><button id="short-rest-button" class="button button--secondary" type="button">Short rest</button><button id="long-rest-button" class="button button--secondary" type="button">Long rest</button></div>
+          </div>
+          <div class="vitals-grid">
+            <label class="stat-tile stat-tile--effective"><span>Armor class</span><strong id="armor-class-total">10</strong><span class="stat-tile-base">Base <input data-field="vitals.armorClass" data-dm-only type="number" inputmode="numeric"></span><small id="armor-class-bonus"></small></label>
+            <label class="stat-tile stat-tile--effective"><span>Speed</span><strong id="speed-total">30 ft</strong><span class="stat-tile-base">Base <span class="input-suffix"><input data-field="vitals.speed" data-dm-only type="number" inputmode="numeric"><small>ft</small></span></span><small id="speed-bonus"></small></label>
+            <label class="stat-tile stat-tile--effective"><span>Initiative</span><strong id="initiative-total">+0</strong><span class="stat-tile-base">Base <input data-field="vitals.initiative" data-dm-only type="number" inputmode="numeric"></span><small id="initiative-bonus"></small></label>
+            <label class="stat-tile stat-tile--effective"><span>Passive perception</span><strong id="passive-perception-total">10</strong><span class="stat-tile-base">Base <input data-field="vitals.passivePerception" data-dm-only type="number" inputmode="numeric"></span><small id="passive-perception-bonus"></small></label>
+            <label class="stat-tile"><span>Proficiency</span><div class="input-prefix"><small>+</small><input data-field="vitals.proficiencyBonus" data-dm-only type="number" inputmode="numeric"></div></label>
+            <div id="inspiration-tile" class="stat-tile inspiration-tile">
+              <button id="inspiration-toggle" class="inspiration-toggle" type="button" aria-pressed="false"><span>Inspiration</span><strong aria-hidden="true">✦</strong><small>Available</small></button>
+              <div class="inspiration-die-controls">
+                <label><span class="sr-only">Inspiration die</span><select id="inspiration-die" data-field="settings.inspirationDie" data-dm-only aria-label="Inspiration die"><option value="0">Advantage</option>{% for die in [4,6,8,10,12,20,100] %}<option value="{{ die }}">d{{ die }}</option>{% endfor %}</select></label>
+                <button id="roll-inspiration" type="button">Roll</button>
+                <label id="inspiration-held-control" class="inspiration-held-control"><span>Held</span><input id="inspiration-held" data-field="inspirationHeld" type="number" min="0" step="1" inputmode="numeric" aria-label="Held inspiration result"></label>
+              </div>
+            </div>
+          </div>
+          <div class="derived-vitals-controls" data-dm-only>
+            <strong>Automatic vitals</strong>
+            <small>Uncheck a value to use the number entered above as a DM override.</small>
+            <label><input type="checkbox" data-auto-vital="speed" data-dm-only> Speed</label>
+            <label><input type="checkbox" data-auto-vital="initiative" data-dm-only> Initiative</label>
+            <label><input type="checkbox" data-auto-vital="passivePerception" data-dm-only> Passive Perception</label>
+            <label><input type="checkbox" data-auto-vital="proficiencyBonus" data-dm-only> Proficiency</label>
+          </div>
+
+          <div class="health-panel">
+            <div class="health-heading">
+              <div><span>Hit points</span><strong><span id="hp-current-display">0</span> / <span id="hp-max-display">0</span></strong></div>
+              <label>Temporary HP <input data-field="vitals.tempHp" type="number" min="0" inputmode="numeric"></label>
+            </div>
+            <div class="health-track"><span id="health-fill"></span></div>
+            <div class="health-controls">
+              <label>Amount <input id="hp-amount" type="number" min="0" value="1" inputmode="numeric"></label>
+              <button class="button button--danger" data-hp-action="damage" type="button">Damage</button>
+              <button class="button button--heal" data-hp-action="heal" type="button">Heal</button>
+              <label class="compact-field">Current <input data-field="vitals.currentHp" type="number" min="0" inputmode="numeric"></label>
+              <label class="compact-field">Maximum <input data-field="vitals.maxHp" data-dm-only type="number" min="1" inputmode="numeric"></label>
+            </div>
+            <div class="hp-calculation-controls">
+              <label class="auto-rules-toggle"><input id="auto-hit-points" data-dm-only type="checkbox"> Auto-calculate maximum HP from class, level, and CON</label>
+              <label class="hp-adjustment">Adjustment <input id="hp-adjustment" data-field="settings.hitPointAdjustment" data-dm-only type="number" step="1" inputmode="numeric" value="0"></label>
+              <small id="hp-rules-note">Manual maximum HP enabled</small>
+            </div>
+          </div>
+        </section>
+
+        <section id="class-resources-card" class="glass-card section-card class-resources-card" data-layout-id="class-resources" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">Limited abilities</p><h2>Class Resources</h2></div>
+            <small>Maximums follow class, subclass, level, and abilities</small>
+          </div>
+          <div id="class-resources-list" class="class-resources-list"></div>
+        </section>
+
+        <section id="abilities-card" class="glass-card section-card" data-layout-id="abilities">
+          <div class="section-heading"><div><p class="eyebrow">Core traits</p><h2>Abilities</h2></div></div>
+          <div class="abilities-grid">
+            {% for ability in ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] %}
+            <div class="ability-card">
+              <span>{{ ability }}</span>
+              <strong data-modifier="abilities.{{ ability }}">+0</strong>
+              <label><span class="sr-only">{{ ability }} score</span><input data-field="abilities.{{ ability }}" data-dm-only type="number" min="1" max="30" inputmode="numeric"></label>
+              <button class="ability-check-button" data-ability-check="{{ ability }}" type="button">Check</button>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        <section id="skills-card" class="glass-card section-card" data-layout-id="skills">
+          <div class="section-heading">
+            <div><p class="eyebrow">Core traits</p><h2>Skills</h2></div>
+            <small>DM sets proficiency · Everyone can set advantage</small>
+          </div>
+          <div id="skills-list" class="checks-list"></div>
+        </section>
+
+        <section id="background-training-card" class="glass-card section-card" data-layout-id="background-training">
+          <div class="section-heading">
+            <div><p class="eyebrow">Character creation</p><h2>Background &amp; Training</h2></div>
+            <div class="training-heading-actions">
+              <span class="dm-lock-badge">DM controlled</span>
+              <button id="training-edit-toggle" class="button button--secondary" type="button" hidden>Edit choices</button>
+            </div>
+          </div>
+          <div id="background-summary" class="training-summary-card" hidden tabindex="0">
+            <span>Background</span>
+            <strong id="background-summary-name"></strong>
+            <small id="background-summary-description"></small>
+            <div id="background-mechanics" class="background-mechanics"></div>
+            <button id="background-apply-training" class="button button--secondary" data-dm-only type="button" hidden>Apply skills &amp; training</button>
+          </div>
+          <label id="background-editor" class="builder-background">Background
+            <input id="character-background" data-field="training.background" data-dm-only list="background-options" placeholder="Choose or enter a background" autocomplete="off">
+          </label>
+          <datalist id="background-options"></datalist>
+          <div id="training-editors" class="training-editors"></div>
+
+          <section class="life-legend">
+            <div class="life-legend-heading">
+              <div><p class="eyebrow">Personal chronicle</p><h3>Life &amp; Legend</h3></div>
+              <small>Details, memories, rumors, and truths</small>
+            </div>
+            <div id="life-legend-list" class="life-legend-list"></div>
+            <div class="life-legend-editor">
+              <label for="life-legend-entry">Add to the chronicle</label>
+              <textarea id="life-legend-entry" rows="3" placeholder="A remembered place, a private fear, a hard-won truth…"></textarea>
+              <button id="life-legend-add" class="button button--secondary" type="button">Add entry</button>
+            </div>
+          </section>
+        </section>
+
+        <section id="attacks-card" class="glass-card section-card" data-layout-id="attacks">
+          <div class="section-heading">
+            <div><p class="eyebrow">Combat</p><h2>Attacks &amp; Weapons</h2></div>
+            <div class="section-heading-actions">
+              <button id="weapon-browser-open" class="button button--secondary" type="button">Browse weapons</button>
+              <button id="add-attack-button" class="button button--secondary" data-dm-only type="button">Add custom</button>
+            </div>
+          </div>
+          <div id="attacks-list" class="attacks-list"></div>
+          <p id="attacks-empty" class="attacks-empty">No attacks added yet.</p>
+          <datalist id="standard-weapon-options"></datalist>
+          <p class="attack-help">Enter a standard weapon name to prefill its editable damage, type, range, and properties. Damage accepts entries such as <code>1d8 + 3</code>.</p>
+        </section>
+
+        <section id="companions-card" class="glass-card section-card" data-layout-id="companions">
+          <div class="section-heading">
+            <div><p class="eyebrow">Allies</p><h2>Companions &amp; Familiars</h2></div>
+            <div class="companion-heading-actions" data-dm-only>
+              <select id="companion-preset" data-dm-only aria-label="Companion preset">
+                <option value="blank">Custom companion</option>
+                <option value="cat">Cat familiar</option>
+              </select>
+              <button id="add-companion-button" class="button button--secondary" data-dm-only type="button">Add companion</button>
+            </div>
+          </div>
+          <div id="companions-list" class="companions-list"></div>
+          <p id="companions-empty" class="companions-empty">No companions or familiars added yet.</p>
+          <p class="companion-help">The DM defines each companion's full stat block, attacks, inventory, and optional spellcasting. Players can manage live HP, conditions, carried items, rolls, availability, and field notes.</p>
+        </section>
+
+        <section id="party-companions-panel" class="glass-card section-card party-companions-panel" data-layout-id="party-companions" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">Travelling allies</p><h2>Party Companions</h2></div>
+            <div class="party-companion-heading-actions">
+              <span id="party-companions-count" class="count-chip">0 shared</span>
+              <button id="party-companions-toggle" class="button button--secondary" type="button">Hide</button>
+            </div>
+          </div>
+          <div id="party-companions-content">
+            <p class="party-companions-note">Companions marked <strong>With the party</strong> appear here for every signed-in player.</p>
+            <div id="party-companions-list" class="party-companions-list"></div>
+          </div>
+        </section>
+
+        <section id="spellbook-card" class="glass-card section-card" data-layout-id="spellbook">
+          <div class="section-heading">
+            <div><p class="eyebrow">Magic</p><h2>Spellbook</h2></div>
+            <div class="spellbook-heading-actions">
+              <span id="spells-known-count" class="count-chip">0 known</span>
+              <label class="spells-known-override" data-dm-only>Known override <input id="spells-known-override" data-dm-only type="number" min="0" inputmode="numeric" placeholder="Auto"></label>
+              <button id="spell-browser-open" class="button button--secondary" type="button">Browse all spells</button>
+            </div>
+          </div>
+
+          <div class="spellbook-add" aria-label="Add a spell">
+            <label>Spell name <input id="new-spell-name" list="spell-catalog-options" autocomplete="off" placeholder="Cure Wounds"></label>
+            <label>Base level
+              <select id="new-spell-level">
+                <option value="0">Cantrip</option>
+                {% for level in [1,2,3,4,5,6,7,8,9] %}<option value="{{ level }}">Level {{ level }}</option>{% endfor %}
+              </select>
+            </label>
+            <button id="add-spell-button" class="button button--secondary" type="button">Add from catalog</button>
+            <button id="custom-spell-toggle" class="text-button spell-custom-toggle" type="button">Create a custom spell</button>
+            <small id="spell-catalog-note" class="spell-catalog-note">Choose a spell from Tandora’s 2014/legacy spell database.</small>
+            <datalist id="spell-catalog-options"></datalist>
+          </div>
+          <div class="spellcasting-totals">
+            <div><span>Spell attack</span><strong id="spell-attack-total">+0</strong><small id="spell-attack-item-bonus"></small></div>
+            <div><span>Spell save DC</span><strong id="spell-save-dc-total">10</strong><small id="spell-save-dc-item-bonus"></small></div>
+          </div>
+
+          <section id="custom-spell-builder" class="custom-spell-builder" hidden>
+            <div class="custom-spell-builder-heading">
+              <div><p class="eyebrow">Tandora homebrew</p><h3>New custom spell</h3></div>
+              <button id="custom-spell-cancel" class="text-button" type="button">Cancel</button>
+            </div>
+            <div class="custom-spell-fields">
+              <label>Spell name <input id="custom-spell-name" autocomplete="off" placeholder="Emberglass Ward"></label>
+              <label>Level
+                <select id="custom-spell-level">
+                  <option value="0">Cantrip</option>
+                  {% for level in [1,2,3,4,5,6,7,8,9] %}<option value="{{ level }}">Level {{ level }}</option>{% endfor %}
+                </select>
+              </label>
+              <label>School <input id="custom-spell-school" autocomplete="off" placeholder="Abjuration"></label>
+              <label>Casting time <input id="custom-spell-cast" autocomplete="off" placeholder="1 action"></label>
+              <label>Range <input id="custom-spell-range" autocomplete="off" placeholder="60 feet"></label>
+              <label>Duration <input id="custom-spell-duration" autocomplete="off" placeholder="Concentration, up to 1 minute"></label>
+              <label>Components <input id="custom-spell-components" autocomplete="off" placeholder="V, S, M"></label>
+              <label>Material component <input id="custom-spell-material" autocomplete="off" placeholder="A shard of amber"></label>
+              <label>Source / book <input id="custom-spell-book" autocomplete="off" placeholder="Tandora Homebrew"></label>
+              <label>Class lists <input id="custom-spell-classes" autocomplete="off" placeholder="Druid, Ranger"></label>
+              <label>Saving throw <input id="custom-spell-save" autocomplete="off" placeholder="DEX"></label>
+              <label>Spell attack <select id="custom-spell-attack"><option value="">None</option><option value="melee">Melee</option><option value="ranged">Ranged</option></select></label>
+              <label>Damage dice <input id="custom-spell-damage" autocomplete="off" placeholder="3d8"></label>
+              <label>Damage type <input id="custom-spell-damage-type" autocomplete="off" placeholder="Radiant"></label>
+              <label>Healing dice <input id="custom-spell-healing" autocomplete="off" placeholder="1d8 + spellcasting ability modifier"></label>
+              <label>Successful save <select id="custom-spell-save-damage"><option value="none">No damage</option><option value="half">Half damage</option><option value="full">Full damage</option></select></label>
+              <label class="custom-spell-checkbox"><input id="custom-spell-concentration" type="checkbox"> Concentration</label>
+              <label class="custom-spell-checkbox"><input id="custom-spell-ritual" type="checkbox"> Ritual</label>
+              <label class="custom-spell-wide">Full description <textarea id="custom-spell-description" rows="5" placeholder="Describe the complete effect, targets, rolls, and limits."></textarea></label>
+              <label class="custom-spell-wide">At higher levels <textarea id="custom-spell-upcast" rows="3" placeholder="Describe how the spell changes when cast with a higher-level slot."></textarea></label>
+            </div>
+            <button id="custom-spell-add" class="button button--secondary" type="button">Add custom spell</button>
+          </section>
+
+          <div id="spellbook-list" class="spellbook-list"></div>
+          <p id="spellbook-empty" class="spellbook-empty">No spells added yet.</p>
+
+          <div class="slot-heading">
+            <div><h3>Spell slots</h3><small id="slot-rules-note">Used / Maximum</small></div>
+            <label class="auto-rules-toggle"><input id="auto-spell-slots" data-dm-only type="checkbox"> Auto-calculate from class and level</label>
+          </div>
+          <div id="spell-slots" class="spell-grid">
+            {% for level in [1,2,3,4,5,6,7,8,9] %}
+            <div class="spell-level">
+              <span>Level {{ level }}</span>
+              <label><span class="sr-only">Level {{ level }} used</span><input data-field="spellSlots.{{ level - 1 }}.used" type="number" min="0" inputmode="numeric"></label>
+              <span>/</span>
+              <label><span class="sr-only">Level {{ level }} maximum</span><input data-field="spellSlots.{{ level - 1 }}.max" type="number" min="0" inputmode="numeric"></label>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        <section id="notes-card" class="glass-card section-card" data-layout-id="notes">
+          <div class="section-heading"><div><p class="eyebrow">Field notes</p><h2>Notes</h2></div></div>
+          <label class="sr-only" for="character-notes">Character notes</label>
+          <textarea id="character-notes" data-field="notes" rows="9" placeholder="Clues, promises, plans, and session notes…"></textarea>
+        </section>
+      </div>
+
+      <aside id="sheet-column-side" class="sheet-column sheet-column--side" data-layout-column="side">
+        <section id="conditions-card" class="glass-card section-card" data-layout-id="conditions">
+          <div class="section-heading"><div><p class="eyebrow">Status</p><h2>Conditions</h2></div></div>
+          <div id="condition-chips" class="condition-chips"></div>
+          <p id="conditions-empty" class="conditions-empty">No active conditions.</p>
+          <div id="active-condition-descriptions" class="active-condition-descriptions"></div>
+          <details class="condition-picker">
+            <summary>Add or remove conditions</summary>
+            <div id="condition-options" class="condition-options"></div>
+            <div class="custom-condition-add">
+              <label for="custom-condition">Custom status</label>
+              <div><input id="custom-condition" placeholder="Marked, Bleeding…"><button id="add-custom-condition" class="button button--secondary" type="button">Add</button></div>
+            </div>
+          </details>
+          <label class="exhaustion-control" for="exhaustion-level">Exhaustion
+            <select id="exhaustion-level">
+              {% for level in [0,1,2,3,4,5,6] %}<option value="{{ level }}">{% if level == 0 %}None{% else %}Level {{ level }}{% endif %}</option>{% endfor %}
+            </select>
+          </label>
+          <div id="exhaustion-description" class="exhaustion-description"></div>
+        </section>
+
+        <section id="saving-throws-card" class="glass-card section-card" data-layout-id="saving-throws">
+          <div class="section-heading"><div><p class="eyebrow">Defenses</p><h2>Saving Throws</h2></div></div>
+          <div id="saving-throws-list" class="checks-list checks-list--compact"></div>
+        </section>
+
+        <section id="death-saves-card" class="glass-card section-card" data-layout-id="death-saves">
+          <div class="section-heading"><div><p class="eyebrow">When at 0 HP</p><h2>Death saves</h2></div></div>
+          <div id="public-death-save-state">
+            <div class="death-row"><span>Successes</span><div id="death-successes" class="death-pips" data-death-kind="successes"></div></div>
+            <div class="death-row"><span>Failures</span><div id="death-failures" class="death-pips" data-death-kind="failures"></div></div>
+          </div>
+          <div id="private-death-save-state" class="private-death-save-state" hidden>
+            <span aria-hidden="true">◈</span>
+            <strong>The veil is drawn</strong>
+            <small id="private-death-save-note">You make the roll. Only you receive the code phrase; only the DM sees the result.</small>
+          </div>
+          <div class="death-save-actions">
+            <button id="roll-death-save" class="button button--primary" type="button">Roll death save</button>
+            <button id="reset-death-saves" class="text-button" type="button">Reset visible saves</button>
+          </div>
+          <details id="death-save-privacy-config" class="death-save-privacy-config" data-dm-only>
+            <summary>DM: private save settings</summary>
+            <label class="death-save-private-toggle"><input id="private-death-saves-enabled" data-dm-only type="checkbox"> Use private digital death saves · player or DM may roll</label>
+            <label class="death-save-private-toggle"><input id="private-death-reveal-result" data-dm-only type="checkbox"> Let the rolling player privately see their d20 and outcome</label>
+            <label>Success code <input id="private-death-success-code" data-dm-only maxlength="160" placeholder="Long live the Black Pearl"></label>
+            <label>Failure code <input id="private-death-failure-code" data-dm-only maxlength="160" placeholder="Dead men tell no tales"></label>
+            <small>The player always receives the matching code phrase. If the private-result option is checked, that rolling player also sees their own d20 and outcome. Nothing is broadcast to other players. The DM may also roll from the character's sheet; the full result always goes to the DM ledger.</small>
+          </details>
+          <label id="death-lock-override-control" class="death-lock-override" data-dm-only><input id="death-lock-override" data-dm-only type="checkbox"> DM override: keep player sheet active at 0 HP</label>
+        </section>
+
+        <section id="inventory-card" class="glass-card section-card" data-layout-id="inventory">
+          <div class="section-heading inventory-section-heading">
+            <div><p class="eyebrow">Carried</p><h2>Inventory</h2></div>
+            <div class="inventory-heading-actions">
+              <div class="inventory-browser-actions">
+                <button id="inventory-browser-open" class="button button--secondary" type="button">Browse inventory</button>
+                <button id="bag-browser-open" class="button button--secondary" type="button">Open party bag</button>
+              </div>
+              <div id="inventory-catalog-picker" class="inventory-catalog-picker">
+                <label class="sr-only" for="inventory-catalog-search">Search the inventory catalogue</label>
+                <input id="inventory-catalog-search" type="search" autocomplete="off" placeholder="Search gear, armor, tools, loot…" aria-autocomplete="list" aria-controls="inventory-catalog-results" aria-expanded="false">
+                <div id="inventory-catalog-results" class="inventory-catalog-results" role="listbox" hidden></div>
+                <small id="inventory-catalog-note" class="inventory-catalog-note">Search standard gear or type a custom item name.</small>
+              </div>
+              <button id="add-inventory-item" class="button button--secondary" type="button">Add selected item</button>
+            </div>
+          </div>
+          <div id="inventory-summary" class="inventory-summary"></div>
+          <div id="inventory-list" class="inventory-list"></div>
+          <p id="inventory-empty" class="inventory-empty">No inventory items added yet.</p>
+          <section id="party-bag-panel" class="party-bag-panel" data-available="false">
+            <div class="bag-heading">
+              <div><p class="eyebrow">Party property</p><h3>Shared Bag of Holding</h3></div>
+              <label class="party-bag-carrier"><span>Current carrier</span><select id="party-bag-carrier" data-admin-only><option value="">Unassigned</option></select></label>
+            </div>
+            <p id="party-bag-carrier-note" class="party-bag-carrier-note">Loading the party bag…</p>
+            <div id="party-bag-status" class="bag-of-holding-status"></div>
+            <div id="party-bag-list" class="party-bag-list"></div>
+            <p id="party-bag-empty" class="inventory-empty" hidden>The shared bag is empty.</p>
+            <p class="bag-rules">A standard bag holds up to 500 lb and 64 cubic feet, while weighing 15 lb from the outside. Items are edited from their owner's inventory card.</p>
+          </section>
+          <p class="inventory-help">Every item remains on its owner's inventory. Choose <strong>Shared Bag of Holding</strong> as its location to also list it in the party bag. The DM can enable charges, roll tables, coin-flip outcomes, built-in spell slots, or stored spells only on items that need them.</p>
+        </section>
+
+        <section id="features-card" class="glass-card section-card" data-layout-id="features">
+          <div class="section-heading"><div><p class="eyebrow">Known talents</p><h2>Features</h2></div></div>
+          <section id="character-choices" class="character-choices" hidden>
+            <div class="choice-heading">
+              <h3>Character choices</h3>
+              <p>Selections used by the automatic feature descriptions.</p>
+            </div>
+            <div id="character-choices-list" class="character-choices-list"></div>
+          </section>
+          <div id="automatic-features" class="automatic-features"></div>
+          <p id="automatic-features-empty" class="feature-empty">Enter race, class, subclass, and level above to see automatic features.</p>
+          <div id="feature-notices" class="feature-notices" hidden></div>
+          <section class="custom-feature-section">
+            <div class="custom-feature-heading">
+              <div><p class="eyebrow">Beyond the rulebooks</p><h3>Custom &amp; Homebrew Features</h3></div>
+            </div>
+            <div id="custom-feature-cards" class="custom-feature-cards"></div>
+            <div id="custom-feature-builder" class="custom-feature-builder">
+              <div class="custom-feature-builder-heading">
+                <p>Create complete campaign boons, homebrew abilities, and character-specific features.</p>
+                <button id="add-custom-feature" class="button button--secondary" data-dm-only type="button">Add custom feature</button>
+              </div>
+              <div id="custom-feature-editors" class="custom-feature-editors"></div>
+            </div>
+          </section>
+        </section>
+      </aside>
+    </div>
+  </form>
+
+  <div id="bestiary-backdrop" class="portal-modal-backdrop" hidden></div>
+  <aside id="bestiary-panel" class="bestiary-panel glass-card" role="dialog" aria-modal="true" aria-labelledby="bestiary-title" hidden>
+    <header class="bestiary-header">
+      <div>
+        <p class="eyebrow">Private Dungeon Master workspace</p>
+        <h2 id="bestiary-title">Bestiary &amp; NPCs</h2>
+        <small>Monster Manual templates, full stat blocks, and fast customizable builds. Players cannot open or read this workspace.</small>
+      </div>
+      <div class="bestiary-header-actions">
+        <span id="bestiary-save-state" class="save-state">All creature changes saved</span>
+        <button id="bestiary-close" class="spell-browser-close" type="button" aria-label="Close Bestiary and NPCs">×</button>
+      </div>
+    </header>
+
+    <div class="bestiary-toolbar">
+      <label class="bestiary-search">Search
+        <input id="bestiary-search" type="search" autocomplete="off" placeholder="Name, type, CR, trait, action…">
+      </label>
+      <label>Kind
+        <select id="bestiary-kind-filter">
+          <option value="">All creatures</option>
+          <option value="monster">Monsters</option>
+          <option value="npc">NPCs</option>
+        </select>
+      </label>
+      <label>Type
+        <select id="bestiary-type-filter"><option value="">All types</option></select>
+      </label>
+      <label>CR
+        <select id="bestiary-cr-filter"><option value="">All CRs</option></select>
+      </label>
+      <div class="bestiary-create-controls">
+        <select id="bestiary-new-kind" aria-label="New creature kind">
+          <option value="npc">NPC</option>
+          <option value="monster">Monster</option>
+        </select>
+        <button id="bestiary-new-quick" class="button button--secondary" type="button">Quick build</button>
+        <button id="bestiary-new-full" class="button button--primary" type="button">Full sheet</button>
+      </div>
+    </div>
+
+    <div class="bestiary-layout">
+      <nav class="bestiary-library" aria-label="Bestiary library">
+        <div class="bestiary-tabs" role="tablist">
+          <button id="bestiary-tab-creatures" type="button" role="tab" aria-selected="true">My creatures</button>
+          <button id="bestiary-tab-templates" type="button" role="tab" aria-selected="false">Monster Manual</button>
+        </div>
+        <div class="bestiary-results-heading">
+          <strong id="bestiary-results-label">Saved creatures</strong>
+          <span id="bestiary-results-count">0</span>
+        </div>
+        <div id="bestiary-results" class="bestiary-results"></div>
+      </nav>
+      <main id="bestiary-detail" class="bestiary-detail" aria-live="polite">
+        <div class="bestiary-placeholder">
+          <span aria-hidden="true">✦</span>
+          <h3>Build someone—or something.</h3>
+          <p>Choose a saved creature, browse a Monster Manual template, or start a quick or full build above.</p>
+        </div>
+      </main>
+    </div>
+  </aside>
+
+  <div id="spell-browser-backdrop" class="portal-modal-backdrop" hidden></div>
+  <aside id="spell-browser-panel" class="spell-browser-panel glass-card" role="dialog" aria-modal="true" aria-labelledby="spell-browser-title" hidden>
+    <header>
+      <div>
+        <p class="eyebrow">Tandora arcana</p>
+        <h2 id="spell-browser-title">Spell compendium</h2>
+        <small>Read the complete spell before adding it to this character.</small>
+      </div>
+      <button id="spell-browser-close" class="spell-browser-close" type="button" aria-label="Close spell compendium">×</button>
+    </header>
+    <div class="spell-browser-filters">
+      <label class="spell-browser-search">Search
+        <input id="spell-browser-search" type="search" autocomplete="off" placeholder="Name, effect, component, source…">
+      </label>
+      <label>Level
+        <select id="spell-browser-level">
+          <option value="">All levels</option>
+          <option value="0">Cantrips</option>
+          {% for level in [1,2,3,4,5,6,7,8,9] %}<option value="{{ level }}">Level {{ level }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Class
+        <select id="spell-browser-class"><option value="">All classes</option></select>
+      </label>
+      <label>School
+        <select id="spell-browser-school"><option value="">All schools</option></select>
+      </label>
+    </div>
+    <div class="spell-browser-layout">
+      <section class="spell-browser-results-pane" aria-label="Spell results">
+        <div class="spell-browser-results-heading">
+          <strong>Spells</strong>
+          <span id="spell-browser-results-count">0 found</span>
+        </div>
+        <div id="spell-browser-results" class="spell-browser-results"></div>
+      </section>
+      <article id="spell-browser-detail" class="spell-browser-detail" aria-live="polite">
+        <p class="spell-browser-placeholder">Select a spell to read its complete entry.</p>
+      </article>
+    </div>
+  </aside>
+
+  <div id="equipment-browser-backdrop" class="portal-modal-backdrop" hidden></div>
+  <aside id="equipment-browser-panel" class="equipment-browser-panel glass-card" role="dialog" aria-modal="true" aria-labelledby="equipment-browser-title" hidden>
+    <header>
+      <div><p class="eyebrow" id="equipment-browser-eyebrow">Equipment</p><h2 id="equipment-browser-title">Browse inventory</h2><small id="equipment-browser-note">Search and inspect campaign equipment.</small></div>
+      <button id="equipment-browser-close" class="spell-browser-close" type="button" aria-label="Close equipment browser">×</button>
+    </header>
+    <label class="equipment-browser-search">Search <input id="equipment-browser-search" type="search" autocomplete="off" placeholder="Name, type, property, notes…"></label>
+    <div id="equipment-browser-results" class="equipment-browser-results"></div>
+  </aside>
+
+  <aside id="roll-history-panel" class="roll-history-panel glass-card" aria-label="Dice roll history" hidden>
+    <header>
+      <div><p class="eyebrow">Dice ledger</p><h2>Roll history</h2></div>
+      <button id="roll-history-close" class="roll-history-close" type="button" aria-label="Close roll history">×</button>
+    </header>
+    <label class="roll-history-creature-filter">
+      <input id="roll-history-creature-toggle" type="checkbox" checked>
+      <span><strong>Show NPC &amp; monster rolls</strong><small id="roll-history-filter-note">Creature rolls are visible.</small></span>
+    </label>
+    <div id="roll-history-list" class="roll-history-list"></div>
+    <div class="roll-history-footer">
+      <small id="roll-history-scope" data-live="false">This browser only · shared feed unavailable</small>
+      <button id="roll-history-clear" class="text-button" type="button">Clear history</button>
+    </div>
+  </aside>
+
+  <aside id="message-history-panel" class="message-history-panel glass-card" aria-label="DM message history" hidden>
+    <header>
+      <div><p class="eyebrow">Dungeon Master ledger</p><h2>Message history</h2></div>
+      <button id="message-history-close" class="message-history-close" type="button" aria-label="Close message history">×</button>
+    </header>
+    <div id="message-history-list" class="message-history-list"></div>
+    <div class="message-history-footer">
+      <small>Newest portal notices appear first · private to this DM browser</small>
+      <button id="message-history-clear" class="text-button" type="button">Clear history</button>
+    </div>
+  </aside>
+
+  <aside id="private-death-history-panel" class="private-death-history-panel glass-card" aria-label="Private death save ledger" hidden>
+    <header>
+      <div><p class="eyebrow">Behind the screen</p><h2>Secret Death Saves</h2></div>
+      <button id="private-death-history-close" class="message-history-close" type="button" aria-label="Close secret death saves">×</button>
+    </header>
+    <div id="private-death-history-list" class="private-death-history-list"></div>
+    <div class="message-history-footer">
+      <small>Raw rolls and outcomes are visible only to the DM · newest first</small>
+      <button id="private-death-history-clear" class="text-button" type="button">Clear all resolved saves</button>
+    </div>
+  </aside>
+
+  <aside id="version-history-panel" class="version-history-panel glass-card" aria-label="Character sheet saves" hidden>
+    <header>
+      <div><p class="eyebrow">Safekeeping</p><h2>Sheet saves</h2></div>
+      <button id="version-history-close" class="version-history-close" type="button" aria-label="Close sheet saves">×</button>
+    </header>
+    <div class="snapshot-create">
+      <label for="snapshot-label">Name this save</label>
+      <div>
+        <input id="snapshot-label" maxlength="80" placeholder="Before the Ember Vault" autocomplete="off">
+        <button id="snapshot-create" class="button button--secondary" type="button">Save current version</button>
+      </div>
+      <small>Named saves are stored securely with the character. A safety save is also created before every restore.</small>
+    </div>
+    <div id="version-history-list" class="version-history-list"></div>
+    <footer>
+      <small>Recover missing spells merges only absent spells. Full restore replaces the current sheet, subject to DM build locks.</small>
+    </footer>
+  </aside>
+</section>
+
+<div id="toast-stack" class="toast-stack" aria-live="polite" aria-relevant="additions"></div>

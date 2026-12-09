@@ -15,10 +15,4 @@ Welcome to the player codex for the world of Tandora.
 - [[Tandora/Tandora Codex/Session Recaps/Session Recaps\|Session Recaps]]
 
 
-## Campaign 2
-- [[Tandora/Campaign 2 - Satura/Welcome to Satura\|Welcome to Satura]]
-
-## At the table
-- [Spellbook](/spellbook/)
-- [Class Cheat Sheets](/cheat-sheets/)
-- [How to Play](/how-to-play/)
+[Player Portal](https://tandoraworld.vercel.app/players/)

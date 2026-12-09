@@ -1,16 +1,18 @@
 # Digital Obsidian Garden
 
-## Tandora Codex: Campaign 2 branch
+## Tandora private player portal
 
-Campaign 2 plays on pencil and paper, so this branch drops the Supabase player portal (accounts, live sheets, dice feed, DM tools). The Campaign 1 portal still lives on `main`.
+This Tandora deployment includes a private Supabase-backed player area at `/players/`. It uses individual email/password accounts, persistent live character sheets, named version history with protected pre-restore safety saves, DM-locked character-building data, all skills and saving throws with proficiency and ADV/DIS controls, direct ability checks, Inspiration through d100, a general multi-dice roller, per-user physical/digital dice mode, and shared roll history. Combat supports editable standard-weapon autofill, automatic or custom weapon attack bonuses, configurable on-hit effects, optional weapon charges, and fixed or random charged-item actions. It also includes automatic class/subclass resource pools and rest recovery, Monk spells linked directly to their saved Ki pool with DM-controlled cost overrides, Cleric domain spell lists that auto-add and remain always prepared as they unlock, a detailed 398-spell Tandora catalog, a DM-approved shared custom-spell catalog, spell attack/save/damage controls, linked race/subrace and class/subclass selectors, 2014 PHB Dragonborn ancestries, a player-controlled new-player guide, compact Background & Training summaries, the shared Life & Legend chronicle, structured custom/homebrew features, a campaign Bag of Holding, and live party-wide companion cards. A separate RLS-protected DM workspace adds 456 imported Monster Manual templates plus editable Quick and Full NPC/monster sheets, distinct Play and Edit modes, description-derived attack and damage rolls with manual overrides, optional per-action charges, a main-page active encounter roster, a complete dice desk, visible roll popups, and an in-sheet full spell-catalog browser; players cannot read that catalog or roster. The public Digital Garden continues to use its existing routes and layouts.
 
-This branch adds:
-- **Wiki** with era labels (`era:` in a note's frontmatter) so players can tell Campaign 1 (412 I.O.) lore from Campaign 2 (Satura) lore.
-- **Browser editing** at `/admin` (Sveltia CMS), committing straight to this repo. See `src/site/admin/README.md`.
-- **Spellbook** at `/spellbook/`: SRD 5.1 spells in full; other spells show stats and the book they come from.
-- **Class cheat sheets** at `/cheat-sheets/` (2014 rules, one per class).
-- **How to Play** at `/how-to-play/`.
+The table-control update adds a no-popup active-creature console, server-verified NPC/monster roll attribution, a personal creature-roll history filter, one-click NPC conversion into a complete DM-controlled player-style sheet, customizable public or RLS-protected DM-only weapon backlash tables, and server-rolled private death saves with per-character code phrases and a live DM-only ledger.
 
+The calculations and gameplay update adds 2014 proficiency, initiative, passive Perception, speed, spells-known/prepared guidance, automatic weapon damage modifiers with DM overrides, toggleable item and custom-feature bonuses, feature-granted spell controls, complete short/long-rest recovery, healing-spell rolls, a centered physical-dice result workflow, and the simplified **Edit / Play** switch.
+
+The gameplay-and-DM layout update keeps magical-item bonuses and spells visible together without interrupting editing, adds remembered player/DM section arrangements, and enforces the zero-HP/death-save table state. It also adds full-NPC roll privacy, a DM-curated name-and-portrait campaign roster for players, confirmable permanent character choices, richer automatic-feature mechanics and resource rolls, and catalog-wide damage, healing, temporary-HP, effect-table, and other relevant spell rolls in both Digital and Physical dice modes.
+
+The equipment, identity, and mailbox update adds item-granted damage resistances, searchable Inventory/Bag of Holding/weapon compendiums, one linked weapon record across Inventory and Attacks, five readable saved themes, editable account names, secure character portraits, private player↔DM messages and requests, complete 2014 background features, and synchronized quick/full NPC lifecycle controls. The redundant **Save now** button is removed; live changes still save automatically and named versions remain under **Sheet saves**.
+
+See [PLAYER-PORTAL-SETUP.md](PLAYER-PORTAL-SETUP.md) for the Supabase schema, account setup, Vercel environment variables, and deployment checklist.
 This is the template to be used together with the [Digital Garden Obsidian Plugin](https://github.com/oleeskild/Obsidian-Digital-Garden).
 See the README in the plugin repo for information on how to set it up.
 

@@ -4,4 +4,4 @@ dg-publish: true
 
 # Quintus
 
-One of the twin southern isles of the Sestari, alongside [[Quartus]].
+One of the three southern islands, alongside [[Quartus]] and [[Sectus]].

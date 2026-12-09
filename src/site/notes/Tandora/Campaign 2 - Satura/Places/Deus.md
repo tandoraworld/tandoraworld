@@ -4,4 +4,4 @@ dg-publish: true
 
 # Deus
 
-The smaller of the two northern islands of the Sestari.
+One of the three northern islands, alongside [[Unos]] and [[Tertius]]. The northern islands fought in the Calatian War.

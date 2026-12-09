@@ -4,4 +4,4 @@ dg-publish: true
 
 # Quartus
 
-One of the twin southern isles of the Sestari, alongside [[Quintus]].
+One of the three southern islands, alongside [[Quintus]] and [[Sectus]].

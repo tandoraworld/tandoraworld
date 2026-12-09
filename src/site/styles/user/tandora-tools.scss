@@ -15,3 +15,13 @@
   .era-banner__note { display: block; font-size: .85rem; opacity: .85; margin-top: .2rem; }
   &.era-banner--future { background: rgba(48, 30, 16, .8); border-left-color: #d9a45b; }
 }
+.c2-nav {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .9rem;
+  margin: 0 0 1rem; padding: .5rem .9rem; border-radius: 8px;
+  background: rgba(16, 40, 48, .65); border: 1px solid rgba(95, 179, 179, .45);
+  .c2-nav__title { font-weight: 700; letter-spacing: .04em; color: #bfe6e2; margin-right: .3rem; }
+  a { color: #e4c98c !important; text-decoration: none; }
+  a:hover, a[aria-current] { color: #fff1c7 !important; text-decoration: underline; }
+}
+.child-list ul { columns: 2; column-gap: 2rem; }
+.child-list__empty { font-style: italic; opacity: .8; }

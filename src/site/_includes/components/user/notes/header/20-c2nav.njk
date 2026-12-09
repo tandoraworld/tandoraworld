@@ -1,0 +1,7 @@
+{%- if "Campaign 2 - Satura" in page.inputPath -%}
+<nav class="c2-nav" aria-label="Campaign 2 wiki">
+  <span class="c2-nav__title">Campaign 2</span>
+  {%- set c2links = [["Home","/tandora/campaign-2-satura/welcome-to-satura/"],["Places","/tandora/campaign-2-satura/places/places/"],["Factions","/tandora/campaign-2-satura/factions/factions/"],["People","/tandora/campaign-2-satura/people/people/"],["History","/tandora/campaign-2-satura/history/history/"],["Session Recaps","/tandora/campaign-2-satura/session-recaps/session-recaps/"]] -%}
+  {%- for l in c2links %}<a href="{{ l[1] }}"{% if page.url == l[1] %} aria-current="page"{% endif %}>{{ l[0] }}</a>{% endfor -%}
+</nav>
+{%- endif -%}

@@ -1,3 +1,4 @@
+const slugify = require("@sindresorhus/slugify");
 require("dotenv").config();
 const settings = require("../../helpers/constants");
 const { pickNoteMetadata } = require("../../helpers/bases-engine/noteMetadata");
@@ -16,7 +17,9 @@ module.exports = {
       if (data.tags.indexOf("gardenEntry") != -1) {
         return "/";
       }
-      return data.permalink || undefined;
+      if (data.permalink) return data.permalink;
+      const rel = data.page.filePathStem.replace(/^\/notes\//, "");
+      return "/" + rel.split("/").map((s) => slugify(s)).join("/") + "/";
     },
     basesNotes: (data) => {
       if (!data.collections || !data.collections.note) return [];

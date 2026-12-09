@@ -1,0 +1,16 @@
+{%- if listPages -%}
+{%- set here = page.inputPath | replace(page.inputPath.split("/") | last, "") -%}
+{%- set found = [] -%}
+<div class="child-list">
+  <ul>
+  {%- for n in collections.note | sort(false, true, "fileSlug") -%}
+    {%- set rest = n.inputPath | replace(here, "") -%}
+    {%- if n.inputPath.startsWith(here) and n.url != page.url and not ("/" in rest) -%}
+      {%- set found = (found.push(1), found) -%}
+      <li><a class="internal-link" href="{{ n.url }}">{{ n.data.title or n.fileSlug }}</a></li>
+    {%- endif -%}
+  {%- endfor -%}
+  </ul>
+  {%- if not found.length %}<p class="child-list__empty">Nothing here yet.</p>{% endif -%}
+</div>
+{%- endif -%}

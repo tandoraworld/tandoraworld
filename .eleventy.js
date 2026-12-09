@@ -77,6 +77,32 @@ function getAnchorLink(filePath, linkTitle) {
   return `<a ${Object.keys(attributes).map(key => `${key}="${attributes[key]}"`).join(" ")}>${innerHTML}</a>`;
 }
 
+// Path-based page address, matching the Digital Garden plugin's scheme:
+// "Tandora/Campaign 2 - Satura/Places/Unos.md" -> "/tandora/campaign-2-satura/places/unos/"
+function notePathPermalink(relPath) {
+  return "/" + relPath.replace(/\.(md|canvas)$/, "").split("/").map((s) => slugify(s)).join("/") + "/";
+}
+
+let noteIndex = null;
+function findNoteByName(name) {
+  if (!noteIndex) {
+    noteIndex = new Map();
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = nodePath.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name.endsWith(".md")) {
+          const key = e.name.slice(0, -3).toLowerCase();
+          if (!noteIndex.has(key)) noteIndex.set(key, "./" + p.split(nodePath.sep).join("/"));
+        }
+      }
+    };
+    walk("src/site/notes");
+  }
+  const base = name.replace(/\.md$/, "").split("/").pop().toLowerCase();
+  return noteIndex.get(base) || null;
+}
+
 function getAnchorAttributes(filePath, linkTitle) {
   let fileName = filePath.replaceAll("&amp;", "&");
   let header = "";
@@ -98,6 +124,12 @@ function getAnchorAttributes(filePath, linkTitle) {
     } else {
       fullPath = `${startPath}${fileName}.md`;
     }
+    // Short links like [[Unos]] (typed in the web editor) resolve by file name.
+    if (!fs.existsSync(fullPath)) {
+      const match = findNoteByName(fileName);
+      if (match) fullPath = match;
+    }
+    permalink = notePathPermalink(fullPath.slice(startPath.length));
     const file = fs.readFileSync(fullPath, "utf8");
     const frontMatter = matter(file, matterOptions);
     if (frontMatter.data.permalink) {
@@ -143,6 +175,11 @@ const markdownFileTypeRegex = /\.(md|markdown)$/i;
 const isMarkdownPage = (inputPath) => inputPath && inputPath.match(markdownFileTypeRegex);
 
 module.exports = function(eleventyConfig) {
+  eleventyConfig.on("eleventy.before", () => { noteIndex = null; });
+  // Pages with "Published" turned off in the editor (dg-publish: false) are not built.
+  eleventyConfig.addPreprocessor("unpublished", "md", (data) => {
+    if (data["dg-publish"] === false) return false;
+  });
   eleventyConfig.setLiquidOptions({
     dynamicPartials: true,
   });
@@ -403,14 +440,15 @@ module.exports = function(eleventyConfig) {
   eleventyConfig.addFilter("link", function(str) {
     return (
       str &&
-      str.replace(/\[\[(.*?\|.*?)\]\]/g, function(match, p1) {
+      str.replace(/\[\[([^\[\]]+?)\]\]/g, function(match, p1) {
         //Check if it is an embedded excalidraw drawing or mathjax javascript
         if (p1.indexOf("],[") > -1 || p1.indexOf('"$"') > -1) {
           return match;
         }
         const [fileLink, linkTitle] = p1.split("|");
 
-        return getAnchorLink(fileLink, linkTitle);
+        // [[Page]] with no alias shows just the page name, not its folder path.
+        return getAnchorLink(fileLink, linkTitle || fileLink.split("#")[0].split("/").pop());
       })
     );
   });
@@ -699,7 +737,7 @@ module.exports = function(eleventyConfig) {
   function convertCanvasLinks(str) {
     return (
       str &&
-      str.replace(/\[\[(.*?\|.*?)\]\]/g, function(match, p1) {
+      str.replace(/\[\[([^\[\]]+?)\]\]/g, function(match, p1) {
         if (p1.indexOf("],[") > -1 || p1.indexOf('"$"') > -1) {
           return match;
         }

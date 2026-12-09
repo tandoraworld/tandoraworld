@@ -15,9 +15,9 @@ media_folder: src/site/img/user/Tandora/System/Picture Assets
 public_folder: /img/user/Tandora/System/Picture Assets
 
 collections:
-  - name: campaign2
-    description: "Lore for Campaign 2: Satura and the Sestari, the Golden Age of Piracy."
-    label: "Campaign 2 · Satura"
+  - name: c2home
+    label: "Campaign 2 · Home"
+    description: "The front page of the Campaign 2 wiki."
     folder: "src/site/notes/Tandora/Campaign 2 - Satura"
     extension: md
     format: yaml-frontmatter
@@ -26,16 +26,112 @@ collections:
     identifier_field: title
     summary: "{{filename}}"
     fields:
-      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
       - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
-      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Era, name: era, widget: string, required: false, default: "Campaign 2 · The Golden Age of Piracy, Satura", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: c2places
+    label: "Campaign 2 · Places"
+    description: "Satura and the six islands of the Sestari."
+    folder: "src/site/notes/Tandora/Campaign 2 - Satura/Places"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, default: "Campaign 2 · The Golden Age of Piracy, Satura", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: c2factions
+    label: "Campaign 2 · Factions"
+    description: "Fleets, crews and powers. New pages start unpublished until you switch Published on."
+    folder: "src/site/notes/Tandora/Campaign 2 - Satura/Factions"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
+      - { label: Published, name: dg-publish, widget: boolean, default: false, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, default: "Campaign 2 · The Golden Age of Piracy, Satura", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: c2people
+    label: "Campaign 2 · People"
+    description: "Notable figures of Satura and the Sestari."
+    folder: "src/site/notes/Tandora/Campaign 2 - Satura/People"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, default: "Campaign 2 · The Golden Age of Piracy, Satura", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: c2history
+    label: "Campaign 2 · History"
+    description: "The Calatian War and everything before the Golden Age."
+    folder: "src/site/notes/Tandora/Campaign 2 - Satura/History"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, default: "Campaign 2 · The Golden Age of Piracy, Satura", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: c2recaps
+    label: "Campaign 2 · Session Recaps"
+    description: "What the crew has done, session by session."
+    folder: "src/site/notes/Tandora/Campaign 2 - Satura/Session Recaps"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, default: "Campaign 2 · The Golden Age of Piracy, Satura", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
       - { label: Permalink, name: permalink, widget: hidden, required: false }
       - { label: Tags, name: tags, widget: hidden, required: false }
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: nations
-    description: "Campaign 1 era (412 I.O.): nations of Tandora."
-    label: "Codex · Nations"
+    label: "Campaign 1 · Nations"
+    description: "412 I.O.: nations of Tandora."
     folder: "src/site/notes/Tandora/Tandora Codex/Nations"
     extension: md
     format: yaml-frontmatter
@@ -44,16 +140,17 @@ collections:
     identifier_field: title
     summary: "{{filename}}"
     fields:
-      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
       - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
-      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Era, name: era, widget: string, required: false, default: "", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
       - { label: Permalink, name: permalink, widget: hidden, required: false }
       - { label: Tags, name: tags, widget: hidden, required: false }
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: people
-    description: "Campaign 1 era (412 I.O.): notable people."
-    label: "Codex · People"
+    label: "Campaign 1 · People"
+    description: "412 I.O.: notable people."
     folder: "src/site/notes/Tandora/Tandora Codex/People"
     extension: md
     format: yaml-frontmatter
@@ -62,16 +159,17 @@ collections:
     identifier_field: title
     summary: "{{filename}}"
     fields:
-      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
       - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
-      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Era, name: era, widget: string, required: false, default: "", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
       - { label: Permalink, name: permalink, widget: hidden, required: false }
       - { label: Tags, name: tags, widget: hidden, required: false }
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: history
-    description: "Campaign 1 era (412 I.O.): history and wars."
-    label: "Codex · History"
+    label: "Campaign 1 · History"
+    description: "412 I.O.: history and wars."
     folder: "src/site/notes/Tandora/Tandora Codex/History"
     extension: md
     format: yaml-frontmatter
@@ -80,16 +178,17 @@ collections:
     identifier_field: title
     summary: "{{filename}}"
     fields:
-      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
       - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
-      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Era, name: era, widget: string, required: false, default: "", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
       - { label: Permalink, name: permalink, widget: hidden, required: false }
       - { label: Tags, name: tags, widget: hidden, required: false }
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: recaps
+    label: "Campaign 1 · Session Recaps"
     description: "Campaign 1 session recaps."
-    label: "Codex · Session Recaps"
     folder: "src/site/notes/Tandora/Tandora Codex/Session Recaps"
     extension: md
     format: yaml-frontmatter
@@ -98,16 +197,17 @@ collections:
     identifier_field: title
     summary: "{{filename}}"
     fields:
-      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
       - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
-      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Era, name: era, widget: string, required: false, default: "", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
       - { label: Permalink, name: permalink, widget: hidden, required: false }
       - { label: Tags, name: tags, widget: hidden, required: false }
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: codex
-    description: "Top-level Codex pages, including the wiki home page."
-    label: "Codex · Top level"
+    label: "Wiki home and top-level pages"
+    description: "Includes Welcome To Tandora, the wiki's home page."
     folder: "src/site/notes/Tandora/Tandora Codex"
     extension: md
     format: yaml-frontmatter
@@ -116,9 +216,10 @@ collections:
     identifier_field: title
     summary: "{{filename}}"
     fields:
-      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Title, name: title, widget: string, required: false, hint: "Also becomes the file name for new pages. Start the Body with a # Heading." }
       - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
-      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Era, name: era, widget: string, required: false, default: "", hint: "Shown in a banner at the top of the page." }
+      - { label: List this section's pages, name: listPages, widget: boolean, required: false, default: false, hint: "Adds an automatic list of the other pages in this folder." }
       - { label: Permalink, name: permalink, widget: hidden, required: false }
       - { label: Tags, name: tags, widget: hidden, required: false }
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }

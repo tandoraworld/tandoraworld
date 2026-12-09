@@ -1,0 +1,113 @@
+# Sveltia CMS config for the Tandora Codex wiki.
+# Edits commit straight to GitHub; Vercel rebuilds the site.
+backend:
+  name: github
+  repo: tandoraworld/tandoraworld
+  branch: campaign-2   # change to main if this branch is merged
+
+media_folder: src/site/img/user/Tandora/System/Picture Assets
+public_folder: /img/user/Tandora/System/Picture Assets
+
+collections:
+  - name: campaign2
+    label: "Campaign 2 · Satura"
+    folder: "src/site/notes/Tandora/Campaign 2 - Satura"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: nations
+    label: "Codex · Nations"
+    folder: "src/site/notes/Tandora/Tandora Codex/Nations"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: people
+    label: "Codex · People"
+    folder: "src/site/notes/Tandora/Tandora Codex/People"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: history
+    label: "Codex · History"
+    folder: "src/site/notes/Tandora/Tandora Codex/History"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: recaps
+    label: "Codex · Session Recaps"
+    folder: "src/site/notes/Tandora/Tandora Codex/Session Recaps"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }
+  - name: codex
+    label: "Codex · Top level"
+    folder: "src/site/notes/Tandora/Tandora Codex"
+    extension: md
+    format: yaml-frontmatter
+    create: true
+    slug: "{{title}}"
+    identifier_field: title
+    summary: "{{filename}}"
+    fields:
+      - { label: Title, name: title, widget: string, required: false, hint: "Leave blank to use the file name." }
+      - { label: Published, name: dg-publish, widget: boolean, default: true, hint: "Off hides the page from the site." }
+      - { label: Era, name: era, widget: string, required: false, hint: "Shown in a banner, e.g. 'Campaign 2 · The Golden Age of Piracy, Satura'" }
+      - { label: Permalink, name: permalink, widget: hidden, required: false }
+      - { label: Tags, name: tags, widget: hidden, required: false }
+      - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
+      - { label: Body, name: body, widget: markdown }

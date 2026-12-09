@@ -2,8 +2,8 @@
 
 Go to `/admin` on the site and choose **Sign in with token**.
 
-1. On GitHub (signed in as an owner of the Spiritual-Experience-Institute organization): Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.
-2. Repository access: only `Spiritual-Experience-Institute/tandoraworld`. Permissions: **Contents: Read and write**.
+1. On GitHub (signed in as `tandoraworld`): Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.
+2. Repository access: only `tandoraworld/tandoraworld`. Permissions: **Contents: Read and write**.
 3. Paste the token into the editor. It is kept in your browser only.
 
 Every save is a commit to the `main` branch, and Vercel rebuilds in about a minute.

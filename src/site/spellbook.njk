@@ -1,0 +1,45 @@
+---
+permalink: /spellbook/
+eleventyExcludeFromCollections: true
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spellbook · Tandora</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/tools/spellbook/spellbook.css">
+</head>
+<body>
+  <header class="sb-top">
+    <a class="sb-home" href="/">← Tandora Codex</a>
+    <form class="sb-filters" onsubmit="return false">
+      <label>Class
+        <select id="f-class"><option value="">All classes</option></select>
+      </label>
+      <label>Level
+        <select id="f-level"><option value="">All levels</option></select>
+      </label>
+      <label class="sb-search">Find
+        <input id="f-search" type="search" placeholder="Spell name" autocomplete="off">
+      </label>
+    </form>
+  </header>
+
+  <main class="sb-stage">
+    <button class="sb-nav sb-nav--prev" id="prev" aria-label="Previous page">‹</button>
+    <div class="sb-book" id="book" aria-live="polite">
+      <section class="sb-page sb-page--left" id="page-left"></section>
+      <section class="sb-page sb-page--right" id="page-right"></section>
+    </div>
+    <button class="sb-nav sb-nav--next" id="next" aria-label="Next page">›</button>
+  </main>
+  <p class="sb-hint">Use the arrows, your arrow keys, or swipe to turn pages.</p>
+
+  <script src="/tools/spellbook/spellbook.js" defer></script>
+</body>
+</html>

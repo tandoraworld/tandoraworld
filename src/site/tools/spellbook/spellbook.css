@@ -1,0 +1,129 @@
+:root {
+  --ink: #2b1d12;
+  --ink-soft: #5a4330;
+  --accent: #7a1f1a;
+  --parchment: #f3e6c8;
+  --parchment-edge: #e2cfa4;
+  --leather: #3a2416;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  font-family: "Crimson Pro", Georgia, serif;
+  color: var(--ink);
+  background: radial-gradient(ellipse at top, #4a2e1b, #1c110a 70%) fixed;
+}
+
+/* Top bar */
+.sb-top {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: .8rem 1.25rem; color: #ecd9b0;
+}
+.sb-home { color: #e4c98c; text-decoration: none; font-size: 1rem; }
+.sb-home:hover { color: #fff1c7; }
+.sb-filters { display: flex; flex-wrap: wrap; gap: .75rem; }
+.sb-filters label { display: flex; flex-direction: column; font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; color: #cdb88f; }
+.sb-filters select, .sb-filters input {
+  margin-top: .2rem; font: inherit; font-size: 1rem; text-transform: none; letter-spacing: 0;
+  padding: .35rem .5rem; border-radius: 6px; border: 1px solid #8a6a43; background: #f6ecd6; color: var(--ink);
+}
+.sb-search input { min-width: 12rem; }
+
+/* Stage and book */
+.sb-stage { display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .5rem 1rem 0; }
+.sb-book {
+  position: relative; display: grid; grid-template-columns: 1fr 1fr;
+  width: min(1180px, 100%); height: min(78vh, 820px);
+  perspective: 2400px;
+  padding: 14px; border-radius: 10px;
+  background: linear-gradient(135deg, #5b3a22, var(--leather));
+  box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 2px #7d5634;
+}
+.sb-page {
+  position: relative; overflow-y: auto; height: 100%;
+  padding: 2.2rem 2.4rem 2.8rem;
+  background: linear-gradient(to right, var(--parchment-edge), var(--parchment) 12%, var(--parchment) 88%, var(--parchment-edge));
+  scrollbar-width: thin; scrollbar-color: #b99a69 transparent;
+}
+.sb-page--left { border-radius: 4px 0 0 4px; box-shadow: inset -18px 0 24px -14px rgba(60,35,15,.45); }
+.sb-page--right { border-radius: 0 4px 4px 0; box-shadow: inset 18px 0 24px -14px rgba(60,35,15,.45); }
+
+.sb-book.is-single { grid-template-columns: 1fr; }
+.sb-book.is-single .sb-page--right { display: none; }
+.sb-book.is-single .sb-page--left { border-radius: 4px; box-shadow: inset 10px 0 18px -12px rgba(60,35,15,.45); }
+
+/* Turning leaf */
+.sb-leaf {
+  position: absolute; top: 14px; bottom: 14px; width: calc(50% - 14px);
+  transform-style: preserve-3d; transition: transform .8s cubic-bezier(.45,.05,.3,1);
+  z-index: 5; pointer-events: none;
+}
+.sb-leaf--fwd { left: 50%; transform-origin: left center; }
+.sb-leaf--fwd.is-turning { transform: rotateY(-180deg); }
+.sb-leaf--back { right: 50%; transform-origin: right center; }
+.sb-leaf--back.is-turning { transform: rotateY(180deg); }
+.sb-leaf--single { left: 14px; right: 14px; width: auto; transform-origin: left center; }
+.sb-leaf--single.sb-leaf--fwd.is-turning { transform: rotateY(-100deg); opacity: 0; transition: transform .6s ease-in, opacity .6s ease-in; }
+.sb-leaf--single.sb-leaf--back { transform: rotateY(-100deg); opacity: 0; }
+.sb-leaf--single.sb-leaf--back.is-turning { transform: rotateY(0); opacity: 1; transition: transform .6s ease-out, opacity .3s; }
+.sb-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+.sb-face--back { transform: rotateY(180deg); }
+.sb-leaf--single .sb-face--back { display: none; }
+
+/* Nav buttons */
+.sb-nav {
+  flex: none; width: 2.8rem; height: 2.8rem; border-radius: 50%;
+  border: 1px solid #8a6a43; background: rgba(30,18,10,.7); color: #e4c98c;
+  font-size: 1.8rem; line-height: 1; cursor: pointer;
+}
+.sb-nav:hover:not(:disabled) { background: #5b3a22; color: #fff1c7; }
+.sb-nav:disabled { opacity: .3; cursor: default; }
+.sb-hint { text-align: center; color: #bfa77c; font-size: .9rem; margin: .6rem 0 1.2rem; }
+
+/* Page content */
+.sb-title, .sb-spell h2, .sb-intro h1 { font-family: "IM Fell English SC", Georgia, serif; font-weight: 400; color: var(--accent); }
+.sb-title { text-align: center; font-size: 1.9rem; margin: 0 0 .8rem; }
+.sb-toc h3 { font-family: "IM Fell English SC", Georgia, serif; font-weight: 400; font-size: 1.15rem; color: var(--ink-soft); margin: 1rem 0 .3rem; border-bottom: 1px solid #cdb487; }
+.sb-toc button {
+  display: flex; width: 100%; gap: .4rem; align-items: baseline;
+  background: none; border: 0; padding: .12rem 0; font: inherit; font-size: 1.02rem; color: var(--ink); cursor: pointer; text-align: left;
+}
+.sb-toc button:hover span:first-child { color: var(--accent); text-decoration: underline; }
+.sb-dots { flex: 1; border-bottom: 1px dotted #a88a5c; transform: translateY(-.25em); }
+.sb-empty { text-align: center; font-style: italic; }
+
+.sb-intro { text-align: center; padding-top: 12%; }
+.sb-intro h1 { font-size: 2.6rem; margin: .2rem 0; }
+.sb-ornament { font-size: 2rem; color: var(--accent); margin: 0; }
+.sb-sub { font-style: italic; font-size: 1.2rem; color: var(--ink-soft); }
+.sb-legal { margin-top: 3rem; font-size: .78rem; color: var(--ink-soft); text-align: left; }
+
+.sb-spell h2 { font-size: 2.1rem; margin: 0; line-height: 1.1; }
+.sb-level { font-style: italic; margin: .2rem 0 .8rem; color: var(--ink-soft); }
+.sb-stats { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem 1rem; margin: 0 0 1rem; padding: .6rem 0; border-top: 2px solid var(--accent); border-bottom: 1px solid #c9ae7f; }
+.sb-stats dt { font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+.sb-stats dd { margin: 0; font-size: 1rem; }
+.sb-mat { font-size: .9rem; color: var(--ink-soft); }
+.sb-body p { margin: 0 0 .7rem; font-size: 1.08rem; line-height: 1.45; }
+.sb-body p.sb-bullet { padding-left: 1rem; text-indent: -1rem; }
+.sb-body p.sb-bullet::before { content: "• "; }
+.sb-body table { border-collapse: collapse; margin: .4rem 0 .9rem; font-size: .98rem; }
+.sb-body th, .sb-body td { border-bottom: 1px solid #cdb487; padding: .15rem .6rem; text-align: left; }
+.sb-elsewhere { font-style: italic; padding: .8rem 1rem; border: 1px dashed #a88a5c; border-radius: 6px; }
+.sb-classes { margin-top: 1.2rem; font-size: .9rem; color: var(--ink-soft); font-variant: small-caps; letter-spacing: .03em; }
+.sb-folio { position: absolute; bottom: .7rem; left: 0; right: 0; text-align: center; font-size: .85rem; color: #8a6a43; }
+.sb-blank { height: 100%; }
+
+@media (max-width: 860px) {
+  .sb-top { padding: .6rem .8rem; }
+  .sb-filters { width: 100%; }
+  .sb-filters label { flex: 1 1 8rem; }
+  .sb-search input { min-width: 0; width: 100%; }
+  .sb-stage { padding: .25rem .4rem 0; gap: .25rem; }
+  .sb-book { height: calc(100vh - 11.5rem); padding: 8px; }
+  .sb-leaf--single { left: 8px; right: 8px; top: 8px; bottom: 8px; }
+  .sb-nav { width: 2.2rem; height: 2.2rem; font-size: 1.4rem; }
+  .sb-page { padding: 1.4rem 1.3rem 2.4rem; }
+  .sb-stats { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .sb-leaf { transition: none; } }

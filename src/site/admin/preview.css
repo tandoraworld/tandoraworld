@@ -1,0 +1,22 @@
+@import url("https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=IM+Fell+English+SC&display=swap");
+html, body {
+  background: radial-gradient(ellipse at top, #2a1d12, #100b07 75%) fixed;
+  color: #f1eadf;
+  font-family: "Crimson Pro", Georgia, serif;
+  font-size: 19px;
+  line-height: 1.55;
+}
+body { padding: 1.5rem 2rem; }
+h1, h2, h3, h4 {
+  font-family: "IM Fell English SC", Georgia, serif;
+  font-weight: 400;
+  color: #fff4df;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, .85);
+}
+h1 { font-size: 2.3rem; border-bottom: 1px solid rgba(228, 201, 140, .4); padding-bottom: .3rem; }
+a { color: #e4c98c; }
+blockquote { border-left: 3px solid #d9a45b; margin-left: 0; padding-left: 1rem; color: #e6d8bd; font-style: italic; }
+code { background: rgba(255, 255, 255, .08); padding: .1rem .3rem; border-radius: 4px; }
+table { border-collapse: collapse; }
+th, td { border-bottom: 1px solid rgba(228, 201, 140, .3); padding: .25rem .6rem; }
+img { max-width: 100%; border-radius: 6px; }

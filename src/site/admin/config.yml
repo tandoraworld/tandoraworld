@@ -5,11 +5,18 @@ backend:
   repo: tandoraworld/tandoraworld
   branch: main
 
+app_title: Tandora Codex Editor
+logo:
+  src: /favicon.svg
+site_url: https://tandoraworld.vercel.app
+display_url: https://tandoraworld.vercel.app
+
 media_folder: src/site/img/user/Tandora/System/Picture Assets
 public_folder: /img/user/Tandora/System/Picture Assets
 
 collections:
   - name: campaign2
+    description: "Lore for Campaign 2: Satura and the Sestari, the Golden Age of Piracy."
     label: "Campaign 2 · Satura"
     folder: "src/site/notes/Tandora/Campaign 2 - Satura"
     extension: md
@@ -27,6 +34,7 @@ collections:
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: nations
+    description: "Campaign 1 era (412 I.O.): nations of Tandora."
     label: "Codex · Nations"
     folder: "src/site/notes/Tandora/Tandora Codex/Nations"
     extension: md
@@ -44,6 +52,7 @@ collections:
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: people
+    description: "Campaign 1 era (412 I.O.): notable people."
     label: "Codex · People"
     folder: "src/site/notes/Tandora/Tandora Codex/People"
     extension: md
@@ -61,6 +70,7 @@ collections:
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: history
+    description: "Campaign 1 era (412 I.O.): history and wars."
     label: "Codex · History"
     folder: "src/site/notes/Tandora/Tandora Codex/History"
     extension: md
@@ -78,6 +88,7 @@ collections:
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: recaps
+    description: "Campaign 1 session recaps."
     label: "Codex · Session Recaps"
     folder: "src/site/notes/Tandora/Tandora Codex/Session Recaps"
     extension: md
@@ -95,6 +106,7 @@ collections:
       - { label: Note properties, name: dg-note-properties, widget: hidden, required: false }
       - { label: Body, name: body, widget: markdown }
   - name: codex
+    description: "Top-level Codex pages, including the wiki home page."
     label: "Codex · Top level"
     folder: "src/site/notes/Tandora/Tandora Codex"
     extension: md

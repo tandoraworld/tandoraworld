@@ -5,8 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <title>Tandora Codex Editor</title>
+    <link rel="icon" href="/favicon.svg" />
   </head>
   <body>
     <script src="https://unpkg.com/@sveltia/cms/dist/sveltia-cms.js" type="module"></script>
+    <script type="module">
+      // Make the live preview look like the wiki.
+      const ready = () => window.CMS && window.CMS.registerPreviewStyle
+        ? window.CMS.registerPreviewStyle("/admin/preview.css")
+        : setTimeout(ready, 100);
+      ready();
+    </script>
   </body>
 </html>

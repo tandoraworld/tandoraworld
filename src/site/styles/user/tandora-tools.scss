@@ -1,0 +1,17 @@
+.tandora-toolbar {
+  background: none !important; padding: 0 !important; position: static !important;
+  display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1rem;
+  a {
+    padding: .35rem .8rem; border-radius: 999px; text-decoration: none !important;
+    background: rgba(20, 14, 8, .72); border: 1px solid rgba(228, 201, 140, .45);
+    font-size: .9rem; color: #e4c98c !important;
+    &:hover { background: rgba(60, 40, 18, .85); color: #fff1c7 !important; }
+  }
+}
+.era-banner {
+  margin: 0 0 1rem; padding: .6rem .9rem; border-radius: 8px;
+  background: rgba(16, 40, 48, .8); border-left: 4px solid #5fb3b3; color: #e8f4f2;
+  .era-banner__label { text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; opacity: .8; margin-right: .4rem; }
+  .era-banner__note { display: block; font-size: .85rem; opacity: .85; margin-top: .2rem; }
+  &.era-banner--future { background: rgba(48, 30, 16, .8); border-left-color: #d9a45b; }
+}

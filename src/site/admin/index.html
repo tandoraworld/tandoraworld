@@ -8,6 +8,14 @@
     <link rel="icon" href="/favicon.svg" />
   </head>
   <body>
+    <script>
+      // Turns on the "Edit this page" buttons on the wiki for this browser.
+      // Visit /admin/?viewer to turn them off again (to see the site as players do).
+      try {
+        if (location.search.includes("viewer")) localStorage.removeItem("tandora-dm");
+        else localStorage.setItem("tandora-dm", "1");
+      } catch (e) {}
+    </script>
     <script src="https://unpkg.com/@sveltia/cms/dist/sveltia-cms.js" type="module"></script>
     <script type="module">
       // Make the live preview look like the wiki.

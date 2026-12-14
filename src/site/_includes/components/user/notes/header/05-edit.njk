@@ -1,0 +1,24 @@
+{#- "Edit this page" button. Hidden unless this browser has opened /admin (see admin/index.html). -#}
+{%- set editMap = [
+  ["Tandora/Campaign 2 - Satura/Places/", "c2places"],
+  ["Tandora/Campaign 2 - Satura/Factions/", "c2factions"],
+  ["Tandora/Campaign 2 - Satura/People/", "c2people"],
+  ["Tandora/Campaign 2 - Satura/History/", "c2history"],
+  ["Tandora/Campaign 2 - Satura/Session Recaps/", "c2recaps"],
+  ["Tandora/Campaign 2 - Satura/", "c2home"],
+  ["Tandora/Tandora Codex/Nations/", "nations"],
+  ["Tandora/Tandora Codex/People/", "people"],
+  ["Tandora/Tandora Codex/History/", "history"],
+  ["Tandora/Tandora Codex/Session Recaps/", "recaps"],
+  ["Tandora/Tandora Codex/", "codex"]
+] -%}
+{%- set rel = page.inputPath | replace("./src/site/notes/", "") -%}
+{%- set fileName = rel.split("/") | last -%}
+{%- set folder = rel | replace(fileName, "") -%}
+{%- set editCol = "" -%}
+{%- for m in editMap -%}{%- if not editCol and folder == m[0] -%}{%- set editCol = m[1] -%}{%- endif -%}{%- endfor -%}
+{%- set editHref = "/admin/#/collections/" + editCol + "/entries/" + (fileName | replace(".md", "") | urlencode) if editCol else "/admin/" -%}
+<a class="dm-edit" href="{{ editHref }}" hidden>✎ Edit this page</a>
+<script>
+  try { if (localStorage.getItem("tandora-dm") === "1") document.currentScript.previousElementSibling.hidden = false; } catch (e) {}
+</script>

@@ -11,6 +11,11 @@ logo:
 site_url: https://tandoraworld.vercel.app
 display_url: https://tandoraworld.vercel.app
 
+# Keep capitals and spaces in new page file names ("The Calatian War.md").
+slug:
+  lowercase: false
+  sanitize_replacement: " "
+
 media_folder: src/site/img/user/Tandora/System/Picture Assets
 public_folder: /img/user/Tandora/System/Picture Assets
 
@@ -22,7 +27,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -41,7 +49,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -60,7 +71,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -79,7 +93,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -98,7 +115,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -117,7 +137,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -136,7 +159,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -155,7 +181,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -174,7 +203,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -193,7 +225,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:
@@ -212,7 +247,10 @@ collections:
     extension: md
     format: yaml-frontmatter
     create: true
-    slug: "{{title}}"
+    slug:
+      template: "{{title}}"
+      editable: true
+      hint: "The page's file name. Changing it renames the page and can break links to it."
     identifier_field: title
     summary: "{{filename}}"
     fields:

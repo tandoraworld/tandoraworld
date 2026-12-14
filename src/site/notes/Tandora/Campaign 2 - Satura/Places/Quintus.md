@@ -7,4 +7,4 @@ listPages: false
 
 # Quintus (Kessick)
 
-One of the three southern islands, alongside [[Quartus]] and [[Sectus]].
+One of the three southern islands, alongside [[Quartus]] and [[Sextus]].

@@ -7,4 +7,4 @@ listPages: false
 
 # Quartus (Savella)
 
-One of the three southern islands, alongside [[Quintus]] and [[Sectus]].
+One of the three southern islands, alongside [[Quintus]] and [[Sextus]].

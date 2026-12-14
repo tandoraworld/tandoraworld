@@ -7,4 +7,4 @@ listPages: false
 
 # Tertius (Draumoch)
 
-The largest of the islands, and one of the three in the north, alongside Home of Tertian Ju-Jitsu (TJJ).
+The largest of the islands, and one of the three in the north, alongside [[Primus]] and [[Secundus]]. Home of Tertian Ju-Jitsu (TJJ).

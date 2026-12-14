@@ -6,3 +6,5 @@ listPages: false
 ---
 
 # Secundus (Moyvallen)
+
+One of the three northern islands, alongside [[Primus]] and [[Tertius]]. The northern islands fought in the Calatian War.

@@ -5,6 +5,6 @@ era: Campaign 2 · The Golden Age of Piracy, Satura
 listPages: false
 ---
 
-# Quartus (Savella)
+# Quartus (Kessick)
 
 One of the three southern islands, alongside [[Quintus]] and [[Sectus]].
